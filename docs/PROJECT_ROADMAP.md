@@ -182,6 +182,9 @@ See the detailed infrastructure checklist in
 
 - [x] Set the Lambda runtime and GitHub Actions validation/deployment
   environments to Node.js 26.
+- [x] Upgrade the AWS Terraform provider to a version that supports
+  `nodejs26.x`, and record Linux/Windows provider checksums for read-only CI
+  initialization.
 - [x] Run all four service test and lint suites under Node.js 26.15.0,
   including identity tests that exercise bcrypt.
 - [ ] Deploy and verify all four Lambda services with the `nodejs26.x` runtime.

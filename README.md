@@ -238,9 +238,10 @@ and design gates in
 - **1.2 - In progress:** Student discovery of group-assigned quizzes, Cognito
   integration through the Identity service, and a planned switch from ZIP
   packages to Lambda container images in ECR. Lambda and CI are configured for
-  Node.js 26; all service test and lint suites pass on Node.js 26.15.0. AWS
-  runtime deployment verification remains pending. The frontend is only a
-  starter scaffold; usable screens are deferred.
+  Node.js 26; all service test and lint suites pass on Node.js 26.15.0, and
+  Terraform 1.11.4 formatting/init/validation pass with the updated provider
+  lockfile. AWS runtime deployment verification remains pending. The frontend
+  is only a starter scaffold; usable screens are deferred.
 - **1.3 - Proposed:** Role-based React/TypeScript UI, organization-scoped
   `org_admin` provisioning, group-based quiz assignments with one attempt and
   deadlines, stronger service-to-service security, secure admin setup, and
