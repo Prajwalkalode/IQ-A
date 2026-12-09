@@ -96,7 +96,7 @@ service. Confirm the boundaries and names before implementation.
 
 ### Common public API Gateway
 
-**Status: Common gateway implemented in Terraform; AWS deployment pending**
+**Status: Deployed and smoke-tested in AWS**
 
 - [x] Add one common API Gateway HTTP API and route the existing `/auth`,
   `/questions`, `/quiz`, and `/submissions` paths directly to their Lambdas.
@@ -110,9 +110,9 @@ service. Confirm the boundaries and names before implementation.
 - [x] Preserve current service-to-service behavior through the shared endpoint;
   internal routes remain protected by the existing internal API key.
 - [x] Remove the per-service API Gateway resources and outputs from Terraform;
-  the next apply replaces the four existing gateways with the common gateway.
-- [ ] Deploy the common gateway and verify all four routed health checks and
-  representative public and service-to-service requests in AWS.
+  the deployment replaced the four existing gateways with the common gateway.
+- [x] Deploy the common gateway and verify all four routed health checks plus
+  unauthenticated rejection on each service route in AWS.
 - [ ] Trace and document the current Question, Quiz, and Submission service
   interactions, including which service owns each operation and data.
 - [ ] Choose how backend services communicate after the gateway consolidation.
@@ -177,6 +177,24 @@ See the detailed infrastructure checklist in
 ## 1.2 - Student quiz discovery and account recovery
 
 **Status: In progress**
+
+### Node.js runtime
+
+- [x] Set the Lambda runtime and GitHub Actions validation/deployment
+  environments to Node.js 26.
+- [x] Upgrade the AWS Terraform provider to a version that supports
+  `nodejs26.x`, and record Linux/Windows provider checksums for read-only CI
+  initialization.
+- [x] Run all four service test and lint suites under Node.js 26.15.0,
+  including identity tests that exercise bcrypt.
+- [x] Replace callback-arity serverless Express exports with two-argument
+  promise-based Lambda handlers; regression tests assert the supported handler
+  signature required by Node.js 24 and later.
+- The first Node.js 26 deployment failed its smoke test because the runtime
+  rejected the adapter's callback-arity handler. After switching to
+  promise-based handlers, the deployment and common-gateway smoke tests passed.
+- [x] Redeploy and verify all four Lambda services with the `nodejs26.x`
+  runtime; all functions are Active with successful updates.
 
 ### Frontend starter
 
