@@ -149,28 +149,33 @@ Terraform state. The functions have CloudWatch Logs access and DynamoDB access
 limited to their service tables. The quiz and submission functions also have
 narrowly scoped SSM access to the service URL parameters they need.
 
-Terraform also creates a public API Gateway HTTP API for each Lambda. Each API
-forwards all methods and paths to its service Lambda using payload format 2.0.
-Use `terraform output <service>_api_endpoint` to retrieve a base URL, then
-append the service route path. The endpoint remains available while the
-service code is deployed. Terraform stores all four endpoint URLs as standard
-SSM String parameters under `/quiz-app/dev/services/<service>/url`. The quiz
-and submission services resolve their peer URLs from SSM at runtime, caching
-them for the lifetime of the Lambda instance. Local URL environment variables
-such as `QUESTION_SERVICE_URL` and `QUIZ_SERVICE_URL` override SSM for tests and
+Terraform provisions one common API Gateway HTTP API and routes the existing
+`/auth`, `/questions`, `/quiz`, and `/submissions` paths directly to their
+service Lambdas using payload format 2.0. Use `terraform output api_endpoint`
+for the shared base URL; application route paths remain unchanged.
+`/health/{identity|question|quiz|submission}` checks each routed Lambda, while
+`/health` checks identity through the common gateway. Quiz and submission call
+Question and Quiz over the common gateway using their existing SSM-discovered
+base URL and internal API key. The next Terraform deployment replaces the four
+existing public gateways with this single gateway; there is no legacy-gateway
+retention option. Terraform stores the common URL in all four existing service
+URL SSM parameters. Quiz and submission continue resolving peer URLs from SSM
+and use their existing paths. Local URL environment variables such as
+`QUESTION_SERVICE_URL` and `QUIZ_SERVICE_URL` still override SSM for tests and
 local development.
 
 ## API reference
 
-The OpenAPI 3.0 specification for all four services is in
-[docs/openapi.yaml](./docs/openapi.yaml). Replace the server URLs with the
-corresponding Terraform API endpoint outputs before using Swagger UI or another
-OpenAPI client.
+The OpenAPI 3.0 specification for all services is in
+[docs/openapi.yaml](./docs/openapi.yaml). Replace its server URL with the
+Terraform `api_endpoint` output before using Swagger UI or another OpenAPI
+client.
 
 ## Frontend starter
 
 The React and TypeScript frontend starter is in `ui/`, scaffolded with Vite.
-It is the unmodified starter template and is not connected to the APIs yet.
+It is the unmodified starter template and is not connected to the APIs yet;
+usable frontend screens are deferred for now.
 
 ```powershell
 cd ui
@@ -180,6 +185,49 @@ npm run dev
 
 Run `npm run build` and `npm run lint` from `ui/` to verify the frontend.
 
+## Planned roles and UI
+
+The planned UI will provide login and invitation/first-login flows for
+provisioned accounts; public self-signup is not planned. The product `admin`
+will create organizations and their `org_admin`s. An `org_admin` will
+provision teachers and students within that organization. Organization and
+role mapping will be designed with Cognito integration. Teachers will assign
+quizzes to organization-scoped student groups (such as a class, grade, or
+year), and only group members will see those quizzes on their dashboards.
+Assignments will allow one attempt and have a deadline; late submissions will
+be rejected and expired quizzes shown as disabled. Group management details
+remain open. Bulk account provisioning and requests for exceptional
+post-deadline attempts are deferred for later design.
+
+## Current and proposed service architecture
+
+The current backend consists of four domain services—identity, question, quiz,
+and submission—each behind its own API Gateway. A future architecture proposal
+is to split capabilities and route public requests through one common API
+Gateway. Cognito is the planned long-term identity provider; the Identity
+service will become the application integration/wrapper boundary. The
+authentication callback and division of identity versus application profile
+data still need design and UI-based end-to-end testing. A common public gateway
+does not rule out separate protected internal service endpoints; current
+Question/Quiz/Submission calls remain protected by the internal API key through
+the common gateway. Review whether to retain that mechanism or move internal
+traffic to a private channel before further service decomposition. In the
+proposed cross-cloud flow, AWS Submission accepts and persists
+answers in S3 with processing metadata in DynamoDB, then sends an event through
+Kafka to Azure. An ingestion worker stores the still-encrypted payload in Blob
+Storage; Azure NestJS services decrypt submissions, validate/score, encrypt
+feedback, and transport it back through Kafka. AI generates feedback from
+deterministic evaluation results. AWS verifies/decrypts the feedback and stores
+it in DynamoDB; a separate AWS GET service behind the common gateway serves it
+to the authenticated student. This plan has four asymmetric key pairs (AWS
+signing and encryption; Azure signing and encryption), with private keys kept
+in their owning cloud. Key format, managed broker, AI runtime, and event
+contracts remain open. This is planning only; no service or gateway
+implementation has changed for the proposed cross-cloud flow. The common
+gateway migration is tracked separately below. See the candidate boundaries
+and design gates in
+[docs/PROJECT_ROADMAP.md](./docs/PROJECT_ROADMAP.md).
+
 ## Version history
 
 - **1.0 - Complete:** Four local services using MongoDB/Mongoose.
@@ -187,12 +235,38 @@ Run `npm run build` and `npm run lint` from `ui/` to verify the frontend.
   Terraform deployment, and data preservation/reseed workflows. Lifecycle
   verification remains tracked in the roadmap; contribution guidance keeps
   the README and roadmap synchronized.
-- **1.2 - In progress:** React/Vite frontend foundation created. Student quiz
-  discovery, account recovery, and API-connected screens remain planned.
-- **Future backlog:** Secure initial admin setup and automated live integration
-  checks.
+- **1.2 - In progress:** Student discovery of group-assigned quizzes, Cognito
+  integration through the Identity service, and a planned switch from ZIP
+  packages to Lambda container images in ECR. The frontend is only a starter
+  scaffold; usable screens are deferred.
+- **1.3 - Proposed:** Role-based React/TypeScript UI, organization-scoped
+  `org_admin` provisioning, group-based quiz assignments with one attempt and
+  deadlines, stronger service-to-service security, secure admin setup, and
+  richer release checks.
+- **1.4 - Optional learning track:** ECS/Kubernetes pilots, gated on a real
+  project need and cost.
+- **1.5 - Proposed:** Cross-cloud submission evaluation and student feedback
+  using four Azure NestJS services, Azure Blob, and Kafka; raw submissions and
+  feedback remain AWS-owned. A student-facing AWS GET service will sit behind
+  the common gateway. The design uses four distinct asymmetric key pairs.
+- **1.6+ - Optional learning tracks:** Python/RAG and AI-assisted question
+  review and feedback. Bulk account provisioning and exceptional
+  post-deadline attempts are deferred. Browser-based AI proctoring is a
+  last-stage, consent-based experiment: media stays in-browser, only disclosed
+  minimal flags may leave the device, and a teacher reviews flags before any
+  action.
+- **Proposed architecture update:** Break down the current four services into
+  single-function capabilities. The common API Gateway is now implemented in
+  Terraform and replaces the four separate public gateways on the next
+  deployment. Review current service interactions, boundaries, and internal
+  communication before further service decomposition.
 
 Detailed progress is tracked in [docs/PROJECT_ROADMAP.md](./docs/PROJECT_ROADMAP.md).
 Repository Copilot instructions in
 [.github/copilot-instructions.md](./.github/copilot-instructions.md) require
 updating both this README and the roadmap in the same change set.
+
+The existing four services remain the core application. New application
+services will be added only when a distinct feature or scaling need justifies
+them; ECR, ECS, Kafka, and Azure are infrastructure or optional integration
+choices, not automatic additions to the service list.

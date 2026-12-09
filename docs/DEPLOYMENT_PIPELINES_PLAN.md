@@ -56,23 +56,26 @@ Trigger it manually with `workflow_dispatch`.
 - [x] Require the `deploy` GitHub Environment for the deployment job.
 - [x] Initialize Terraform with the S3 state backend and plan/apply the
   DynamoDB, Lambda, API Gateway, logging, and SSM resources.
-- [x] Create standard SSM String parameters from the API endpoint outputs:
+- [x] Create standard SSM String parameters from the common API endpoint:
   - `/quiz-app/dev/services/identity/url`
   - `/quiz-app/dev/services/question/url`
   - `/quiz-app/dev/services/quiz/url`
   - `/quiz-app/dev/services/submission/url`
+- [x] Provision one common API Gateway and remove per-service API Gateway
+  resources from Terraform. The next deployment replaces the existing four
+  gateways; no legacy-retention option is provided.
 - [x] Package each service for Lambda, configure its application secrets, and
   upload the packages in separate pipeline steps. Each package uses
   `src/handler.handler` as its entry point.
 - [x] Offer optional data reseeding during deployment, defaulting to the latest
   completed snapshot while allowing a specific snapshot ID.
-- [x] Run post-deployment health checks against each API.
-- [ ] Add smoke tests for representative service API routes after receiving
-  the deployed API paths and expected request/response behavior.
+- [x] Run post-deployment health checks for every service through the common
+  API Gateway and verify each service route rejects unauthenticated requests.
+- [ ] Execute the common-gateway and service-to-service smoke checks in AWS.
 
-SSM parameters can be Terraform resources whose values reference the API
-endpoints, so Terraform creates or updates them after the APIs are ready. API
-URLs are not secrets and do not need SecureString parameters.
+SSM parameters can be Terraform resources whose values reference the common
+API endpoint, so Terraform creates or updates them after the gateway is ready.
+API URLs are not secrets and do not need SecureString parameters.
 
 ## Service-to-service URL discovery
 

@@ -58,6 +58,10 @@ describe('identity-service HTTP routes', () => {
 			status: 200,
 			body: { status: 'identity-service ok' },
 		});
+		assert.deepEqual(await request(server.baseUrl, '/health/identity'), {
+			status: 200,
+			body: { status: 'identity-service ok' },
+		});
 
 		const missing = await request(server.baseUrl, '/auth/signup', {
 			method: 'POST',

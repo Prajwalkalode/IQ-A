@@ -117,6 +117,10 @@ describe('question-service HTTP routes', () => {
 			status: 200,
 			body: { status: 'question-service ok' },
 		});
+		assert.deepEqual(await request(server.baseUrl, '/health/question'), {
+			status: 200,
+			body: { status: 'question-service ok' },
+		});
 		assert.equal((await request(server.baseUrl, '/questions', {
 			method: 'POST',
 			body: { text: 'Question', options: ['A', 'B'], correctIndex: 0 },

@@ -4,10 +4,8 @@ info:
   version: 1.1.0
   description: |
     OpenAPI documentation for the identity, question, quiz, and submission
-    services. Each service is deployed as a separate API Gateway HTTP API.
-    Replace each server hostname with its Terraform output:
-    `identity_api_endpoint`, `question_api_endpoint`, `quiz_api_endpoint`,
-    or `submission_api_endpoint`.
+    services, routed through the common API Gateway HTTP API.
+    Replace the server hostname with the Terraform output `api_endpoint`.
 tags:
   - name: Identity
   - name: Questions
@@ -15,20 +13,14 @@ tags:
   - name: Submissions
   - name: Health
 servers:
-  - url: https://replace-with-identity-api-id.execute-api.ap-south-1.amazonaws.com
-    description: Identity service; replace with Terraform output `identity_api_endpoint`.
-  - url: https://replace-with-question-api-id.execute-api.ap-south-1.amazonaws.com
-    description: Question service; replace with Terraform output `question_api_endpoint`.
-  - url: https://replace-with-quiz-api-id.execute-api.ap-south-1.amazonaws.com
-    description: Quiz service; replace with Terraform output `quiz_api_endpoint`.
-  - url: https://replace-with-submission-api-id.execute-api.ap-south-1.amazonaws.com
-    description: Submission service; replace with Terraform output `submission_api_endpoint`.
+  - url: https://replace-with-common-api-id.execute-api.ap-south-1.amazonaws.com
+    description: Common API Gateway; replace with Terraform output `api_endpoint`.
 paths:
   /health:
     get:
       tags: [Health]
-      summary: Check service health
-      description: This route is available on all four service APIs.
+      summary: Check identity service health through the common API
+      description: Returns the identity service health response.
       responses:
         '200':
           description: The service is healthy.
@@ -37,12 +29,22 @@ paths:
               schema:
                 $ref: '#/components/schemas/HealthResponse'
               examples:
-                identity:
+                common:
                   value: { status: identity-service ok }
-                question:
-                  value: { status: question-service ok }
-                quiz:
-                  value: { status: quiz-service ok }
+  /health/{service}:
+    get:
+      tags: [Health]
+      summary: Check a routed service health endpoint
+      parameters:
+        - in: path
+          name: service
+          required: true
+          schema:
+            type: string
+            enum: [identity, question, quiz, submission]
+      responses:
+        '200':
+          description: The selected service is healthy.
                 submission:
                   value: { status: submission-service ok }
 
