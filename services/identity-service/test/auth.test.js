@@ -2,14 +2,17 @@ const assert = require('node:assert/strict');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const { after, before, beforeEach, describe, it } = require('node:test');
+const { createHash } = require('node:crypto');
 
 process.env.JWT_SECRET = 'identity-service-test-secret';
 
 const userRepository = require('../src/repositories/userRepository');
+const refreshTokenRepository = require('../src/repositories/refreshTokenRepository');
 const app = require('../src/app');
 const { request, startServer } = require('../http-helper');
 
 const users = [];
+const refreshSessions = new Map();
 let server;
 let failFindOne = false;
 
@@ -38,6 +41,37 @@ userRepository.findByEmail = async (email) => {
 	}
 	return users.find((user) => user.email === email.toLowerCase()) || null;
 };
+refreshTokenRepository.create = async (session) => {
+	refreshSessions.set(session.sessionId, { ...session });
+};
+refreshTokenRepository.findBySessionId = async (sessionId) => {
+	return refreshSessions.get(sessionId) || null;
+};
+refreshTokenRepository.rotate = async ({
+	sessionId,
+	currentTokenHash,
+	nextTokenHash,
+	now,
+	updatedAt,
+}) => {
+	const session = refreshSessions.get(sessionId);
+	if (!session || session.tokenHash !== currentTokenHash || session.expiresAt <= now) {
+		const error = new Error('Refresh token condition failed');
+		error.name = 'ConditionalCheckFailedException';
+		throw error;
+	}
+	session.tokenHash = nextTokenHash;
+	session.updatedAt = updatedAt;
+};
+refreshTokenRepository.revoke = async ({ sessionId, tokenHash }) => {
+	const session = refreshSessions.get(sessionId);
+	if (!session || session.tokenHash !== tokenHash) {
+		const error = new Error('Refresh token condition failed');
+		error.name = 'ConditionalCheckFailedException';
+		throw error;
+	}
+	refreshSessions.delete(sessionId);
+};
 
 describe('identity-service HTTP routes', () => {
 	before(async () => {
@@ -50,6 +84,7 @@ describe('identity-service HTTP routes', () => {
 
 	beforeEach(() => {
 		users.length = 0;
+		refreshSessions.clear();
 		failFindOne = false;
 	});
 
@@ -121,6 +156,15 @@ describe('identity-service HTTP routes', () => {
 		assert.equal(claims.email, 'teacher@example.com');
 		assert.equal(claims.role, 'teacher');
 		assert.equal(typeof claims.exp, 'number');
+		assert.equal(login.body.expiresIn, 3600);
+		assert.match(login.body.refreshToken, /^[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/i);
+		const refreshHash = createHash('sha256')
+			.update(login.body.refreshToken)
+			.digest('hex');
+		assert.equal(
+			refreshSessions.get(login.body.refreshToken.split('.')[0]).tokenHash,
+			refreshHash,
+		);
 		assert.equal((await request(server.baseUrl, '/auth/me')).status, 401);
 		assert.deepEqual(await request(server.baseUrl, '/auth/me', { token: login.body.token }), {
 			status: 200,
@@ -161,5 +205,83 @@ describe('identity-service HTTP routes', () => {
 			status: 500,
 			body: { error: 'Internal server error' },
 		});
+	});
+
+	it('rotates refresh tokens and rejects a previously used token', async () => {
+		users.push({
+			_id: '000000000000000000000003',
+			email: 'student@example.com',
+			passwordHash: await bcrypt.hash('StudentPass123', 10),
+			name: 'Student',
+			role: 'student',
+			createdAt: new Date().toISOString(),
+			updatedAt: new Date().toISOString(),
+		});
+		const login = await request(server.baseUrl, '/auth/login', {
+			method: 'POST',
+			body: { email: 'student@example.com', password: 'StudentPass123' },
+		});
+		const sessionId = login.body.refreshToken.split('.')[0];
+		const absoluteExpiry = refreshSessions.get(sessionId).expiresAt;
+		users[0].role = 'teacher';
+
+		const refreshed = await request(server.baseUrl, '/auth/refresh', {
+			method: 'POST',
+			body: { refreshToken: login.body.refreshToken },
+		});
+
+		assert.equal(refreshed.status, 200);
+		assert.equal(refreshed.body.expiresIn, 3600);
+		assert.notEqual(refreshed.body.token, login.body.token);
+		assert.notEqual(refreshed.body.refreshToken, login.body.refreshToken);
+		assert.equal(
+			jwt.verify(refreshed.body.token, process.env.JWT_SECRET).role,
+			'teacher',
+		);
+		assert.equal(refreshSessions.get(sessionId).expiresAt, absoluteExpiry);
+		assert.equal((await request(server.baseUrl, '/auth/refresh', {
+			method: 'POST',
+			body: { refreshToken: login.body.refreshToken },
+		})).status, 401);
+		assert.equal((await request(server.baseUrl, '/auth/refresh', {
+			method: 'POST',
+			body: { refreshToken: refreshed.body.refreshToken },
+		})).status, 200);
+	});
+
+	it('rejects expired refresh sessions and revokes refresh credentials on logout', async () => {
+		users.push({
+			_id: '000000000000000000000004',
+			email: 'student@example.com',
+			passwordHash: await bcrypt.hash('StudentPass123', 10),
+			name: 'Student',
+			role: 'student',
+			createdAt: new Date().toISOString(),
+			updatedAt: new Date().toISOString(),
+		});
+		const login = await request(server.baseUrl, '/auth/login', {
+			method: 'POST',
+			body: { email: 'student@example.com', password: 'StudentPass123' },
+		});
+		const sessionId = login.body.refreshToken.split('.')[0];
+		refreshSessions.get(sessionId).expiresAt = Math.floor(Date.now() / 1000) - 1;
+		assert.equal((await request(server.baseUrl, '/auth/refresh', {
+			method: 'POST',
+			body: { refreshToken: login.body.refreshToken },
+		})).status, 401);
+
+		refreshSessions.get(sessionId).expiresAt = Math.floor(Date.now() / 1000) + 60;
+		assert.deepEqual(await request(server.baseUrl, '/auth/logout', {
+			method: 'POST',
+			body: { refreshToken: login.body.refreshToken },
+		}), { status: 204, body: undefined });
+		assert.equal((await request(server.baseUrl, '/auth/refresh', {
+			method: 'POST',
+			body: { refreshToken: login.body.refreshToken },
+		})).status, 401);
+		assert.deepEqual(await request(server.baseUrl, '/auth/logout', {
+			method: 'POST',
+			body: { refreshToken: login.body.refreshToken },
+		}), { status: 204, body: undefined });
 	});
 });

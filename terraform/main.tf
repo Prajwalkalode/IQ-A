@@ -105,15 +105,27 @@ module "identity_lambda" {
   function_name    = "${var.project_name}-${var.environment}-identity"
   package_path     = data.archive_file.lambda_placeholder.output_path
   source_code_hash = data.archive_file.lambda_placeholder.output_base64sha256
-  dynamodb_table_arns = [
-    module.identity.users_table_arn,
-  ]
-  dynamodb_actions = [
-    "dynamodb:GetItem",
-    "dynamodb:PutItem",
+  dynamodb_table_permissions = [
+    {
+      table_arn = module.identity.users_table_arn
+      actions = [
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+      ]
+    },
+    {
+      table_arn = module.identity.refresh_tokens_table_arn
+      actions = [
+        "dynamodb:DeleteItem",
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:UpdateItem",
+      ]
+    },
   ]
   environment_variables = {
-    USERS_TABLE = module.identity.users_table_name
+    USERS_TABLE          = module.identity.users_table_name
+    REFRESH_TOKENS_TABLE = module.identity.refresh_tokens_table_name
   }
 }
 

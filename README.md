@@ -122,10 +122,26 @@ chain; set `AWS_PROFILE` for local development.
 ## Identity service
 
 The identity service uses the DynamoDB table provisioned by the Terraform
-identity module. Configure `AWS_REGION` and `USERS_TABLE` in the service
-environment. With the default Terraform variables, the table name is
-`quiz-app-dev-users`. The AWS SDK uses its default credential provider chain;
-set `AWS_PROFILE` for local development.
+identity module. Configure `AWS_REGION`, `USERS_TABLE`, and
+`REFRESH_TOKENS_TABLE` in the service environment. With the default Terraform
+variables, the table names are `quiz-app-dev-users` and
+`quiz-app-dev-refresh-tokens`. The AWS SDK uses its default credential provider
+chain; copy `services/identity-service/.env.example` to `.env` and set
+`AWS_PROFILE` for local development.
+
+The identity API issues a one-hour JWT access token and a rotating refresh
+credential with a 30-day absolute lifetime. `POST /auth/refresh` atomically
+rotates the refresh credential and returns a fresh access/refresh pair;
+replayed, unknown, and expired credentials are rejected. `POST /auth/logout`
+revokes a refresh credential. Refresh tokens are opaque, stored only as hashes
+in DynamoDB, and returned in JSON, so clients must treat them as secrets. The
+frontend can offer an extension before access-token expiry; if declined, it
+should revoke the refresh credential, let the access token expire, clear local
+credentials, and prompt for sign-in. Logout revokes refresh access, while an
+already-issued access token remains valid until its one-hour expiry. Refresh
+sessions are ephemeral and intentionally excluded from application data
+backups. Refresh credentials are single-use, so the frontend must serialize
+refresh attempts and replace both returned tokens together.
 
 ## Running services on AWS Lambda
 
@@ -190,8 +206,10 @@ Run `npm run build` and `npm run lint` from `ui/` to verify the frontend.
 The planned UI will provide login and invitation/first-login flows for
 provisioned accounts; public self-signup is not planned. The product `admin`
 will create organizations and their `org_admin`s. An `org_admin` will
-provision teachers and students within that organization. Organization and
-role mapping will be designed with Cognito integration. Teachers will assign
+provision teachers and students within that organization. The first UI
+milestone will use the existing Identity service and currently implemented
+roles; Cognito is deferred. Organization and role mapping will be designed
+before adding organization administration. Teachers are expected to assign
 quizzes to organization-scoped student groups (such as a class, grade, or
 year), and only group members will see those quizzes on their dashboards.
 Assignments will allow one attempt and have a deadline; late submissions will
@@ -202,13 +220,11 @@ post-deadline attempts are deferred for later design.
 ## Current and proposed service architecture
 
 The current backend consists of four domain services—identity, question, quiz,
-and submission—each behind its own API Gateway. A future architecture proposal
-is to split capabilities and route public requests through one common API
-Gateway. Cognito is the planned long-term identity provider; the Identity
-service will become the application integration/wrapper boundary. The
-authentication callback and division of identity versus application profile
-data still need design and UI-based end-to-end testing. A common public gateway
-does not rule out separate protected internal service endpoints; current
+and submission—routed through one common API Gateway using distinct route
+prefixes. Future service decomposition should preserve that public entry point.
+Cognito remains a possible long-term identity provider, but is deferred while
+the first UI uses the existing Identity service. A common public gateway does
+not rule out separate protected internal service endpoints; current
 Question/Quiz/Submission calls remain protected by the internal API key through
 the common gateway. Review whether to retain that mechanism or move internal
 traffic to a private channel before further service decomposition. In the
@@ -223,9 +239,8 @@ to the authenticated student. This plan has four asymmetric key pairs (AWS
 signing and encryption; Azure signing and encryption), with private keys kept
 in their owning cloud. Key format, managed broker, AI runtime, and event
 contracts remain open. This is planning only; no service or gateway
-implementation has changed for the proposed cross-cloud flow. The common
-gateway migration is tracked separately below. See the candidate boundaries
-and design gates in
+implementation has changed for the proposed cross-cloud flow. See the
+candidate boundaries and design gates in
 [docs/PROJECT_ROADMAP.md](./docs/PROJECT_ROADMAP.md).
 
 ## Version history
@@ -235,19 +250,24 @@ and design gates in
   Terraform deployment, and data preservation/reseed workflows. Lifecycle
   verification remains tracked in the roadmap; contribution guidance keeps
   the README and roadmap synchronized.
-- **1.2 - In progress:** Student discovery of group-assigned quizzes, Cognito
-  integration through the Identity service, and a planned switch from ZIP
-  packages to Lambda container images in ECR. Lambda and CI are configured for
-  Node.js 26; all service test and lint suites pass on Node.js 26.15.0, and
+- **1.2 - In progress:** Build usable React UI slices for the currently
+  implemented backend, using the existing Identity service; Cognito, student
+  quiz discovery, and Lambda container images are deferred. Students currently
+  need a quiz ID to start a quiz. Lambda and CI are configured for Node.js 26;
+  all service test and lint suites pass on Node.js 26.15.0, and
   Lambda handlers now use promise-based signatures required by Node.js 24+.
   The initial callback-handler issue is resolved; the latest deployment and
   common-gateway smoke tests passed, and all four live Lambdas run `nodejs26.x`.
   Terraform 1.11.4 formatting/init/validation pass with the updated provider
   lockfile. The frontend is only a starter scaffold; usable screens are
-  deferred.
-- **1.3 - Proposed:** Role-based React/TypeScript UI, organization-scoped
-  `org_admin` provisioning, group-based quiz assignments with one attempt and
-  deadlines, stronger service-to-service security, secure admin setup, and
+  deferred. The identity API now supports hashed, rotating refresh credentials
+  so the future UI can extend an active one-hour session without asking for
+  credentials again. The refresh-token table and updated Lambda are deployed;
+  live signup/login, authenticated identity lookup, refresh rotation, replay
+  rejection, logout, and refresh-session deletion have been verified.
+- **1.3 - Proposed:** Expanded React/TypeScript UI for organization-scoped
+  `org_admin` provisioning and group-based quiz assignments with one attempt
+  and deadlines, stronger service-to-service security, secure admin setup, and
   richer release checks.
 - **1.4 - Optional learning track:** ECS/Kubernetes pilots, gated on a real
   project need and cost.

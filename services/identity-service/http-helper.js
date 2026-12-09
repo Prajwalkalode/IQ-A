@@ -21,7 +21,10 @@ async function request(baseUrl, route, { method = 'GET', token, body } = {}) {
 		...(body === undefined ? {} : { body: JSON.stringify(body) }),
 	});
 
-	return { status: response.status, body: await response.json() };
+	return {
+		status: response.status,
+		body: response.status === 204 ? undefined : await response.json(),
+	};
 }
 
 module.exports = { startServer, request };

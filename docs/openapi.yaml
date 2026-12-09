@@ -45,6 +45,17 @@ paths:
       responses:
         '200':
           description: The selected service is healthy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              examples:
+                identity:
+                  value: { status: identity-service ok }
+                question:
+                  value: { status: question-service ok }
+                quiz:
+                  value: { status: quiz-service ok }
                 submission:
                   value: { status: submission-service ok }
 
@@ -86,7 +97,7 @@ paths:
   /auth/login:
     post:
       tags: [Identity]
-      summary: Authenticate and issue a JWT
+      summary: Authenticate and issue access and refresh tokens
       servers:
         - url: https://replace-with-identity-api-id.execute-api.ap-south-1.amazonaws.com
       requestBody:
@@ -108,6 +119,52 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/refresh:
+    post:
+      tags: [Identity]
+      summary: Rotate a refresh token and issue a new access token
+      servers:
+        - url: https://replace-with-identity-api-id.execute-api.ap-south-1.amazonaws.com
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: Refresh token accepted and rotated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          description: Refresh token is invalid, expired, or already used.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/logout:
+    post:
+      tags: [Identity]
+      summary: Revoke a refresh token
+      servers:
+        - url: https://replace-with-identity-api-id.execute-api.ap-south-1.amazonaws.com
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '204':
+          description: Refresh token revoked, or already invalid.
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -1066,6 +1123,13 @@ components:
         password:
           type: string
           format: password
+    RefreshRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+          description: Opaque refresh credential returned by login or refresh.
     TeacherRequest:
       type: object
       required: [email, password, name]
@@ -1079,11 +1143,17 @@ components:
           type: string
     TokenResponse:
       type: object
-      required: [token]
+      required: [token, refreshToken, expiresIn]
       properties:
         token:
           type: string
-          description: JWT valid for one hour.
+          description: JWT access token valid for one hour.
+        refreshToken:
+          type: string
+          description: Opaque refresh credential; rotated on each successful refresh.
+        expiresIn:
+          type: integer
+          description: Access-token lifetime in seconds.
     MeResponse:
       type: object
       required: [email, role]

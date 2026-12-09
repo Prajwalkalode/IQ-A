@@ -174,7 +174,7 @@ decision.
 See the detailed infrastructure checklist in
 [DEPLOYMENT_PIPELINES_PLAN.md](./DEPLOYMENT_PIPELINES_PLAN.md).
 
-## 1.2 - Student quiz discovery and account recovery
+## 1.2 - Current-backend UI and session continuity
 
 **Status: In progress**
 
@@ -203,7 +203,43 @@ See the detailed infrastructure checklist in
 - Usable screens and API integration are deferred; the current scaffold is not
   an application frontend.
 
-### Student quiz discovery
+### Current 1.2 focus
+
+- [ ] Build usable UI slices against the currently implemented Identity,
+  Question, Quiz, and Submission APIs.
+- [ ] Keep the existing identity model; Cognito is explicitly deferred.
+- [ ] Use the current quiz-start API contract; students will need a quiz ID
+  because student quiz discovery is not implemented.
+- Organization/group administration and unrelated backend expansion are not
+  prerequisites for the current-backend UI milestone.
+
+### Session renewal
+
+- [x] Preserve the existing one-hour JWT access-token behavior and add opaque,
+  single-use rotating refresh credentials with a 30-day absolute session
+  lifetime.
+- [x] Store only refresh-token hashes in a dedicated DynamoDB table; configure
+  TTL cleanup, least-privilege Lambda access, and local table configuration.
+- [x] Add refresh and logout endpoints. Refresh must reject expired, unknown,
+  and replayed credentials; logout must revoke the refresh credential.
+- [x] Return a replacement access/refresh-token pair when refresh succeeds.
+  The future UI should warn before access-token expiry, extend on user consent,
+  or clear/revoke credentials and require sign-in if the user declines or the
+  access token expires. The UI must serialize refresh attempts and replace the
+  access and refresh tokens together because refresh credentials are single-use.
+- [x] Test rotation, expiry, replay, logout, and existing login/authorization
+  behavior without AWS credentials; document the API contract.
+- [x] Apply the refresh-token table and deploy the updated identity Lambda;
+  verify the deployed identity health route and that an unknown refresh token
+  is rejected with 401 through the common API Gateway.
+- [x] Verify live signup/login, authenticated `/auth/me`, refresh rotation,
+  replay rejection, logout, and deletion of the refresh-session record through
+  the common API Gateway.
+- Refresh-token support is the narrowly scoped backend addition needed for the
+  planned frontend's "Extend session" flow. Cognito and other backend changes
+  remain out of scope for this session-renewal work.
+
+### Deferred beyond the current 1.2 UI goal: student quiz discovery
 
 - [ ] Add a student-authenticated API to list quizzes assigned to the student's
   organization-scoped group; students currently need a quiz ID to start a quiz.
@@ -217,7 +253,7 @@ See the detailed infrastructure checklist in
   group, cannot submit late or more than once, and cannot access manager-only
   data.
 
-### Cognito-backed identity
+### Deferred beyond the current 1.2 UI goal: Cognito-backed identity
 
 - Cognito is the planned long-term identity provider. The existing Identity
   service should become the application wrapper/integration boundary for
@@ -235,7 +271,7 @@ See the detailed infrastructure checklist in
 - [ ] Preserve existing accounts and test admin, org_admin, teacher, and
   student authorization claims and organization scope before migration.
 
-### Lambda container-image deployment
+### Deferred beyond the current 1.2 UI goal: Lambda container-image deployment
 
 - [ ] Replace ZIP-based Lambda packages with one Lambda-compatible container
   image for each existing service.
