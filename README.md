@@ -187,31 +187,59 @@ The OpenAPI 3.0 specification for all services is in
 Terraform `api_endpoint` output before using Swagger UI or another OpenAPI
 client.
 
-## Frontend starter
+## Frontend
 
-The React and TypeScript frontend starter is in `ui/`, scaffolded with Vite.
-It is the unmodified starter template and is not connected to the APIs yet;
-usable frontend screens are deferred for now.
+The React and JavaScript frontend is in `ui/`, scaffolded with Vite. The
+responsive landing page is split into reusable sections and pages. Organization
+sign-up is a coming-soon placeholder; temporary student sign-up uses the
+Identity API's existing `POST /auth/signup` endpoint. Students can sign in
+with their email and password, see placeholder dashboard sections for upcoming
+tests, test history, and results, view their profile, and log out. Login uses
+`POST /auth/login`, the authenticated `GET /auth/profile` endpoint supplies
+the display name, and logout revokes the refresh token through
+`POST /auth/logout`.
 
 ```powershell
+# From the repository root, copy the current API endpoint:
+terraform -chdir=terraform output -raw api_endpoint
+
 cd ui
 npm install
+# Paste the endpoint into VITE_API_BASE_URL in .env.
 npm run dev
 ```
 
+The ignored `ui/.env` contains the API base URL and the signup, login, profile,
+and logout paths. The tracked `ui/.env.example` documents the same variables.
+Vite reads them when the dev server starts or the production bundle is built.
+After recreating API Gateway, update only `VITE_API_BASE_URL` and restart the
+dev server or rebuild the UI. Endpoint paths are configuration values too, not
+hardcoded in the API module. VITE variables are public browser configuration;
+do not put secrets in them.
+
+The access and refresh tokens currently stay in application memory; reloading
+the tab ends the UI session. The user-consent session-extension flow remains
+future work.
+
 Run `npm run build` and `npm run lint` from `ui/` to verify the frontend.
+The common API's `cors_allowed_origins` Terraform variable defaults to the two
+local Vite origins. Set it to include the deployed frontend origin before
+applying Terraform when hosting the UI.
+The new `/auth/profile` endpoint and CORS configuration must be deployed before
+the browser login flow can complete against AWS.
 
 ## Planned roles and UI
 
-The planned UI will provide login and invitation/first-login flows for
-provisioned accounts; public self-signup is not planned. The product `admin`
-will create organizations and their `org_admin`s. An `org_admin` will
-provision teachers and students within that organization. The first UI
-milestone will use the existing Identity service and currently implemented
-roles; Cognito is deferred. Organization and role mapping will be designed
-before adding organization administration. Teachers are expected to assign
-quizzes to organization-scoped student groups (such as a class, grade, or
-year), and only group members will see those quizzes on their dashboards.
+The final public self-signup flow will be organization-only. Student
+self-signup is temporary and must be removed when organization signup is
+implemented; students will then be provisioned by their organization. The
+product `admin` will create organizations and their `org_admin`s. An
+`org_admin` will provision teachers and students within that organization.
+The first UI milestone will use the existing Identity service and currently
+implemented roles; Cognito is deferred. Organization and role mapping will be
+designed before adding organization administration. Teachers are expected to
+assign quizzes to organization-scoped student groups (such as a class, grade,
+or year), and only group members will see those quizzes on their dashboards.
 Assignments will allow one attempt and have a deadline; late submissions will
 be rejected and expired quizzes shown as disabled. Group management details
 remain open. Bulk account provisioning and requests for exceptional
@@ -259,13 +287,19 @@ candidate boundaries and design gates in
   The initial callback-handler issue is resolved; the latest deployment and
   common-gateway smoke tests passed, and all four live Lambdas run `nodejs26.x`.
   Terraform 1.11.4 formatting/init/validation pass with the updated provider
-  lockfile. The frontend is only a starter scaffold; usable screens are
-  deferred. The identity API now supports hashed, rotating refresh credentials
-  so the future UI can extend an active one-hour session without asking for
-  credentials again. The refresh-token table and updated Lambda are deployed;
-  live signup/login, authenticated identity lookup, refresh rotation, replay
-  rejection, logout, and refresh-session deletion have been verified.
-- **1.3 - Proposed:** Expanded React/TypeScript UI for organization-scoped
+  lockfile. The modular responsive frontend now offers temporary student
+  signup, email/password sign-in, a placeholder student dashboard, profile
+  details, and logout through the Identity API; organization signup remains a
+  placeholder. Student self-signup will be removed when organization signup is
+  implemented. The UI keeps tokens in memory pending the user-consented
+  session-extension flow. The identity API supports hashed, rotating refresh
+  credentials so the future UI can extend an active one-hour session without
+  asking for credentials again. The refresh-token table and updated Lambda are
+  deployed; live signup/login, authenticated identity lookup, refresh rotation,
+  replay rejection, logout, and refresh-session deletion have been verified.
+  The frontend uses JavaScript/JSX with Vite; TypeScript sources and tooling
+  were removed, and the UI build and lint pass.
+- **1.3 - Proposed:** Expanded React UI for organization-scoped
   `org_admin` provisioning and group-based quiz assignments with one attempt
   and deadlines, stronger service-to-service security, secure admin setup, and
   richer release checks.

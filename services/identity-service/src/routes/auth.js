@@ -236,4 +236,21 @@ router.get('/me', verifyToken, (req, res) => {
 	return res.status(200).json({ email: req.user.email, role: req.user.role });
 });
 
+router.get('/profile', verifyToken, async (req, res) => {
+	try {
+		const user = await userRepository.findByEmail(req.user.email);
+		if (!user) {
+			return res.status(404).json({ error: 'User not found' });
+		}
+
+		return res.status(200).json({
+			name: user.name,
+			email: user.email,
+			role: user.role,
+		});
+	} catch {
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
 module.exports = router;

@@ -171,6 +171,26 @@ describe('identity-service HTTP routes', () => {
 			body: { email: 'teacher@example.com', role: 'teacher' },
 		});
 		assert.equal((await request(server.baseUrl, '/auth/me', { token: 'invalid' })).status, 401);
+
+		assert.deepEqual(await request(server.baseUrl, '/auth/profile', {
+			token: login.body.token,
+		}), {
+			status: 200,
+			body: {
+				name: 'Teacher',
+				email: 'teacher@example.com',
+				role: 'teacher',
+			},
+		});
+		assert.equal((await request(server.baseUrl, '/auth/profile')).status, 401);
+
+		failFindOne = true;
+		assert.deepEqual(await request(server.baseUrl, '/auth/profile', {
+			token: login.body.token,
+		}), {
+			status: 500,
+			body: { error: 'Internal server error' },
+		});
 	});
 
 	it('admin alone can create teacher accounts and errors stay sanitized', async () => {

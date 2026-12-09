@@ -196,12 +196,38 @@ See the detailed infrastructure checklist in
 - [x] Redeploy and verify all four Lambda services with the `nodejs26.x`
   runtime; all functions are Active with successful updates.
 
-### Frontend starter
+### Frontend
 
-- [x] Scaffold a React/TypeScript Vite project under `ui/`.
+- [x] Scaffold a React/JavaScript Vite project under `ui/`.
 - [x] Verify the starter with `npm run build` and `npm run lint`.
-- Usable screens and API integration are deferred; the current scaffold is not
-  an application frontend.
+- [x] Convert the UI and Vite configuration to JavaScript/JSX and remove
+  TypeScript tooling and configuration; `npm run build` and `npm run lint`
+  pass.
+- [x] Implement a responsive IQ-A landing page with Log in and Sign up entry
+  points.
+- [x] Verify the landing page build/lint and inspect desktop/mobile rendering.
+- [x] Split the landing page into focused page, section, and shared UI
+  components.
+- [x] Add an organization-signup placeholder and temporary student signup
+  backed by the existing Identity `POST /auth/signup` endpoint.
+- [x] Add student email/password sign-in through `POST /auth/login`, reject
+  non-student accounts in the student flow, and display the authenticated
+  profile name through a new `GET /auth/profile` endpoint.
+- [x] Add placeholder dashboard sections for upcoming tests, test history, and
+  results, plus a profile menu and refresh-token revocation on logout.
+- [x] Display API errors and loading indicators during sign-up, sign-in, and
+  logout.
+- [x] Add Terraform configuration for API Gateway CORS on local frontend
+  origins and configure the API base URL and auth endpoint paths through
+  `ui/.env`.
+- Set the deployed frontend origin in `cors_allowed_origins` before applying
+  Terraform for a hosted UI.
+- [ ] Remove student self-signup when organization signup is implemented; the
+  final public self-signup path must be organization-only.
+- Access and refresh tokens are currently held in React memory only; reloading
+  the tab ends the UI session.
+- [ ] Implement the user-consented session-extension flow documented below;
+  persistent browser token storage is not implemented.
 
 ### Current 1.2 focus
 
@@ -235,6 +261,8 @@ See the detailed infrastructure checklist in
 - [x] Verify live signup/login, authenticated `/auth/me`, refresh rotation,
   replay rejection, logout, and deletion of the refresh-session record through
   the common API Gateway.
+- [ ] Deploy and verify the new `/auth/profile` endpoint and API Gateway CORS
+  configuration for browser-based sign-in.
 - Refresh-token support is the narrowly scoped backend addition needed for the
   planned frontend's "Extend session" flow. Cognito and other backend changes
   remain out of scope for this session-renewal work.
@@ -293,7 +321,7 @@ require an additional IQ-A microservice.
 
 **Status: Proposed; finalize after 1.2**
 
-### React and TypeScript frontend
+### React and JavaScript frontend
 
 - [ ] Build login and invitation/first-login screens for provisioned accounts;
   do not expose public self-signup.
