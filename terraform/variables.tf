@@ -15,3 +15,14 @@ variable "aws_region" {
   type        = string
   default     = "ap-south-1"
 }
+
+variable "cors_allowed_origins" {
+  description = "Browser origins permitted to call the common API."
+  type        = list(string)
+  default     = ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+  validation {
+    condition     = length(var.cors_allowed_origins) > 0 && alltrue([for origin in var.cors_allowed_origins : length(trimspace(origin)) > 0])
+    error_message = "cors_allowed_origins must contain at least one non-empty origin."
+  }
+}

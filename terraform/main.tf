@@ -203,6 +203,12 @@ module "submission_lambda" {
 resource "aws_apigatewayv2_api" "common" {
   name          = "${var.project_name}-${var.environment}-common-api"
   protocol_type = "HTTP"
+
+  cors_configuration {
+    allow_origins = var.cors_allowed_origins
+    allow_methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+    allow_headers = ["authorization", "content-type"]
+  }
 }
 
 resource "aws_apigatewayv2_integration" "common" {

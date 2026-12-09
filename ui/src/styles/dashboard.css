@@ -1,0 +1,406 @@
+.dashboard-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.dashboard-header {
+  min-height: 88px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.dashboard-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+
+.dashboard-role-label {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.account-menu-wrap {
+  position: relative;
+}
+
+.account-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 6px 6px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  color: var(--ink);
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+
+.account-trigger:hover,
+.account-trigger[aria-expanded='true'] {
+  border-color: var(--line);
+  background: var(--white);
+}
+
+.account-trigger:focus-visible,
+.account-menu button:focus-visible,
+.profile-close:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.account-avatar {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  color: var(--green);
+  background: #e7f2e8;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.account-trigger-copy strong,
+.account-trigger-copy small {
+  display: block;
+}
+
+.account-trigger-copy strong {
+  max-width: 175px;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-trigger-copy small {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.account-chevron {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.account-menu,
+.profile-popover {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 235px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--white);
+  box-shadow: 0 18px 45px rgb(22 37 34 / 13%);
+}
+
+.account-menu button {
+  width: 100%;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--ink);
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+
+.account-menu button:hover:not(:disabled) {
+  background: var(--paper);
+}
+
+.account-menu button:disabled {
+  cursor: wait;
+}
+
+.account-menu-error {
+  margin: 8px 10px 5px;
+  color: #a83e2a;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.profile-popover {
+  width: min(290px, calc(100vw - 32px));
+  padding: 17px;
+}
+
+.profile-popover-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.profile-popover-heading h2 {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--display);
+  font-size: 22px;
+  font-weight: 560;
+  letter-spacing: -0.04em;
+}
+
+.profile-close {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+  font-size: 20px;
+}
+
+.profile-close:hover {
+  color: var(--ink);
+  background: var(--paper);
+}
+
+.profile-popover dl {
+  display: grid;
+  gap: 13px;
+  margin: 14px 0 0;
+}
+
+.profile-popover dl > div {
+  display: grid;
+  gap: 4px;
+}
+
+.profile-popover dt {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.profile-popover dd {
+  overflow-wrap: anywhere;
+  margin: 0;
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.dashboard-main {
+  flex: 1;
+  padding-block: 57px 70px;
+}
+
+.dashboard-welcome {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 26px;
+  margin-bottom: 37px;
+}
+
+.dashboard-welcome .eyebrow {
+  margin-bottom: 16px;
+}
+
+.dashboard-welcome h1 {
+  max-width: 800px;
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--display);
+  font-size: clamp(40px, 5.5vw, 66px);
+  font-weight: 560;
+  letter-spacing: -0.075em;
+  line-height: 1;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-welcome > div > p:last-child {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.dashboard-welcome-mark {
+  flex: 0 0 auto;
+  color: rgb(22 37 34 / 7%);
+  font-family: var(--display);
+  font-size: clamp(42px, 7vw, 84px);
+  font-weight: 700;
+  letter-spacing: -0.09em;
+}
+
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 17px;
+}
+
+.dashboard-card {
+  min-height: 260px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 23px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--white);
+}
+
+.dashboard-card-upcoming {
+  border-color: rgb(81 123 98 / 28%);
+  background:
+    radial-gradient(circle at 100% 0, rgb(231 242 232 / 75%), transparent 48%),
+    var(--white);
+}
+
+.dashboard-card-topline {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dashboard-card-number,
+.dashboard-card-eyebrow {
+  color: var(--coral);
+  font-size: 9px;
+  font-weight: 760;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.dashboard-placeholder-tag,
+.dashboard-empty-state {
+  padding: 7px 9px;
+  border-radius: 999px;
+  color: var(--green);
+  background: #e7f2e8;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.dashboard-card-eyebrow {
+  margin: 26px 0 9px;
+  color: var(--muted);
+  font-size: 8px;
+}
+
+.dashboard-card h2 {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--display);
+  font-size: 25px;
+  font-weight: 560;
+  letter-spacing: -0.05em;
+}
+
+.dashboard-card > p:not(.dashboard-card-eyebrow) {
+  max-width: 285px;
+  margin: 10px 0 18px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.dashboard-empty-state {
+  margin-top: auto;
+  color: var(--muted);
+  background: var(--paper);
+  font-weight: 600;
+}
+
+.dashboard-note {
+  margin: 20px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+@media (max-width: 900px) {
+  .dashboard-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .dashboard-card-upcoming {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 560px) {
+  .dashboard-header {
+    min-height: 76px;
+  }
+
+  .dashboard-header-actions {
+    gap: 8px;
+  }
+
+  .dashboard-role-label {
+    display: none;
+  }
+
+  .account-trigger {
+    gap: 7px;
+    padding-right: 5px;
+  }
+
+  .account-avatar {
+    width: 34px;
+    height: 34px;
+  }
+
+  .account-trigger-copy strong {
+    max-width: 95px;
+    font-size: 11px;
+  }
+
+  .dashboard-main {
+    padding-block: 42px 50px;
+  }
+
+  .dashboard-welcome {
+    margin-bottom: 25px;
+  }
+
+  .dashboard-welcome-mark {
+    display: none;
+  }
+
+  .dashboard-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .dashboard-card-upcoming {
+    grid-column: auto;
+  }
+
+  .dashboard-card {
+    min-height: 230px;
+    padding: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-spinner {
+    animation: none;
+  }
+}
