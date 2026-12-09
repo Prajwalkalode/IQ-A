@@ -240,11 +240,11 @@ and design gates in
   packages to Lambda container images in ECR. Lambda and CI are configured for
   Node.js 26; all service test and lint suites pass on Node.js 26.15.0, and
   Lambda handlers now use promise-based signatures required by Node.js 24+.
-  The first Node.js 26 deployment failed because Lambda rejected the old
-  callback-style handler signature; the fix passes local tests, and a
-  redeployment is required to restore the live APIs. Terraform 1.11.4
-  formatting/init/validation pass with the updated provider lockfile. The
-  frontend is only a starter scaffold; usable screens are deferred.
+  The initial callback-handler issue is resolved; the latest deployment and
+  common-gateway smoke tests passed, and all four live Lambdas run `nodejs26.x`.
+  Terraform 1.11.4 formatting/init/validation pass with the updated provider
+  lockfile. The frontend is only a starter scaffold; usable screens are
+  deferred.
 - **1.3 - Proposed:** Role-based React/TypeScript UI, organization-scoped
   `org_admin` provisioning, group-based quiz assignments with one attempt and
   deadlines, stronger service-to-service security, secure admin setup, and
