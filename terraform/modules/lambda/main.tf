@@ -55,7 +55,7 @@ resource "aws_lambda_function" "service" {
   function_name    = var.function_name
   description      = "Deployment placeholder; service code is deployed separately."
   role             = aws_iam_role.execution.arn
-  runtime          = "nodejs22.x"
+  runtime          = "nodejs26.x"
   handler          = "src/handler.handler"
   filename         = var.package_path
   source_code_hash = var.source_code_hash

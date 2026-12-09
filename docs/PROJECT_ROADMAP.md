@@ -178,6 +178,14 @@ See the detailed infrastructure checklist in
 
 **Status: In progress**
 
+### Node.js runtime
+
+- [x] Set the Lambda runtime and GitHub Actions validation/deployment
+  environments to Node.js 26.
+- [x] Run all four service test and lint suites under Node.js 26.15.0,
+  including identity tests that exercise bcrypt.
+- [ ] Deploy and verify all four Lambda services with the `nodejs26.x` runtime.
+
 ### Frontend starter
 
 - [x] Scaffold a React/TypeScript Vite project under `ui/`.
