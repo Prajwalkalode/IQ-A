@@ -6,6 +6,10 @@ const app = express();
 app.use(express.json());
 app.use('/submissions', submissionRoutes);
 
+app.get('/health/submission', (req, res) => {
+	res.status(200).json({ status: 'submission-service ok' });
+});
+
 app.get('/health', (req, res) => {
 	res.status(200).json({ status: 'submission-service ok' });
 });

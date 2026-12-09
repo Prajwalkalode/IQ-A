@@ -13,7 +13,6 @@ on:
         required: false
         type: string
         default: latest
-
 permissions:
   contents: read
 
@@ -133,16 +132,32 @@ jobs:
             aws lambda wait function-updated --function-name "$function_name"
           done
 
-      - name: Smoke test service APIs
+      - name: Smoke test common API Gateway routes
         run: |
           set -euo pipefail
 
+          endpoint="$(terraform -chdir=terraform output -raw api_endpoint)"
           for service in identity question quiz submission; do
-            endpoint="$(terraform -chdir=terraform output -raw "${service}_api_endpoint")"
             expected="${service}-service ok"
-            response="$(curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 "$endpoint/health")"
+            response="$(curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 "$endpoint/health/$service")"
             printf '%s' "$response" | jq --exit-status --arg expected "$expected" '.status == $expected' > /dev/null
-            echo "$service API health check passed"
+            echo "$service common API route health check passed"
+          done
+
+          for service in identity question quiz submission; do
+            case "$service" in
+              identity) path="/auth/me" ;;
+              question) path="/questions/internal/count" ;;
+              quiz) path="/quiz/internal/session?quizId=common-api-smoke" ;;
+              submission) path="/submissions/quiz/common-api-smoke/mine" ;;
+            esac
+
+            status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$endpoint$path")"
+            if [[ "$status" != "401" ]]; then
+              echo "::error::$service route returned HTTP $status; expected unauthenticated access to be rejected with 401."
+              exit 1
+            fi
+            echo "$service public route mapping passed"
           done
 
       - name: Require backup bucket configuration

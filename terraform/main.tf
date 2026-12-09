@@ -30,12 +30,35 @@ data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}
 
 locals {
-  service_api_endpoints = {
-    identity   = module.identity_lambda.api_endpoint
-    question   = module.question_lambda.api_endpoint
-    quiz       = module.quiz_lambda.api_endpoint
-    submission = module.submission_lambda.api_endpoint
+  service_lambda_arns = {
+    identity   = module.identity_lambda.function_arn
+    question   = module.question_lambda.function_arn
+    quiz       = module.quiz_lambda.function_arn
+    submission = module.submission_lambda.function_arn
   }
+
+  service_route_prefixes = {
+    identity   = "/auth"
+    question   = "/questions"
+    quiz       = "/quiz"
+    submission = "/submissions"
+  }
+
+  common_api_routes = merge(
+    {
+      for route in flatten([
+        for service, path in local.service_route_prefixes : [
+          { route_key = "ANY ${path}", service = service },
+          { route_key = "ANY ${path}/{proxy+}", service = service },
+        ]
+      ]) : route.route_key => route.service
+    },
+    { "GET /health" = "identity" },
+    {
+      for service in keys(local.service_lambda_arns) :
+      "GET /health/${service}" => service
+    },
+  )
 
   service_url_parameter_arns = {
     question = "arn:${data.aws_partition.current.partition}:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/${var.project_name}/${var.environment}/services/question/url"
@@ -165,11 +188,67 @@ module "submission_lambda" {
   ]
 }
 
+resource "aws_apigatewayv2_api" "common" {
+  name          = "${var.project_name}-${var.environment}-common-api"
+  protocol_type = "HTTP"
+}
+
+resource "aws_apigatewayv2_integration" "common" {
+  for_each = local.service_lambda_arns
+
+  api_id                 = aws_apigatewayv2_api.common.id
+  integration_type       = "AWS_PROXY"
+  integration_uri        = each.value
+  integration_method     = "POST"
+  payload_format_version = "2.0"
+}
+
+resource "aws_apigatewayv2_route" "common" {
+  for_each = local.common_api_routes
+
+  api_id    = aws_apigatewayv2_api.common.id
+  route_key = each.key
+  target    = "integrations/${aws_apigatewayv2_integration.common[each.value].id}"
+}
+
+resource "aws_cloudwatch_log_group" "common_api" {
+  name              = "/aws/apigateway/${var.project_name}-${var.environment}-common"
+  retention_in_days = 14
+}
+
+resource "aws_apigatewayv2_stage" "common" {
+  api_id      = aws_apigatewayv2_api.common.id
+  name        = "$default"
+  auto_deploy = true
+
+  access_log_settings {
+    destination_arn = aws_cloudwatch_log_group.common_api.arn
+    format = jsonencode({
+      requestId            = "$context.requestId"
+      routeKey             = "$context.routeKey"
+      status               = "$context.status"
+      integrationError     = "$context.integrationErrorMessage"
+      integrationStatus    = "$context.integrationStatus"
+      integrationLatencyMs = "$context.integrationLatency"
+    })
+  }
+}
+
+resource "aws_lambda_permission" "common_api" {
+  for_each = local.service_lambda_arns
+
+  statement_id  = "${var.project_name}-${var.environment}-common-api-${each.key}"
+  action        = "lambda:InvokeFunction"
+  function_name = each.value
+  principal     = "apigateway.amazonaws.com"
+  source_arn    = "${aws_apigatewayv2_api.common.execution_arn}/*/*"
+}
+
 resource "aws_ssm_parameter" "service_url" {
-  for_each = local.service_api_endpoints
+  for_each = local.service_lambda_arns
 
   name        = "/${var.project_name}/${var.environment}/services/${each.key}/url"
-  description = "API Gateway URL for the ${each.key} service."
+  description = "Common API Gateway URL used to reach the ${each.key} service."
   type        = "String"
-  value       = each.value
+  value       = aws_apigatewayv2_api.common.api_endpoint
 }

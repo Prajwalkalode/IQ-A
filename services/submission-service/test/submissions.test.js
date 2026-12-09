@@ -143,6 +143,10 @@ describe('submission-service HTTP routes', () => {
 			status: 200,
 			body: { status: 'submission-service ok' },
 		});
+		assert.deepEqual(await request(server.baseUrl, '/health/submission'), {
+			status: 200,
+			body: { status: 'submission-service ok' },
+		});
 		assert.equal((await request(server.baseUrl, '/submissions', {
 			method: 'POST',
 			body: { quizId: 'math-quiz', answers: [] },

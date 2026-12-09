@@ -6,6 +6,10 @@ const app = express();
 app.use(express.json());
 app.use('/quiz', quizRoutes);
 
+app.get('/health/quiz', (req, res) => {
+	res.status(200).json({ status: 'quiz-service ok' });
+});
+
 app.get('/health', (req, res) => {
 	res.status(200).json({ status: 'quiz-service ok' });
 });
