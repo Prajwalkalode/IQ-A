@@ -229,8 +229,11 @@ See the detailed infrastructure checklist in
   access and refresh tokens together because refresh credentials are single-use.
 - [x] Test rotation, expiry, replay, logout, and existing login/authorization
   behavior without AWS credentials; document the API contract.
-- [ ] Apply the refresh-token table and deploy the updated identity Lambda;
-  verify login, refresh rotation, logout, and expired-token behavior through
+- [x] Apply the refresh-token table and deploy the updated identity Lambda;
+  verify the deployed identity health route and that an unknown refresh token
+  is rejected with 401 through the common API Gateway.
+- [x] Verify live signup/login, authenticated `/auth/me`, refresh rotation,
+  replay rejection, logout, and deletion of the refresh-session record through
   the common API Gateway.
 - Refresh-token support is the narrowly scoped backend addition needed for the
   planned frontend's "Extend session" flow. Cognito and other backend changes

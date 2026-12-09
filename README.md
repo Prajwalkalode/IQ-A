@@ -262,8 +262,9 @@ candidate boundaries and design gates in
   lockfile. The frontend is only a starter scaffold; usable screens are
   deferred. The identity API now supports hashed, rotating refresh credentials
   so the future UI can extend an active one-hour session without asking for
-  credentials again; deployment of the refresh-token table and updated Lambda
-  remains pending.
+  credentials again. The refresh-token table and updated Lambda are deployed;
+  live signup/login, authenticated identity lookup, refresh rotation, replay
+  rejection, logout, and refresh-session deletion have been verified.
 - **1.3 - Proposed:** Expanded React/TypeScript UI for organization-scoped
   `org_admin` provisioning and group-based quiz assignments with one attempt
   and deadlines, stronger service-to-service security, secure admin setup, and
