@@ -187,7 +187,14 @@ See the detailed infrastructure checklist in
   initialization.
 - [x] Run all four service test and lint suites under Node.js 26.15.0,
   including identity tests that exercise bcrypt.
-- [ ] Deploy and verify all four Lambda services with the `nodejs26.x` runtime.
+- [x] Replace callback-arity serverless Express exports with two-argument
+  promise-based Lambda handlers; regression tests assert the supported handler
+  signature required by Node.js 24 and later.
+- The first Node.js 26 deployment failed its smoke test because the runtime
+  rejected the adapter's callback-arity handler. The handler compatibility fix
+  is implemented and tested locally; redeploy before treating Node.js 26 as
+  operational.
+- [ ] Redeploy and verify all four Lambda services with the `nodejs26.x` runtime.
 
 ### Frontend starter
 
