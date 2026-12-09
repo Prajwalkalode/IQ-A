@@ -1,12 +1,86 @@
 const express = require('express');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
+const { createHash, randomBytes, randomUUID, timingSafeEqual } = require('node:crypto');
 
 const userRepository = require('../repositories/userRepository');
+const refreshTokenRepository = require('../repositories/refreshTokenRepository');
 const verifyToken = require('../middleware/verifyToken');
 const requireRole = require('../middleware/requireRole');
 
 const router = express.Router();
+const ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
+const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const REFRESH_SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+function hashRefreshToken(refreshToken) {
+	return createHash('sha256').update(refreshToken).digest('hex');
+}
+
+function createRefreshCredential(sessionId = randomUUID()) {
+	const refreshToken = `${sessionId}.${randomBytes(32).toString('base64url')}`;
+	return {
+		refreshToken,
+		sessionId,
+		tokenHash: hashRefreshToken(refreshToken),
+	};
+}
+
+function parseRefreshCredential(refreshToken) {
+	if (typeof refreshToken !== 'string') {
+		return null;
+	}
+
+	const [sessionId, secret, ...extra] = refreshToken.split('.');
+	if (
+		extra.length > 0 ||
+		!UUID_PATTERN.test(sessionId || '') ||
+		!REFRESH_SECRET_PATTERN.test(secret || '')
+	) {
+		return null;
+	}
+	return { sessionId, tokenHash: hashRefreshToken(refreshToken) };
+}
+
+function hashesMatch(left, right) {
+	const leftBuffer = Buffer.from(left || '', 'hex');
+	const rightBuffer = Buffer.from(right || '', 'hex');
+	return (
+		leftBuffer.length === 32 &&
+		rightBuffer.length === 32 &&
+		timingSafeEqual(leftBuffer, rightBuffer)
+	);
+}
+
+function createAccessToken(user) {
+	return jwt.sign(
+		{ email: user.email, role: user.role, jti: randomUUID() },
+		process.env.JWT_SECRET,
+		{ expiresIn: ACCESS_TOKEN_TTL_SECONDS },
+	);
+}
+
+async function createRefreshSession(email) {
+	const now = new Date();
+	const expiresAt = Math.floor(now.getTime() / 1000) + REFRESH_TOKEN_TTL_SECONDS;
+	const credential = createRefreshCredential();
+
+	await refreshTokenRepository.create({
+		sessionId: credential.sessionId,
+		tokenHash: credential.tokenHash,
+		email,
+		expiresAt,
+		createdAt: now.toISOString(),
+		updatedAt: now.toISOString(),
+	});
+
+	return credential.refreshToken;
+}
+
+function isConditionalCheckFailed(error) {
+	return error && error.name === 'ConditionalCheckFailedException';
+}
 
 async function createUser({ email, password, name, role }) {
 	const passwordHash = await bcrypt.hash(password, 10);
@@ -58,14 +132,83 @@ router.post('/login', async (req, res) => {
 			return res.status(500).json({ error: 'Internal server error' });
 		}
 
-		const token = jwt.sign(
-			{ email: user.email, role: user.role },
-			process.env.JWT_SECRET,
-			{ expiresIn: '1h' },
-		);
+		const token = createAccessToken(user);
+		const refreshToken = await createRefreshSession(user.email);
 
-		return res.status(200).json({ token });
+		return res.status(200).json({
+			token,
+			refreshToken,
+			expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+		});
 	} catch {
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
+router.post('/refresh', async (req, res) => {
+	const credential = parseRefreshCredential(req.body?.refreshToken);
+	if (!credential) {
+		return res.status(401).json({ error: 'Invalid refresh token' });
+	}
+
+	if (!process.env.JWT_SECRET) {
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+
+	try {
+		const session = await refreshTokenRepository.findBySessionId(credential.sessionId);
+		const now = Math.floor(Date.now() / 1000);
+		if (
+			!session ||
+			session.expiresAt <= now ||
+			!hashesMatch(session.tokenHash, credential.tokenHash)
+		) {
+			return res.status(401).json({ error: 'Invalid refresh token' });
+		}
+
+		const user = await userRepository.findByEmail(session.email);
+		if (!user) {
+			await refreshTokenRepository.revoke(credential);
+			return res.status(401).json({ error: 'Invalid refresh token' });
+		}
+
+		const nextCredential = createRefreshCredential(credential.sessionId);
+		const accessToken = createAccessToken(user);
+		const updatedAt = new Date().toISOString();
+		await refreshTokenRepository.rotate({
+			sessionId: credential.sessionId,
+			currentTokenHash: credential.tokenHash,
+			nextTokenHash: nextCredential.tokenHash,
+			now,
+			updatedAt,
+		});
+
+		return res.status(200).json({
+			token: accessToken,
+			refreshToken: nextCredential.refreshToken,
+			expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+		});
+	} catch (error) {
+		if (isConditionalCheckFailed(error)) {
+			return res.status(401).json({ error: 'Invalid refresh token' });
+		}
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
+router.post('/logout', async (req, res) => {
+	const credential = parseRefreshCredential(req.body?.refreshToken);
+	if (!credential) {
+		return res.status(204).end();
+	}
+
+	try {
+		await refreshTokenRepository.revoke(credential);
+		return res.status(204).end();
+	} catch (error) {
+		if (isConditionalCheckFailed(error)) {
+			return res.status(204).end();
+		}
 		return res.status(500).json({ error: 'Internal server error' });
 	}
 });

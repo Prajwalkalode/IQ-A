@@ -24,13 +24,19 @@ resource "aws_iam_role_policy" "dynamodb" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect = "Allow"
-      Action = var.dynamodb_actions
-      Resource = concat(
-        var.dynamodb_table_arns,
-        [for table_arn in var.dynamodb_table_arns : "${table_arn}/index/*"],
-      )
+    Statement = length(var.dynamodb_table_permissions) > 0 ? [
+      for permission in var.dynamodb_table_permissions : {
+        Effect   = "Allow"
+        Action   = permission.actions
+        Resource = [permission.table_arn, "${permission.table_arn}/index/*"]
+      }
+      ] : [{
+        Effect = "Allow"
+        Action = var.dynamodb_actions
+        Resource = concat(
+          var.dynamodb_table_arns,
+          [for table_arn in var.dynamodb_table_arns : "${table_arn}/index/*"],
+        )
     }]
   })
 }

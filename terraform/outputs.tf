@@ -8,6 +8,16 @@ output "identity_users_table_arn" {
   value       = module.identity.users_table_arn
 }
 
+output "identity_refresh_tokens_table_name" {
+  description = "Name of the identity refresh tokens table."
+  value       = module.identity.refresh_tokens_table_name
+}
+
+output "identity_refresh_tokens_table_arn" {
+  description = "ARN of the identity refresh tokens table."
+  value       = module.identity.refresh_tokens_table_arn
+}
+
 output "question_questions_table_name" {
   description = "Name of the question questions table."
   value       = module.question.questions_table_name

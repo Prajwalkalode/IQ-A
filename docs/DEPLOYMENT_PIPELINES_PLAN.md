@@ -90,7 +90,9 @@ API URLs are not secrets and do not need SecureString parameters.
 
 The deploy workflow also requires `JWT_SECRET` and `INTERNAL_API_KEY` GitHub
 Actions secrets. It injects them into Lambda configuration after Terraform
-applies the non-secret environment values.
+applies the non-secret environment values. It also injects the Terraform-
+provisioned `REFRESH_TOKENS_TABLE` name into the identity Lambda; refresh-token
+sessions are ephemeral and are not included in data backup/restore workflows.
 
 ## Workflow 2: Destroy project
 

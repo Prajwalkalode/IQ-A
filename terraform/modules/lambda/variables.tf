@@ -31,6 +31,15 @@ variable "dynamodb_actions" {
   default     = []
 }
 
+variable "dynamodb_table_permissions" {
+  description = "Optional per-table DynamoDB permissions, used instead of shared actions."
+  type = list(object({
+    table_arn = string
+    actions   = list(string)
+  }))
+  default = []
+}
+
 variable "ssm_parameter_arns" {
   description = "SSM parameters the function may read."
   type        = list(string)

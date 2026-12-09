@@ -97,6 +97,7 @@ jobs:
           set -euo pipefail
 
           deployment_dir="$RUNNER_TEMP/iq-a-lambda-packages"
+          refresh_tokens_table="$(terraform -chdir=terraform output -raw identity_refresh_tokens_table_name)"
           for service in identity question quiz submission; do
             function_name="$(terraform -chdir=terraform output -raw "${service}_lambda_function_name")"
             current_env="$deployment_dir/${service}-current.json"
@@ -107,9 +108,16 @@ jobs:
               --function-name "$function_name" \
               --query 'Environment.Variables' \
               --output json > "$current_env"
-            jq --arg jwt "$JWT_SECRET" --arg internal "$INTERNAL_API_KEY" \
-              '(. // {}) + {JWT_SECRET: $jwt, INTERNAL_API_KEY: $internal}' \
-              "$current_env" > "$merged_env"
+            if [[ "$service" == "identity" ]]; then
+              jq --arg jwt "$JWT_SECRET" --arg internal "$INTERNAL_API_KEY" \
+                --arg refresh_table "$refresh_tokens_table" \
+                '(. // {}) + {JWT_SECRET: $jwt, INTERNAL_API_KEY: $internal, REFRESH_TOKENS_TABLE: $refresh_table}' \
+                "$current_env" > "$merged_env"
+            else
+              jq --arg jwt "$JWT_SECRET" --arg internal "$INTERNAL_API_KEY" \
+                '(. // {}) + {JWT_SECRET: $jwt, INTERNAL_API_KEY: $internal}' \
+                "$current_env" > "$merged_env"
+            fi
             jq -n --slurpfile variables "$merged_env" \
               '{Variables: $variables[0]}' > "$lambda_env"
 
@@ -159,6 +167,16 @@ jobs:
             fi
             echo "$service public route mapping passed"
           done
+
+          refresh_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --header 'content-type: application/json' \
+            --data '{"refreshToken":"00000000-0000-4000-8000-000000000000.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}' \
+            "$endpoint/auth/refresh")"
+          if [[ "$refresh_status" != "401" ]]; then
+            echo "::error::Identity refresh route returned HTTP $refresh_status; expected an unknown token to be rejected with 401."
+            exit 1
+          fi
+          echo "identity refresh-token storage and route passed"
 
       - name: Require backup bucket configuration
         if: ${{ inputs.reseed_data }}
