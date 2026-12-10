@@ -210,24 +210,35 @@ See the detailed infrastructure checklist in
   components.
 - [x] Add an organization-signup placeholder and temporary student signup
   backed by the existing Identity `POST /auth/signup` endpoint.
-- [x] Add student email/password sign-in through `POST /auth/login`, reject
-  non-student accounts in the student flow, and display the authenticated
-  profile name through a new `GET /auth/profile` endpoint.
+- [x] Add email/password sign-in through `POST /auth/login`, route students to
+  their existing dashboard and teachers to a separate dashboard, and reject
+  unsupported account roles.
+- [x] Add teacher dashboard placeholders for quiz creation, question creation,
+  and browsing existing questions.
+- [x] Collect one of `male`, `female`, `other`, or `prefer_not_to_say` when
+  creating a teacher account; return recorded teacher gender in
+  `GET /auth/profile` and use Sir/Ma'am greetings for male/female, with a
+  neutral greeting for other, undisclosed, or missing gender.
 - [x] Add placeholder dashboard sections for upcoming tests, test history, and
   results, plus a profile menu and refresh-token revocation on logout.
 - [x] Display API errors and loading indicators during sign-up, sign-in, and
   logout.
 - [x] Add Terraform configuration for API Gateway CORS on local frontend
-  origins and configure the API base URL and auth endpoint paths through
-  `ui/.env`.
+  origins and configure the API base URL and auth endpoint paths, including
+  refresh, through `ui/.env`.
+- [x] Keep the access token in memory and persist the rotating refresh token in
+  per-tab `sessionStorage`; restore the session after reload and clear/revoke it
+  on logout.
 - Set the deployed frontend origin in `cors_allowed_origins` before applying
   Terraform for a hosted UI.
 - [ ] Remove student self-signup when organization signup is implemented; the
   final public self-signup path must be organization-only.
-- Access and refresh tokens are currently held in React memory only; reloading
-  the tab ends the UI session.
-- [ ] Implement the user-consented session-extension flow documented below;
-  persistent browser token storage is not implemented.
+- The access token remains in memory; the refresh token persists only for the
+  current tab session. Long-term browser persistence is not implemented.
+- `sessionStorage` is readable by same-origin JavaScript; an HttpOnly-cookie
+  approach remains a possible security improvement.
+- [ ] Implement the user-consented session-extension flow documented below
+  before access-token expiry.
 
 ### Current 1.2 focus
 

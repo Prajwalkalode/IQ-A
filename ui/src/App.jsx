@@ -1,31 +1,114 @@
-import { useState } from 'react'
-import { logoutStudent } from './api/identityApi'
+import { useEffect, useRef, useState } from 'react'
+import { logoutUser, restoreUser } from './api/identityApi'
+import LoadingSpinner from './components/LoadingSpinner'
 import LandingPage from './pages/LandingPage'
 import SignupOptionsPage from './pages/SignupOptionsPage'
 import StudentDashboardPage from './pages/StudentDashboardPage'
 import StudentLoginPage from './pages/StudentLoginPage'
 import StudentSignupPage from './pages/StudentSignupPage'
+import TeacherDashboardPage from './pages/TeacherDashboardPage'
+
+const REFRESH_TOKEN_STORAGE_KEY = 'iq-a-refresh-token'
+
+function readStoredSession() {
+  try {
+    return {
+      refreshToken: window.sessionStorage.getItem(REFRESH_TOKEN_STORAGE_KEY),
+      notice: '',
+    }
+  } catch {
+    return {
+      refreshToken: null,
+      notice: 'This browser could not access session storage. Please sign in again.',
+    }
+  }
+}
+
 function App() {
-  const [page, setPage] = useState('landing')
-  const [student, setStudent] = useState(null)
-  const handleLogout = async () => {
-    if (!student) {
+  const [storedSession] = useState(readStoredSession)
+  const [page, setPage] = useState(storedSession.notice ? 'student-login' : 'landing')
+  const [user, setUser] = useState(null)
+  const [isRestoringSession, setIsRestoringSession] = useState(
+    Boolean(storedSession.refreshToken),
+  )
+  const [restoreNotice, setRestoreNotice] = useState(storedSession.notice)
+  const restorePromise = useRef(null)
+
+  useEffect(() => {
+    if (!storedSession.refreshToken || restorePromise.current) {
       return
     }
-    await logoutStudent(student.session.refreshToken)
-    setStudent(null)
+
+    restorePromise.current = restoreUser(storedSession.refreshToken, (rotatedRefreshToken) => {
+      window.sessionStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, rotatedRefreshToken)
+    })
+      .then((restoredUser) => {
+        setUser(restoredUser)
+        setPage('dashboard')
+      })
+      .catch((error) => {
+        window.sessionStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY)
+        const message =
+          error instanceof Error ? error.message : 'The saved session could not be restored.'
+        setRestoreNotice(`${message} Please sign in again.`)
+        setPage('student-login')
+      })
+      .finally(() => setIsRestoringSession(false))
+  }, [storedSession.refreshToken])
+
+  const handleLogout = async () => {
+    if (!user) {
+      return
+    }
+    await logoutUser(user.session.refreshToken)
+    window.sessionStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY)
+    setUser(null)
     setPage('landing')
   }
-  if (page === 'student-dashboard' && student) {
-    return <StudentDashboardPage profile={student.profile} onLogout={handleLogout} />
+
+  const handleAuthenticated = async (authenticatedUser) => {
+    try {
+      window.sessionStorage.setItem(
+        REFRESH_TOKEN_STORAGE_KEY,
+        authenticatedUser.session.refreshToken,
+      )
+    } catch {
+      try {
+        await logoutUser(authenticatedUser.session.refreshToken)
+      } catch {
+        throw new Error(
+          'This browser could not save the session, and the sign-in session could not be revoked.',
+        )
+      }
+      throw new Error('This browser could not save the session. Please enable session storage.')
+    }
+
+    setRestoreNotice('')
+    setUser(authenticatedUser)
+    setPage('dashboard')
+  }
+
+  if (isRestoringSession) {
+    return (
+      <div className="page-shell">
+        <main className="signup-main" aria-live="polite">
+          <LoadingSpinner label="Restoring your session…" />
+        </main>
+      </div>
+    )
+  }
+
+  if (page === 'dashboard' && user) {
+    if (user.profile.role === 'teacher') {
+      return <TeacherDashboardPage profile={user.profile} onLogout={handleLogout} />
+    }
+    return <StudentDashboardPage profile={user.profile} onLogout={handleLogout} />
   }
   if (page === 'student-login') {
     return (
       <StudentLoginPage
-        onAuthenticated={(authenticatedStudent) => {
-          setStudent(authenticatedStudent)
-          setPage('student-dashboard')
-        }}
+        onAuthenticated={handleAuthenticated}
+        restoreNotice={restoreNotice}
         onHome={() => setPage('landing')}
         onSignup={() => setPage('signup-options')}
       />

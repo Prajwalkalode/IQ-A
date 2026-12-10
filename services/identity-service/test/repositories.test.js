@@ -30,12 +30,15 @@ describe('user repository', () => {
 			passwordHash: 'hashed-password',
 			name: 'Teacher',
 			role: 'teacher',
+			gender: 'female',
 		});
 		const input = documentClientMock.commandCalls(PutCommand)[0].args[0].input;
 
 		assert.equal(user.email, 'teacher@example.com');
 		assert.equal(user.name, 'Teacher');
 		assert.equal(user.role, 'teacher');
+		assert.equal(user.gender, 'female');
+		assert.equal(input.Item.gender, 'female');
 		assert.equal(typeof user.createdAt, 'string');
 		assert.equal(user.createdAt, user.updatedAt);
 		assert.equal(input.TableName, 'users-test');

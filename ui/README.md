@@ -10,4 +10,4 @@ npm run dev
 Set `VITE_API_BASE_URL` in `.env` to the current Terraform API Gateway output.
 Auth endpoint paths are configured in the same file.
 
-Run `npm run build` and `npm run lint` to validate the UI.
+Run `npm test`, `npm run build`, and `npm run lint` to validate the UI.

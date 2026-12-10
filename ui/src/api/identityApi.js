@@ -61,7 +61,7 @@ function isAuthSession(value) {
     value.expiresIn > 0
   )
 }
-function isStudentProfile(value) {
+function isUserProfile(value) {
   return (
     typeof value === 'object' &&
     value !== null &&
@@ -70,7 +70,7 @@ function isStudentProfile(value) {
     'email' in value &&
     typeof value.email === 'string' &&
     'role' in value &&
-    (value.role === 'admin' || value.role === 'teacher' || value.role === 'student')
+    (value.role === 'teacher' || value.role === 'student')
   )
 }
 function throwApiError(response, responseBody, action) {
@@ -93,6 +93,37 @@ async function revokeSession(refreshToken) {
     throwApiError(response, await readJsonBody(response), 'Logout')
   }
 }
+
+async function completeAuthentication(session, onRefreshTokenRotated) {
+  try {
+    onRefreshTokenRotated?.(session.refreshToken)
+    const profileResponse = await fetch(
+      getApiEndpoint(import.meta.env.VITE_AUTH_PROFILE_ENDPOINT, 'VITE_AUTH_PROFILE_ENDPOINT'),
+      {
+        headers: {
+          Authorization: `Bearer ${session.token}`,
+        },
+      },
+    )
+    const profileBody = await readJsonBody(profileResponse)
+    if (!profileResponse.ok) {
+      throwApiError(profileResponse, profileBody, 'Loading your profile')
+    }
+    if (!isUserProfile(profileBody)) {
+      throw new Error('The server returned an unexpected profile response.')
+    }
+    return { session, profile: profileBody }
+  } catch (error) {
+    try {
+      await revokeSession(session.refreshToken)
+    } catch {
+      const message = error instanceof Error ? error.message : 'Sign-in could not be completed.'
+      throw new Error(`${message} The sign-in session could not be revoked.`)
+    }
+    throw error
+  }
+}
+
 export async function registerStudent(input) {
   const response = await fetch(
     getApiEndpoint(import.meta.env.VITE_AUTH_SIGNUP_ENDPOINT, 'VITE_AUTH_SIGNUP_ENDPOINT'),
@@ -112,7 +143,7 @@ export async function registerStudent(input) {
     throw new Error('The server returned an unexpected sign-up response.')
   }
 }
-export async function authenticateStudent(credentials) {
+export async function authenticateUser(credentials) {
   const loginResponse = await fetch(
     getApiEndpoint(import.meta.env.VITE_AUTH_LOGIN_ENDPOINT, 'VITE_AUTH_LOGIN_ENDPOINT'),
     {
@@ -125,42 +156,34 @@ export async function authenticateStudent(credentials) {
   )
   const loginBody = await readJsonBody(loginResponse)
   if (!loginResponse.ok) {
-    throwApiError(loginResponse, loginBody, 'Student sign-in')
+    throwApiError(loginResponse, loginBody, 'Sign-in')
   }
   if (!isAuthSession(loginBody)) {
     throw new Error('The server returned an unexpected sign-in response.')
   }
-  try {
-    const profileResponse = await fetch(
-      getApiEndpoint(import.meta.env.VITE_AUTH_PROFILE_ENDPOINT, 'VITE_AUTH_PROFILE_ENDPOINT'),
-      {
-        headers: {
-          Authorization: `Bearer ${loginBody.token}`,
-        },
-      },
-    )
-    const profileBody = await readJsonBody(profileResponse)
-    if (!profileResponse.ok) {
-      throwApiError(profileResponse, profileBody, 'Loading your profile')
-    }
-    if (!isStudentProfile(profileBody)) {
-      throw new Error('The server returned an unexpected profile response.')
-    }
-    if (profileBody.role !== 'student') {
-      throw new Error('This sign-in is for student accounts only.')
-    }
-    return { session: loginBody, profile: profileBody }
-  } catch (error) {
-    try {
-      await revokeSession(loginBody.refreshToken)
-    } catch {
-      const message =
-        error instanceof Error ? error.message : 'Student sign-in could not be completed.'
-      throw new Error(`${message} The sign-in session could not be revoked.`)
-    }
-    throw error
-  }
+  return completeAuthentication(loginBody)
 }
-export async function logoutStudent(refreshToken) {
+
+export async function restoreUser(refreshToken, onRefreshTokenRotated) {
+  const response = await fetch(
+    getApiEndpoint(import.meta.env.VITE_AUTH_REFRESH_ENDPOINT, 'VITE_AUTH_REFRESH_ENDPOINT'),
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ refreshToken }),
+    },
+  )
+  const sessionBody = await readJsonBody(response)
+  if (!response.ok) {
+    throwApiError(response, sessionBody, 'Restoring your session')
+  }
+  if (!isAuthSession(sessionBody)) {
+    throw new Error('The server returned an unexpected session response.')
+  }
+  return completeAuthentication(sessionBody, onRefreshTokenRotated)
+}
+export async function logoutUser(refreshToken) {
   await revokeSession(refreshToken)
 }

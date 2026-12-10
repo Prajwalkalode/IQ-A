@@ -119,6 +119,21 @@ describe('identity-service HTTP routes', () => {
 		assert.equal(users[0].email, 'student@example.com');
 		assert.ok(!('passwordHash' in signup.body));
 
+		const studentToken = jwt.sign(
+			{ email: 'student@example.com', role: 'student' },
+			process.env.JWT_SECRET,
+		);
+		assert.deepEqual(await request(server.baseUrl, '/auth/profile', {
+			token: studentToken,
+		}), {
+			status: 200,
+			body: {
+				name: 'Student',
+				email: 'student@example.com',
+				role: 'student',
+			},
+		});
+
 		const duplicate = await request(server.baseUrl, '/auth/signup', {
 			method: 'POST',
 			body: { email: 'student@example.com', password: 'Pass12345', name: 'Again' },
@@ -134,6 +149,7 @@ describe('identity-service HTTP routes', () => {
 			passwordHash,
 			name: 'Teacher',
 			role: 'teacher',
+			gender: 'female',
 			createdAt: new Date().toISOString(),
 			updatedAt: new Date().toISOString(),
 		});
@@ -180,6 +196,7 @@ describe('identity-service HTTP routes', () => {
 				name: 'Teacher',
 				email: 'teacher@example.com',
 				role: 'teacher',
+				gender: 'female',
 			},
 		});
 		assert.equal((await request(server.baseUrl, '/auth/profile')).status, 401);
@@ -208,13 +225,35 @@ describe('identity-service HTTP routes', () => {
 			body: { email: 'teacher@example.com', password: 'Pass12345', name: 'Teacher' },
 		})).status, 403);
 
-		const created = await request(server.baseUrl, '/auth/teachers', {
+		assert.equal((await request(server.baseUrl, '/auth/teachers', {
 			method: 'POST',
 			token: adminToken,
 			body: { email: 'teacher@example.com', password: 'Pass12345', name: 'Teacher' },
+		})).status, 400);
+		assert.equal((await request(server.baseUrl, '/auth/teachers', {
+			method: 'POST',
+			token: adminToken,
+			body: {
+				email: 'teacher@example.com',
+				password: 'Pass12345',
+				name: 'Teacher',
+				gender: 'unspecified',
+			},
+		})).status, 400);
+
+		const created = await request(server.baseUrl, '/auth/teachers', {
+			method: 'POST',
+			token: adminToken,
+			body: {
+				email: 'teacher@example.com',
+				password: 'Pass12345',
+				name: 'Teacher',
+				gender: 'other',
+			},
 		});
 		assert.equal(created.status, 201);
 		assert.equal(users[0].role, 'teacher');
+		assert.equal(users[0].gender, 'other');
 
 		failFindOne = true;
 		const failedLogin = await request(server.baseUrl, '/auth/login', {

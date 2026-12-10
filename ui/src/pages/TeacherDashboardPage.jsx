@@ -1,0 +1,79 @@
+import AccountMenu from '../components/AccountMenu'
+import Brand from '../components/Brand'
+import SiteFooter from '../components/SiteFooter'
+import { getTeacherGreeting } from '../utils/teacherGreeting'
+import '../styles/dashboard.css'
+import '../styles/landing.css'
+
+const teacherActions = [
+  {
+    number: '01',
+    eyebrow: 'ASSESSMENT BUILDER',
+    title: 'Create a quiz',
+    description: 'Bring questions together to create a quiz for your learners.',
+  },
+  {
+    number: '02',
+    eyebrow: 'QUESTION BANK',
+    title: 'Add questions',
+    description: 'Create and grow a collection of questions for future quizzes.',
+  },
+  {
+    number: '03',
+    eyebrow: 'YOUR LIBRARY',
+    title: 'See existing questions',
+    description: 'Browse the questions already available in your library.',
+  },
+]
+
+function TeacherDashboardPage({ profile, onLogout }) {
+  return (
+    <div className="page-shell dashboard-shell">
+      <header className="dashboard-header">
+        <Brand />
+        <div className="dashboard-header-actions">
+          <span className="dashboard-role-label">Teacher space</span>
+          <AccountMenu profile={profile} onLogout={onLogout} />
+        </div>
+      </header>
+
+      <main id="top" className="dashboard-main">
+        <section className="dashboard-welcome" aria-labelledby="dashboard-title">
+          <div>
+            <p className="eyebrow">
+              <span className="eyebrow-dot" aria-hidden="true" />
+              Your teaching space
+            </p>
+            <h1 id="dashboard-title">{getTeacherGreeting(profile)}</h1>
+            <p>Create quizzes and manage questions for your learners.</p>
+          </div>
+          <span className="dashboard-welcome-mark" aria-hidden="true">
+            IQ-A
+          </span>
+        </section>
+
+        <section className="dashboard-grid" aria-label="Teacher tools">
+          {teacherActions.map((action) => (
+            <article className="dashboard-card teacher-dashboard-card" key={action.number}>
+              <div className="dashboard-card-topline">
+                <span className="dashboard-card-number">{action.number}</span>
+                <span className="dashboard-placeholder-tag">Coming soon</span>
+              </div>
+              <p className="dashboard-card-eyebrow">{action.eyebrow}</p>
+              <h2>{action.title}</h2>
+              <p>{action.description}</p>
+            </article>
+          ))}
+        </section>
+
+        <p className="dashboard-note">
+          Quiz creation and question management will be connected here in the next steps.
+        </p>
+      </main>
+
+      <SiteFooter />
+    </div>
+  )
+}
+
+export default TeacherDashboardPage

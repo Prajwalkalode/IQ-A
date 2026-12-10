@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { authenticateStudent } from '../api/identityApi'
+import { authenticateUser } from '../api/identityApi'
 import LoadingSpinner from '../components/LoadingSpinner'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
 import '../styles/landing.css'
 import '../styles/signup.css'
-function StudentLoginPage({ onAuthenticated, onHome, onSignup }) {
+function StudentLoginPage({ onAuthenticated, onHome, onSignup, restoreNotice }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
@@ -15,13 +15,11 @@ function StudentLoginPage({ onAuthenticated, onHome, onSignup }) {
     setErrorMessage('')
     setIsSubmitting(true)
     try {
-      const student = await authenticateStudent({ email, password })
+      const user = await authenticateUser({ email, password })
       setPassword('')
-      onAuthenticated(student)
+      await onAuthenticated(user)
     } catch (error) {
-      setErrorMessage(
-        error instanceof Error ? error.message : 'Student sign-in failed unexpectedly.',
-      )
+      setErrorMessage(error instanceof Error ? error.message : 'Sign-in failed unexpectedly.')
     } finally {
       setIsSubmitting(false)
     }
@@ -34,14 +32,18 @@ function StudentLoginPage({ onAuthenticated, onHome, onSignup }) {
         <section className="student-signup-card" aria-labelledby="student-login-title">
           <p className="eyebrow">
             <span className="eyebrow-dot" aria-hidden="true" />
-            Student account
+            IQ-A account
           </p>
           <h1 id="student-login-title">Welcome back.</h1>
-          <p className="student-signup-intro">
-            Sign in with the email address and password for your student account.
-          </p>
+          <p className="student-signup-intro">Sign in with your student or teacher account.</p>
 
           <form className="signup-form" onSubmit={handleSubmit}>
+            {restoreNotice ? (
+              <p className="form-error" role="status">
+                {restoreNotice}
+              </p>
+            ) : null}
+
             <label className="form-field">
               <span>Email</span>
               <input

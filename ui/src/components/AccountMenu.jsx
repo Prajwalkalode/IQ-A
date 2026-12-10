@@ -10,6 +10,7 @@ function initialsFor(name) {
     .toUpperCase()
 }
 function AccountMenu({ profile, onLogout }) {
+  const roleLabel = profile.role === 'teacher' ? 'Teacher' : 'Student'
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [isProfileOpen, setIsProfileOpen] = useState(false)
   const [isLoggingOut, setIsLoggingOut] = useState(false)
@@ -43,7 +44,7 @@ function AccountMenu({ profile, onLogout }) {
         </span>
         <span className="account-trigger-copy">
           <strong>{profile.name}</strong>
-          <small>Student</small>
+          <small>{roleLabel}</small>
         </span>
         <span className="account-chevron" aria-hidden="true">
           ▾
@@ -74,7 +75,7 @@ function AccountMenu({ profile, onLogout }) {
       ) : null}
 
       {isProfileOpen ? (
-        <section className="profile-popover" aria-label="Student profile">
+        <section className="profile-popover" aria-label={`${roleLabel} profile`}>
           <div className="profile-popover-heading">
             <h2>Profile</h2>
             <button
@@ -97,7 +98,7 @@ function AccountMenu({ profile, onLogout }) {
             </div>
             <div>
               <dt>Account type</dt>
-              <dd>Student</dd>
+              <dd>{roleLabel}</dd>
             </div>
           </dl>
         </section>
