@@ -129,6 +129,19 @@ jobs:
           SNAPSHOT_ID: ${{ steps.snapshot.outputs.snapshot_id }}
         run: python .github/scripts/dynamodb_data.py preserve --snapshot-id "$SNAPSHOT_ID" --writes-paused
 
+      - name: Disable CloudFront before destroying the UI
+        run: |
+          set -euo pipefail
+
+          if terraform -chdir=terraform state list | grep -Fxq 'aws_cloudfront_distribution.ui'; then
+            terraform -chdir=terraform apply \
+              -input=false \
+              -auto-approve \
+              -var='ui_distribution_enabled=false'
+            distribution_id="$(terraform -chdir=terraform output -raw ui_cloudfront_distribution_id)"
+            aws cloudfront wait distribution-deployed --id "$distribution_id"
+          fi
+
       - name: Plan infrastructure destruction
         working-directory: terraform
         run: terraform plan -destroy -input=false -out="$RUNNER_TEMP/terraform-destroy.tfplan"

@@ -229,8 +229,14 @@ See the detailed infrastructure checklist in
 - [x] Keep the access token in memory and persist the rotating refresh token in
   per-tab `sessionStorage`; restore the session after reload and clear/revoke it
   on logout.
-- Set the deployed frontend origin in `cors_allowed_origins` before applying
-  Terraform for a hosted UI.
+- [x] Add a private S3 bucket and CloudFront distribution for the built UI;
+  include the hosted origin automatically in API Gateway CORS.
+- [x] Extend the manual deployment workflow to build, publish, invalidate, and
+  smoke-test the hosted UI, and show its URL in the run summary.
+- [x] Disable CloudFront before destroying the distribution and hosted UI
+  bucket through the confirmed destroy workflow.
+- [ ] Run the updated Deploy project workflow to create and verify the hosted
+  frontend in AWS.
 - [ ] Remove student self-signup when organization signup is implemented; the
   final public self-signup path must be organization-only.
 - The access token remains in memory; the refresh token persists only for the

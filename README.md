@@ -5,8 +5,9 @@ Institute Quiz - Application
 
 The Terraform configuration in `terraform/` provisions DynamoDB tables,
 Lambda functions, and API Gateway HTTP APIs for the identity, question, quiz,
-and submission services. It requires Terraform 1.11 or newer and the AWS
-provider 5.x.
+and submission services. It also hosts the compiled React UI in a private S3
+bucket served through CloudFront. It requires Terraform 1.11 or newer and the
+AWS provider 6.x.
 
 Terraform state is stored in the `iq-a-state-bucket` S3 bucket at
 `iq-a/terraform.tfstate`, with S3 lockfile locking enabled. Keep this bucket
@@ -20,26 +21,34 @@ terraform init
 terraform apply
 ```
 
-To remove the DynamoDB tables:
+To remove the application stack, including its DynamoDB tables and hosted UI:
 
 ```powershell
 terraform destroy
 ```
 
-This destroys the application stack, including its tables and data. It does
-not delete the separate Terraform state bucket.
+This destroys the application stack, including its tables and data, UI bucket,
+and CloudFront distribution. It does not delete the separate Terraform state
+bucket or the external DynamoDB backup bucket.
 
 The root configuration defaults `project_name` to `quiz-app` and
 `environment` to `dev`; the AWS region is `ap-south-1`.
 
 The manually triggered GitHub Actions workflow in
 `.github/workflows/deploy-project.yml` validates the project, applies
-infrastructure, then packages services, configures Lambda secrets, deploys
-each package, and smoke-tests the APIs in separate steps. Configure these
-GitHub Actions secrets:
+infrastructure, packages and deploys the services, builds and publishes the
+UI, and smoke-tests both APIs and the hosted frontend. Its run summary shows
+the CloudFront URL. Configure these GitHub Actions secrets:
 
 - `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for the deployment IAM user.
 - `JWT_SECRET` and `INTERNAL_API_KEY` for application authentication.
+
+The deployment IAM user also needs CloudFront distribution/origin-access
+control and invalidation permissions, plus S3 bucket configuration and object
+upload/delete permissions for the Terraform-managed UI bucket.
+The UI bucket is a third, Terraform-managed bucket; it is created when the
+manual deployment workflow is run. The state and external backup buckets remain
+separate and survive project destruction.
 
 Static AWS access keys are long-lived credentials. Keep the deployment user
 dedicated to this repository and rotate its keys periodically.
@@ -207,6 +216,8 @@ the refresh token through `POST /auth/logout`.
 ```powershell
 # From the repository root, copy the current API endpoint:
 terraform -chdir=terraform output -raw api_endpoint
+# After the manual deployment workflow creates the hosted frontend:
+terraform -chdir=terraform output -raw ui_url
 
 cd ui
 npm install
@@ -232,8 +243,10 @@ flow before access-token expiry also remains future work.
 
 Run `npm test`, `npm run build`, and `npm run lint` from `ui/` to verify the frontend.
 The common API's `cors_allowed_origins` Terraform variable defaults to the two
-local Vite origins. Set it to include the deployed frontend origin before
-applying Terraform when hosting the UI.
+local Vite origins; Terraform also adds the CloudFront UI origin automatically.
+The hosted UI uses a default CloudFront domain, so no custom domain or ACM
+certificate is required. CloudFront requests and S3 asset storage incur
+usage-based charges while the hosted stack is deployed.
 The new `/auth/profile` endpoint and CORS configuration must be deployed before
 the browser login flow can complete against AWS. Deploy the Identity service
 update that returns teacher gender before expecting the Sir/Ma'am greeting.

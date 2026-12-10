@@ -12,7 +12,8 @@ Terraform Cloud is not required.
 - `.github/workflows/validate.yml` already runs lint and tests for all four
   services on pushes and pull requests.
 - `terraform/` provisions the DynamoDB tables, four Lambda functions, and four
-  API Gateway HTTP APIs. Lambda packages currently start as placeholders.
+  API Gateway HTTP APIs, plus a private S3 bucket and CloudFront distribution
+  for the static UI. Lambda packages currently start as placeholders.
 - Lambda API URLs are available as Terraform outputs. They are public HTTP API
   endpoints with no API Gateway authorizer configured.
 - Terraform stores state in the `iq-a-state-bucket` S3 backend with native
@@ -27,6 +28,8 @@ Terraform Cloud is not required.
 - `.github/workflows/preserve-data.yml` and
   `.github/workflows/reseed-data.yml` implement manual compressed S3 snapshots
   and validated DynamoDB restore operations.
+- `.github/workflows/deploy-project.yml` builds the Vite UI with the Terraform
+  API endpoint, uploads hashed assets to S3, and invalidates CloudFront.
 
 ## One-time prerequisites
 
@@ -67,6 +70,11 @@ Trigger it manually with `workflow_dispatch`.
 - [x] Package each service for Lambda, configure its application secrets, and
   upload the packages in separate pipeline steps. Each package uses
   `src/handler.handler` as its entry point.
+- [x] Provision a private, encrypted S3 bucket and CloudFront distribution
+  with origin access control; add the CloudFront origin to API Gateway CORS.
+- [x] Build the frontend with the Terraform API endpoint, publish assets with
+  cache-aware headers, invalidate CloudFront, and smoke-test the hosted page.
+- [x] Output the hosted UI URL and include it in the deployment run summary.
 - [x] Offer optional data reseeding during deployment, defaulting to the latest
   completed snapshot while allowing a specific snapshot ID.
 - [x] Run post-deployment health checks for every service through the common
@@ -105,12 +113,16 @@ operations.
 - [x] Show the destroy plan and require selecting `destroy` to confirm.
 - [x] Apply the destroy plan for the application stack.
 - [x] Offer optional data preservation before applying the destroy plan.
+- [x] Disable and wait for CloudFront before destroying the distribution and
+  its hosted UI bucket.
 - [ ] Verify that DynamoDB tables (including their data), Lambda functions and
-  deployed code, API Gateway APIs, logs, and SSM endpoint parameters are
-  removed.
+  deployed code, API Gateway APIs, logs, SSM endpoint parameters, and hosted
+  UI resources are removed.
 
 The state bucket, deployment IAM user, and any separate backup storage must
 not be managed by this disposable stack.
+The private UI bucket and CloudFront distribution are part of the application
+stack and are removed by the confirmed destroy workflow.
 
 ## Workflow 3: Preserve data (optional)
 
@@ -163,12 +175,16 @@ table key schemas.
   continue to incur S3 storage and request charges.
 - API Gateway HTTP APIs and Lambda do not require continuously running
   instances; they are primarily usage-based. DynamoDB table storage and
-  CloudWatch log retention can still incur charges while deployed.
+  CloudWatch log retention can still incur charges while deployed. The hosted
+  UI's CloudFront requests and S3 assets also incur usage-based charges.
 - Keep the destroy workflow separate from deployment, protect it with a
   confirmation or GitHub environment approval, and serialize Terraform
   operations and data-pipeline runs so lifecycle workflows cannot overlap.
 - The deployment IAM user needs infrastructure-management permissions,
   including `iam:PassRole`, state bucket access, and SSM parameter management.
+  It also needs CloudFront distribution and origin-access-control management,
+  invalidation permissions, and S3 bucket configuration/object access for the
+  UI assets.
   Its access keys are long-lived; use a dedicated user, store keys only in
   GitHub Actions secrets, and rotate them. Backup and restore permissions can
   be limited to `dynamodb:DescribeTable`, `dynamodb:Scan`, and
