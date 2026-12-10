@@ -184,6 +184,7 @@ jobs:
 
           npm ci --prefix ui
           api_endpoint="$(terraform -chdir=terraform output -raw api_endpoint)"
+          # Auth route defaults are centralized in ui/src/config.js.
           VITE_API_BASE_URL="$api_endpoint" npm run build --prefix ui
 
       - name: Wait for CloudFront distribution

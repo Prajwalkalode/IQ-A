@@ -1,20 +1,5 @@
-function getApiBaseUrl() {
-  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim().replace(/\/+$/, '')
-  if (!apiBaseUrl) {
-    throw new Error('VITE_API_BASE_URL is not configured in ui/.env.')
-  }
-  return apiBaseUrl
-}
-function getApiEndpoint(endpoint, variableName) {
-  const endpointPath = endpoint?.trim()
-  if (!endpointPath) {
-    throw new Error(`${variableName} is not configured in ui/.env.`)
-  }
-  if (!endpointPath.startsWith('/')) {
-    throw new Error(`${variableName} must be a path starting with "/".`)
-  }
-  return `${getApiBaseUrl()}${endpointPath}`
-}
+import { apiConfig, resolveApiEndpoint } from '../config.js'
+
 async function readJsonBody(response) {
   if (response.status === 204) {
     return undefined
@@ -80,7 +65,7 @@ function throwApiError(response, responseBody, action) {
 }
 async function revokeSession(refreshToken) {
   const response = await fetch(
-    getApiEndpoint(import.meta.env.VITE_AUTH_LOGOUT_ENDPOINT, 'VITE_AUTH_LOGOUT_ENDPOINT'),
+    resolveApiEndpoint(apiConfig, 'authLogout'),
     {
       method: 'POST',
       headers: {
@@ -98,7 +83,7 @@ async function completeAuthentication(session, onRefreshTokenRotated) {
   try {
     onRefreshTokenRotated?.(session.refreshToken)
     const profileResponse = await fetch(
-      getApiEndpoint(import.meta.env.VITE_AUTH_PROFILE_ENDPOINT, 'VITE_AUTH_PROFILE_ENDPOINT'),
+      resolveApiEndpoint(apiConfig, 'authProfile'),
       {
         headers: {
           Authorization: `Bearer ${session.token}`,
@@ -126,7 +111,7 @@ async function completeAuthentication(session, onRefreshTokenRotated) {
 
 export async function registerStudent(input) {
   const response = await fetch(
-    getApiEndpoint(import.meta.env.VITE_AUTH_SIGNUP_ENDPOINT, 'VITE_AUTH_SIGNUP_ENDPOINT'),
+    resolveApiEndpoint(apiConfig, 'authSignup'),
     {
       method: 'POST',
       headers: {
@@ -145,7 +130,7 @@ export async function registerStudent(input) {
 }
 export async function authenticateUser(credentials) {
   const loginResponse = await fetch(
-    getApiEndpoint(import.meta.env.VITE_AUTH_LOGIN_ENDPOINT, 'VITE_AUTH_LOGIN_ENDPOINT'),
+    resolveApiEndpoint(apiConfig, 'authLogin'),
     {
       method: 'POST',
       headers: {
@@ -166,7 +151,7 @@ export async function authenticateUser(credentials) {
 
 export async function restoreUser(refreshToken, onRefreshTokenRotated) {
   const response = await fetch(
-    getApiEndpoint(import.meta.env.VITE_AUTH_REFRESH_ENDPOINT, 'VITE_AUTH_REFRESH_ENDPOINT'),
+    resolveApiEndpoint(apiConfig, 'authRefresh'),
     {
       method: 'POST',
       headers: {

@@ -182,9 +182,9 @@ table key schemas.
   operations and data-pipeline runs so lifecycle workflows cannot overlap.
 - The deployment IAM user needs infrastructure-management permissions,
   including `iam:PassRole`, state bucket access, and SSM parameter management.
-  It also needs CloudFront distribution and origin-access-control management,
-  invalidation permissions, and S3 bucket configuration/object access for the
-  UI assets.
+  It also needs CloudFront distribution and origin-access-control management
+  (including `cloudfront:CreateOriginAccessControl`), invalidation
+  permissions, and S3 bucket configuration/object access for the UI assets.
   Its access keys are long-lived; use a dedicated user, store keys only in
   GitHub Actions secrets, and rotate them. Backup and restore permissions can
   be limited to `dynamodb:DescribeTable`, `dynamodb:Scan`, and

@@ -43,9 +43,10 @@ the CloudFront URL. Configure these GitHub Actions secrets:
 - `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for the deployment IAM user.
 - `JWT_SECRET` and `INTERNAL_API_KEY` for application authentication.
 
-The deployment IAM user also needs CloudFront distribution/origin-access
-control and invalidation permissions, plus S3 bucket configuration and object
-upload/delete permissions for the Terraform-managed UI bucket.
+The deployment IAM user also needs CloudFront distribution and origin-access
+control permissions, including `cloudfront:CreateOriginAccessControl`, plus
+invalidation permissions and S3 bucket configuration/object upload/delete
+permissions for the Terraform-managed UI bucket.
 The UI bucket is a third, Terraform-managed bucket; it is created when the
 manual deployment workflow is run. The state and external backup buckets remain
 separate and survive project destruction.
@@ -225,13 +226,14 @@ npm install
 npm run dev
 ```
 
-The ignored `ui/.env` contains the API base URL and the signup, login, refresh,
-profile, and logout paths. The tracked `ui/.env.example` documents the same variables.
-Vite reads them when the dev server starts or the production bundle is built.
-After recreating API Gateway, update only `VITE_API_BASE_URL` and restart the
-dev server or rebuild the UI. Endpoint paths are configuration values too, not
-hardcoded in the API module. VITE variables are public browser configuration;
-do not put secrets in them.
+The ignored `ui/.env` needs the API base URL; default auth paths are centralized
+in `ui/src/config.js`, with optional path overrides documented in
+`ui/.env.example`. The deployment workflow reads the current API base URL from
+Terraform and supplies it to the frontend build, so the hosted UI does not
+depend on a developer's ignored `.env` file. After recreating API Gateway,
+update only `VITE_API_BASE_URL` for local development; redeploy to refresh the
+hosted bundle. VITE variables are public browser configuration; do not put
+secrets in them.
 
 The access token stays in application memory. The refresh token is held in
 `sessionStorage` and rotated through `POST /auth/refresh` after a page reload,

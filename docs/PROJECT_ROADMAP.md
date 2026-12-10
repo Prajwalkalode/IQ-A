@@ -224,8 +224,9 @@ See the detailed infrastructure checklist in
 - [x] Display API errors and loading indicators during sign-up, sign-in, and
   logout.
 - [x] Add Terraform configuration for API Gateway CORS on local frontend
-  origins and configure the API base URL and auth endpoint paths, including
-  refresh, through `ui/.env`.
+  origins; centralize auth endpoint defaults in `ui/src/config.js`, allow
+  optional `ui/.env` overrides, and inject the Terraform API base URL into the
+  hosted frontend build.
 - [x] Keep the access token in memory and persist the rotating refresh token in
   per-tab `sessionStorage`; restore the session after reload and clear/revoke it
   on logout.
@@ -235,8 +236,10 @@ See the detailed infrastructure checklist in
   smoke-test the hosted UI, and show its URL in the run summary.
 - [x] Disable CloudFront before destroying the distribution and hosted UI
   bucket through the confirmed destroy workflow.
-- [ ] Run the updated Deploy project workflow to create and verify the hosted
+- [x] Run the Deploy project workflow to provision and smoke-test the hosted
   frontend in AWS.
+- [ ] Redeploy and verify the frontend after centralizing its auth endpoint
+  configuration.
 - [ ] Remove student self-signup when organization signup is implemented; the
   final public self-signup path must be organization-only.
 - The access token remains in memory; the refresh token persists only for the
