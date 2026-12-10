@@ -20,8 +20,8 @@ function AccountMenu({ profile, onLogout }) {
     setIsLoggingOut(true)
     try {
       await onLogout()
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Logout failed unexpectedly.')
+    } catch {
+      setErrorMessage("We couldn't log you out right now. Please try again.")
     } finally {
       setIsLoggingOut(false)
     }

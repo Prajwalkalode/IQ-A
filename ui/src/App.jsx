@@ -46,11 +46,9 @@ function App() {
         setUser(restoredUser)
         setPage('dashboard')
       })
-      .catch((error) => {
+      .catch(() => {
         window.sessionStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY)
-        const message =
-          error instanceof Error ? error.message : 'The saved session could not be restored.'
-        setRestoreNotice(`${message} Please sign in again.`)
+        setRestoreNotice('Your session could not be restored. Please sign in again.')
         setPage('student-login')
       })
       .finally(() => setIsRestoringSession(false))
@@ -127,6 +125,8 @@ function App() {
       <StudentSignupPage
         onBack={() => setPage('signup-options')}
         onHome={() => setPage('landing')}
+        onLogin={() => setPage('student-login')}
+        onAuthenticated={handleAuthenticated}
       />
     )
   }

@@ -221,8 +221,10 @@ See the detailed infrastructure checklist in
   neutral greeting for other, undisclosed, or missing gender.
 - [x] Add placeholder dashboard sections for upcoming tests, test history, and
   results, plus a profile menu and refresh-token revocation on logout.
-- [x] Display API errors and loading indicators during sign-up, sign-in, and
-  logout.
+- [x] Display safe, user-friendly API errors and loading indicators during
+  sign-up, sign-in, and logout; do not show raw server error details.
+- [x] Sign students in automatically after successful signup and route them to
+  their dashboard.
 - [x] Add Terraform configuration for API Gateway CORS on local frontend
   origins; centralize auth endpoint defaults in `ui/src/config.js`, allow
   optional `ui/.env` overrides, and inject the Terraform API base URL into the

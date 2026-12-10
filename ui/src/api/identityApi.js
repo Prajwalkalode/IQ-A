@@ -1,28 +1,28 @@
 import { apiConfig, resolveApiEndpoint } from '../config.js'
+import {
+  getHttpErrorMessage,
+  getNetworkErrorMessage,
+  getUnexpectedResponseMessage,
+  UserFacingError,
+} from './userFacingErrors.js'
 
-async function readJsonBody(response) {
+async function requestApi(endpointName, options, operation) {
+  try {
+    return await fetch(resolveApiEndpoint(apiConfig, endpointName), options)
+  } catch {
+    throw new UserFacingError(getNetworkErrorMessage(operation))
+  }
+}
+
+async function readJsonBody(response, operation) {
   if (response.status === 204) {
     return undefined
   }
   try {
     return await response.json()
-  } catch (error) {
-    if (error instanceof SyntaxError) {
-      throw new Error(`The server returned an invalid response (${response.status}).`)
-    }
-    throw error
+  } catch {
+    throw new UserFacingError(getUnexpectedResponseMessage(operation))
   }
-}
-function getErrorMessage(value) {
-  if (
-    typeof value === 'object' &&
-    value !== null &&
-    'error' in value &&
-    typeof value.error === 'string'
-  ) {
-    return value.error
-  }
-  return undefined
 }
 function isSignupResponse(value) {
   return (
@@ -58,60 +58,60 @@ function isUserProfile(value) {
     (value.role === 'teacher' || value.role === 'student')
   )
 }
-function throwApiError(response, responseBody, action) {
-  throw new Error(
-    getErrorMessage(responseBody) ?? `${action} failed with status ${response.status}.`,
-  )
+function throwApiError(response, operation) {
+  throw new UserFacingError(getHttpErrorMessage(operation, response.status))
 }
 async function revokeSession(refreshToken) {
-  const response = await fetch(
-    resolveApiEndpoint(apiConfig, 'authLogout'),
+  const response = await requestApi(
+    'authLogout',
     {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refreshToken }),
     },
+    'logout',
   )
   if (!response.ok) {
-    throwApiError(response, await readJsonBody(response), 'Logout')
+    throwApiError(response, 'logout')
   }
 }
 
 async function completeAuthentication(session, onRefreshTokenRotated) {
   try {
     onRefreshTokenRotated?.(session.refreshToken)
-    const profileResponse = await fetch(
-      resolveApiEndpoint(apiConfig, 'authProfile'),
+    const profileResponse = await requestApi(
+      'authProfile',
       {
         headers: {
           Authorization: `Bearer ${session.token}`,
         },
       },
+      'profile',
     )
-    const profileBody = await readJsonBody(profileResponse)
+    const profileBody = await readJsonBody(profileResponse, 'profile')
     if (!profileResponse.ok) {
-      throwApiError(profileResponse, profileBody, 'Loading your profile')
+      throwApiError(profileResponse, 'profile')
     }
     if (!isUserProfile(profileBody)) {
-      throw new Error('The server returned an unexpected profile response.')
+      throw new UserFacingError(getUnexpectedResponseMessage('profile'))
     }
     return { session, profile: profileBody }
   } catch (error) {
     try {
       await revokeSession(session.refreshToken)
     } catch {
-      const message = error instanceof Error ? error.message : 'Sign-in could not be completed.'
-      throw new Error(`${message} The sign-in session could not be revoked.`)
+      throw new UserFacingError("We couldn't complete sign-in. Please try again.")
     }
-    throw error
+    if (error instanceof UserFacingError) {
+      throw error
+    }
+    throw new UserFacingError("We couldn't complete sign-in. Please try again.")
   }
 }
 
 export async function registerStudent(input) {
-  const response = await fetch(
-    resolveApiEndpoint(apiConfig, 'authSignup'),
+  const response = await requestApi(
+    'authSignup',
     {
       method: 'POST',
       headers: {
@@ -119,18 +119,32 @@ export async function registerStudent(input) {
       },
       body: JSON.stringify(input),
     },
+    'signup',
   )
-  const responseBody = await readJsonBody(response)
+  const responseBody = await readJsonBody(response, 'signup')
   if (!response.ok) {
-    throwApiError(response, responseBody, 'Student sign-up')
+    throwApiError(response, 'signup')
   }
   if (!isSignupResponse(responseBody)) {
-    throw new Error('The server returned an unexpected sign-up response.')
+    throw new UserFacingError(getUnexpectedResponseMessage('signup'))
   }
 }
+
+export async function registerAndAuthenticateStudent(input) {
+  await registerStudent(input)
+  try {
+    return await authenticateUser({ email: input.email, password: input.password })
+  } catch {
+    throw new UserFacingError(
+      "Your account was created, but we couldn't sign you in. Please sign in to continue.",
+      { accountCreated: true },
+    )
+  }
+}
+
 export async function authenticateUser(credentials) {
-  const loginResponse = await fetch(
-    resolveApiEndpoint(apiConfig, 'authLogin'),
+  const loginResponse = await requestApi(
+    'authLogin',
     {
       method: 'POST',
       headers: {
@@ -138,20 +152,21 @@ export async function authenticateUser(credentials) {
       },
       body: JSON.stringify(credentials),
     },
+    'login',
   )
-  const loginBody = await readJsonBody(loginResponse)
+  const loginBody = await readJsonBody(loginResponse, 'login')
   if (!loginResponse.ok) {
-    throwApiError(loginResponse, loginBody, 'Sign-in')
+    throwApiError(loginResponse, 'login')
   }
   if (!isAuthSession(loginBody)) {
-    throw new Error('The server returned an unexpected sign-in response.')
+    throw new UserFacingError(getUnexpectedResponseMessage('login'))
   }
   return completeAuthentication(loginBody)
 }
 
 export async function restoreUser(refreshToken, onRefreshTokenRotated) {
-  const response = await fetch(
-    resolveApiEndpoint(apiConfig, 'authRefresh'),
+  const response = await requestApi(
+    'authRefresh',
     {
       method: 'POST',
       headers: {
@@ -159,13 +174,14 @@ export async function restoreUser(refreshToken, onRefreshTokenRotated) {
       },
       body: JSON.stringify({ refreshToken }),
     },
+    'refresh',
   )
-  const sessionBody = await readJsonBody(response)
+  const sessionBody = await readJsonBody(response, 'refresh')
   if (!response.ok) {
-    throwApiError(response, sessionBody, 'Restoring your session')
+    throwApiError(response, 'refresh')
   }
   if (!isAuthSession(sessionBody)) {
-    throw new Error('The server returned an unexpected session response.')
+    throw new UserFacingError(getUnexpectedResponseMessage('refresh'))
   }
   return completeAuthentication(sessionBody, onRefreshTokenRotated)
 }

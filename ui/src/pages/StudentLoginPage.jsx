@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { authenticateUser } from '../api/identityApi'
+import { getUserFacingMessage } from '../api/userFacingErrors'
 import LoadingSpinner from '../components/LoadingSpinner'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
@@ -19,7 +20,7 @@ function StudentLoginPage({ onAuthenticated, onHome, onSignup, restoreNotice }) 
       setPassword('')
       await onAuthenticated(user)
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Sign-in failed unexpectedly.')
+      setErrorMessage(getUserFacingMessage(error, "We couldn't sign you in. Please try again."))
     } finally {
       setIsSubmitting(false)
     }

@@ -212,7 +212,9 @@ tools are UI placeholders for now. Teacher accounts created through
 `POST /auth/teachers` require gender (`male`, `female`, `other`, or
 `prefer_not_to_say`); the profile returns it when recorded. Teacher greetings
 use Sir/Ma'am for male/female and a neutral greeting otherwise. Logout revokes
-the refresh token through `POST /auth/logout`.
+the refresh token through `POST /auth/logout`. Successful student signup
+automatically signs the student in and opens the dashboard. API failures are
+shown as user-friendly messages rather than raw server error details.
 
 ```powershell
 # From the repository root, copy the current API endpoint:
@@ -328,7 +330,8 @@ candidate boundaries and design gates in
   separate dashboard with planned quiz/question tools, and teacher profiles
   support gender-based greetings with a neutral fallback. The access token
   remains in memory while the rotating refresh token is kept in per-tab
-  `sessionStorage` to restore the session after reload.
+  `sessionStorage` to restore the session after reload. Student signup now
+  signs in automatically; API errors are mapped to safe, user-friendly messages.
 - **1.3 - Proposed:** Expanded React UI for organization-scoped
   `org_admin` provisioning and group-based quiz assignments with one attempt
   and deadlines, stronger service-to-service security, secure admin setup, and
