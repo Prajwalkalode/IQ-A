@@ -404,6 +404,55 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /questions/internal/selected:
+    post:
+      tags: [Questions]
+      summary: Retrieve selected question content for an internal service
+      description: Requires the internal API key. Correct answers are never returned.
+      servers:
+        - url: https://replace-with-question-api-id.execute-api.ap-south-1.amazonaws.com
+      security:
+        - internalApiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  uniqueItems: true
+                  items:
+                    type: string
+                    pattern: '^[a-fA-F0-9]{24}$'
+      responses:
+        '200':
+          description: Matching selected question content, without answer keys.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [questions]
+                properties:
+                  questions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SelectedQuestion'
+        '400':
+          description: IDs must be 1–100 unique valid question IDs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /questions/internal/answers:
     post:
       tags: [Questions]
@@ -620,11 +669,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
-          description: Not enough questions are available.
+          description: The available question bank is too small, or selected questions are unavailable or do not match the subject.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/InsufficientQuestionsResponse'
+                oneOf:
+                  - $ref: '#/components/schemas/InsufficientQuestionsResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '502':
           description: Question service is unavailable.
           content:
@@ -1334,6 +1385,21 @@ components:
           type: integer
           minimum: 0
           description: Included only when fewer questions are available than requested.
+    SelectedQuestion:
+      type: object
+      required: [_id, text, options]
+      properties:
+        _id:
+          type: string
+          pattern: '^[a-fA-F0-9]{24}$'
+        text:
+          type: string
+        options:
+          type: array
+          items:
+            type: string
+        topic:
+          type: string
     AnswerKeyItem:
       type: object
       required: [_id, correctIndex]
@@ -1368,6 +1434,14 @@ components:
           type: boolean
         topic:
           type: string
+        questionIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+            pattern: '^[a-fA-F0-9]{24}$'
         createdBy:
           type: string
         isActive:
@@ -1398,6 +1472,16 @@ components:
           default: false
         topic:
           type: string
+          description: Selected question subject; every selected question must match it.
+        questionIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          description: Selected question IDs. When provided, its length must equal questionCount.
+          items:
+            type: string
+            pattern: '^[a-fA-F0-9]{24}$'
     QuizUpdate:
       type: object
       properties:

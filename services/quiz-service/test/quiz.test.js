@@ -27,6 +27,7 @@ function matchingQuestions(topic) {
 }
 
 const questionApp = express();
+questionApp.use(express.json());
 questionApp.use((req, res, next) => {
 	if (req.get('x-internal-key') !== process.env.INTERNAL_API_KEY) {
 		return res.status(401).json({ error: 'Unauthorized' });
@@ -51,6 +52,13 @@ questionApp.get('/questions/internal/random', (req, res) => {
 		response.available = available;
 	}
 	return res.status(200).json(response);
+});
+questionApp.post('/questions/internal/selected', (req, res) => {
+	const selected = (req.body.ids || [])
+		.map((id) => bankQuestions.find((question) => question._id === id))
+		.filter(Boolean)
+		.map(({ _id, text, options, topic }) => ({ _id, text, options, topic }));
+	return res.status(200).json({ questions: selected });
 });
 
 quizSessionRepository.findByQuizId = async (quizId) =>
@@ -268,6 +276,99 @@ describe('quiz-service HTTP routes', () => {
 		assert.equal(upstream.status, 502);
 		assert.deepEqual(upstream.body, { error: 'Question service unavailable' });
 		upstreamError = false;
+	});
+
+	it('validates, stores, and assigns the teacher-selected questions', async () => {
+		const selectedId = 'a'.repeat(24);
+		bankQuestions = [
+			{
+				_id: selectedId,
+				text: 'Selected math question',
+				options: ['A', 'B'],
+				correctIndex: 1,
+				topic: 'math',
+			},
+			{
+				_id: 'b'.repeat(24),
+				text: 'Science question',
+				options: ['X', 'Y'],
+				correctIndex: 0,
+				topic: 'science',
+			},
+		];
+
+		const created = await request(server.baseUrl, '/quiz', {
+			method: 'POST',
+			token: teacherToken,
+			body: {
+				quizId: 'picked-quiz',
+				questionCount: 1,
+				topic: 'math',
+				questionIds: [selectedId],
+			},
+		});
+		assert.equal(created.status, 201);
+		assert.deepEqual(created.body.questionIds, [selectedId]);
+
+		const countMismatch = await request(server.baseUrl, '/quiz', {
+			method: 'POST',
+			token: teacherToken,
+			body: {
+				quizId: 'count-mismatch-quiz',
+				questionCount: 2,
+				topic: 'math',
+				questionIds: [selectedId],
+			},
+		});
+		assert.equal(countMismatch.status, 400);
+
+		const duplicateIds = await request(server.baseUrl, '/quiz', {
+			method: 'POST',
+			token: teacherToken,
+			body: {
+				quizId: 'duplicate-question-quiz',
+				questionCount: 2,
+				topic: 'math',
+				questionIds: [selectedId, selectedId],
+			},
+		});
+		assert.equal(duplicateIds.status, 400);
+
+		const mismatch = await request(server.baseUrl, '/quiz', {
+			method: 'POST',
+			token: teacherToken,
+			body: {
+				quizId: 'wrong-topic-quiz',
+				questionCount: 1,
+				topic: 'math',
+				questionIds: ['b'.repeat(24)],
+			},
+		});
+		assert.equal(mismatch.status, 422);
+
+		const missing = await request(server.baseUrl, '/quiz', {
+			method: 'POST',
+			token: teacherToken,
+			body: {
+				quizId: 'missing-question-quiz',
+				questionCount: 1,
+				topic: 'math',
+				questionIds: ['c'.repeat(24)],
+			},
+		});
+		assert.equal(missing.status, 422);
+
+		const started = await request(server.baseUrl, '/quiz/picked-quiz/start', {
+			method: 'POST',
+			token: studentToken,
+		});
+		assert.equal(started.status, 201);
+		assert.deepEqual(started.body.questions, [{
+			questionId: selectedId,
+			text: 'Selected math question',
+			options: ['A', 'B'],
+		}]);
+		assert.ok(started.body.questions.every((question) => !('correctIndex' in question)));
 	});
 
 	it('loads and caches the question service URL from SSM when no local override is set', async () => {

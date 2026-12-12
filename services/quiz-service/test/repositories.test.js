@@ -47,6 +47,7 @@ describe('quiz session repository', () => {
 		const created = await quizSessionRepository.create({
 			quizId: ' Math-Quiz ',
 			questionCount: '2',
+			questionIds: ['a'.repeat(24), 'b'.repeat(24)],
 			createdBy: 'teacher@example.com',
 		});
 		const input = documentClientMock.commandCalls(PutCommand)[0].args[0].input;
@@ -55,10 +56,12 @@ describe('quiz session repository', () => {
 		assert.equal(created.questionCount, 2);
 		assert.equal(created.revealScore, false);
 		assert.equal(created.isActive, true);
+		assert.deepEqual(created.questionIds, ['a'.repeat(24), 'b'.repeat(24)]);
 		assert.equal(typeof created.createdAt, 'string');
 		assert.equal(created.createdAt, created.updatedAt);
 		assert.equal(input.TableName, 'quiz-sessions-test');
 		assert.equal(input.ConditionExpression, 'attribute_not_exists(#quizId)');
+		assert.deepEqual(input.Item.questionIds, ['a'.repeat(24), 'b'.repeat(24)]);
 		assert.deepEqual(input.ExpressionAttributeNames, { '#quizId': 'quizId' });
 	});
 

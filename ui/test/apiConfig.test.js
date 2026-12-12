@@ -12,6 +12,7 @@ describe('API configuration', () => {
     assert.equal(resolveApiEndpoint(config, 'authProfile'), 'https://api.example.com/auth/profile')
     assert.equal(resolveApiEndpoint(config, 'authLogout'), 'https://api.example.com/auth/logout')
     assert.equal(resolveApiEndpoint(config, 'questions'), 'https://api.example.com/questions')
+    assert.equal(resolveApiEndpoint(config, 'quiz'), 'https://api.example.com/quiz')
   })
 
   it('supports optional local endpoint overrides', () => {

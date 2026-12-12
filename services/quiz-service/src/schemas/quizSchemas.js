@@ -27,7 +27,30 @@ const quizSessionSchema = z.object({
 	questionCount: z.coerce.number().int().min(1).max(100),
 	revealScore: schemaBoolean.default(false),
 	topic: z.string().trim().toLowerCase().optional(),
+	questionIds: z
+		.array(z.string().trim().toLowerCase().regex(/^[a-f\d]{24}$/i))
+		.min(1)
+		.max(100)
+		.optional(),
 	createdBy: z.string().min(1),
+}).superRefine((session, context) => {
+	if (!session.questionIds) {
+		return;
+	}
+	if (session.questionIds.length !== session.questionCount) {
+		context.addIssue({
+			code: 'custom',
+			path: ['questionIds'],
+			message: 'questionIds must match questionCount',
+		});
+	}
+	if (new Set(session.questionIds).size !== session.questionIds.length) {
+		context.addIssue({
+			code: 'custom',
+			path: ['questionIds'],
+			message: 'questionIds must be unique',
+		});
+	}
 });
 
 const quizSessionUpdateSchema = z.object({

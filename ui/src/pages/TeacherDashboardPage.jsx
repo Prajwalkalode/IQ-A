@@ -10,8 +10,9 @@ const teacherActions = [
     number: '01',
     eyebrow: 'ASSESSMENT BUILDER',
     title: 'Create a quiz',
-    description: 'Bring questions together to create a quiz for your learners.',
-    available: false,
+    description: 'Set up a quiz and choose questions for your learners.',
+    available: true,
+    action: 'create',
   },
   {
     number: '02',
@@ -31,7 +32,13 @@ const teacherActions = [
   },
 ]
 
-function TeacherDashboardPage({ profile, onLogout, onAddQuestion, onBrowseQuestions }) {
+function TeacherDashboardPage({
+  profile,
+  onLogout,
+  onAddQuestion,
+  onBrowseQuestions,
+  onCreateQuiz,
+}) {
   return (
     <div className="page-shell dashboard-shell">
       <header className="dashboard-header">
@@ -73,18 +80,26 @@ function TeacherDashboardPage({ profile, onLogout, onAddQuestion, onBrowseQuesti
                 <button
                   className="button button-primary teacher-action-button"
                   type="button"
-                  onClick={action.action === 'add' ? onAddQuestion : onBrowseQuestions}
+                  onClick={
+                    action.action === 'add'
+                      ? onAddQuestion
+                      : action.action === 'browse'
+                        ? onBrowseQuestions
+                        : onCreateQuiz
+                  }
                 >
-                  {action.action === 'add' ? 'Open question form' : 'Browse questions'}
+                  {action.action === 'add'
+                    ? 'Open question form'
+                    : action.action === 'browse'
+                      ? 'Browse questions'
+                      : 'Create a quiz'}
                 </button>
               ) : null}
             </article>
           ))}
         </section>
 
-        <p className="dashboard-note">
-          Quiz creation is coming soon.
-        </p>
+        <p className="dashboard-note">Quiz setup stays in draft until question selection is complete.</p>
       </main>
 
       <SiteFooter />
