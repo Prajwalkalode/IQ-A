@@ -108,6 +108,7 @@ module "submission" {
 module "identity_lambda" {
   source           = "./modules/lambda"
   function_name    = "${var.project_name}-${var.environment}-identity"
+  description      = "IQ-A identity service for account registration, authentication, profiles, and refresh sessions."
   package_path     = data.archive_file.lambda_placeholder.output_path
   source_code_hash = data.archive_file.lambda_placeholder.output_base64sha256
   dynamodb_table_permissions = [
@@ -137,6 +138,7 @@ module "identity_lambda" {
 module "question_lambda" {
   source           = "./modules/lambda"
   function_name    = "${var.project_name}-${var.environment}-question"
+  description      = "IQ-A question service for creating, retrieving, updating, and deleting quiz questions."
   package_path     = data.archive_file.lambda_placeholder.output_path
   source_code_hash = data.archive_file.lambda_placeholder.output_base64sha256
   dynamodb_table_arns = [
@@ -157,6 +159,7 @@ module "question_lambda" {
 module "quiz_lambda" {
   source           = "./modules/lambda"
   function_name    = "${var.project_name}-${var.environment}-quiz"
+  description      = "IQ-A quiz service for managing quiz sessions and assignments."
   package_path     = data.archive_file.lambda_placeholder.output_path
   source_code_hash = data.archive_file.lambda_placeholder.output_base64sha256
   dynamodb_table_arns = [
@@ -184,6 +187,7 @@ module "quiz_lambda" {
 module "submission_lambda" {
   source           = "./modules/lambda"
   function_name    = "${var.project_name}-${var.environment}-submission"
+  description      = "IQ-A submission service for recording and retrieving quiz responses."
   package_path     = data.archive_file.lambda_placeholder.output_path
   source_code_hash = data.archive_file.lambda_placeholder.output_base64sha256
   dynamodb_table_arns = [

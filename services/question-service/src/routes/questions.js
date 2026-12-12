@@ -80,6 +80,16 @@ router.post('/internal/answers', internalOnly, async (req, res) => {
 	}
 });
 
+router.get('/subjects', ...questionManager, async (req, res) => {
+	try {
+		const subjects = await questionRepository.listTopics();
+		return res.status(200).json({ subjects });
+	} catch (error) {
+		console.error('Failed to list question subjects', error);
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
 router.post('/', ...questionManager, async (req, res) => {
 	try {
 		const body = req.body || {};
@@ -89,6 +99,7 @@ router.post('/', ...questionManager, async (req, res) => {
 			correctIndex: body.correctIndex,
 			topic: body.topic,
 			createdBy: req.user.email,
+			createdByName: req.user.name,
 		});
 		const question = await questionRepository.create(questionInput);
 		return res.status(201).json(question);
@@ -179,6 +190,7 @@ router.put('/:id', ...questionManager, async (req, res) => {
 				: existingQuestion.correctIndex,
 			topic: Object.hasOwn(updates, 'topic') ? updates.topic : existingQuestion.topic,
 			createdBy: existingQuestion.createdBy,
+			createdByName: existingQuestion.createdByName,
 		});
 
 		const question = await questionRepository.update(req.params.id, validatedQuestion);

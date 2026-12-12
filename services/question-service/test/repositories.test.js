@@ -34,6 +34,7 @@ describe('question repository', () => {
 			correctIndex: '0',
 			topic: ' Math ',
 			createdBy: 'teacher@example.com',
+			createdByName: '  Question Teacher  ',
 		});
 		const input = documentClientMock.commandCalls(PutCommand)[0].args[0].input;
 
@@ -41,6 +42,7 @@ describe('question repository', () => {
 		assert.deepEqual(question.options, ['A', 'B']);
 		assert.equal(question.correctIndex, 0);
 		assert.equal(question.topic, 'math');
+		assert.equal(question.createdByName, 'Question Teacher');
 		assert.equal(question._id, input.Item.questionId);
 		assert.equal(typeof question.createdAt, 'string');
 		assert.equal(question.createdAt, question.updatedAt);
@@ -103,6 +105,24 @@ describe('question repository', () => {
 			questions: [{ _id: '2', text: 'Two', createdAt: '2025-01-02' }],
 			total: 2,
 		});
+	});
+
+	it('lists unique normalized subjects from a consistent paginated scan', async () => {
+		documentClientMock
+			.on(ScanCommand)
+			.resolvesOnce({
+				Items: [{ questionId: '1', topic: ' Mathematics ' }, { questionId: '2', topic: 'science' }],
+				LastEvaluatedKey: { questionId: '2' },
+			})
+			.resolves({
+				Items: [{ questionId: '3', topic: 'mathematics' }, { questionId: '4', text: 'No topic' }],
+			});
+
+		assert.deepEqual(await questionRepository.listTopics(), ['mathematics', 'science']);
+		const calls = documentClientMock.commandCalls(ScanCommand);
+		assert.equal(calls.length, 2);
+		assert.equal(calls[0].args[0].input.ConsistentRead, true);
+		assert.equal(calls[1].args[0].input.ConsistentRead, true);
 	});
 
 	it('randomly samples questions and returns the available count', async () => {

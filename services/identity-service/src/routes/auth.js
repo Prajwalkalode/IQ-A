@@ -56,7 +56,7 @@ function hashesMatch(left, right) {
 
 function createAccessToken(user) {
 	return jwt.sign(
-		{ email: user.email, role: user.role, jti: randomUUID() },
+		{ email: user.email, name: user.name, role: user.role, jti: randomUUID() },
 		process.env.JWT_SECRET,
 		{ expiresIn: ACCESS_TOKEN_TTL_SECONDS },
 	);

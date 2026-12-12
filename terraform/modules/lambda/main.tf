@@ -59,7 +59,7 @@ resource "aws_iam_role_policy" "ssm" {
 
 resource "aws_lambda_function" "service" {
   function_name    = var.function_name
-  description      = "Deployment placeholder; service code is deployed separately."
+  description      = var.description
   role             = aws_iam_role.execution.arn
   runtime          = "nodejs26.x"
   handler          = "src/handler.handler"

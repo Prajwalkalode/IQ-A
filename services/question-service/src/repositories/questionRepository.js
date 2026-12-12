@@ -110,6 +110,17 @@ async function list({ topic, page, limit }) {
 	};
 }
 
+async function listTopics() {
+	const questions = await scanQuestions();
+	return [
+		...new Set(
+			questions
+				.map((question) => question.topic?.trim().toLowerCase())
+				.filter(Boolean),
+		),
+	].sort((left, right) => left.localeCompare(right));
+}
+
 async function findById(id) {
 	const result = await documentClient.send(
 		new GetCommand({
@@ -134,9 +145,11 @@ async function update(id, updates) {
 			: existing.correctIndex,
 		topic: Object.hasOwn(updates, 'topic') ? updates.topic : existing.topic,
 		createdBy: existing.createdBy,
+		createdByName: existing.createdByName,
 	});
 	const entries = Object.entries(validated).filter(
-		([key, value]) => key !== 'createdBy' && value !== undefined,
+		([key, value]) =>
+			key !== 'createdBy' && key !== 'createdByName' && value !== undefined,
 	);
 	const ExpressionAttributeNames = { '#questionId': 'questionId' };
 	const ExpressionAttributeValues = { ':updatedAt': new Date().toISOString(), ':one': 1 };
@@ -197,5 +210,6 @@ module.exports = {
 	findById,
 	findRandomByTopic,
 	list,
+	listTopics,
 	update,
 };

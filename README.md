@@ -53,6 +53,8 @@ separate and survive project destruction.
 
 Static AWS access keys are long-lived credentials. Keep the deployment user
 dedicated to this repository and rotate its keys periodically.
+Terraform also maintains descriptive text for each service Lambda; the next
+Terraform apply updates the placeholder descriptions shown in the AWS console.
 
 The manually triggered `.github/workflows/destroy-project.yml` workflow
 requires selecting `destroy` to confirm removal. It deletes the project
@@ -207,8 +209,18 @@ with their email and password, see placeholder dashboard sections for upcoming
 tests, test history, and results, view their profile, and log out. Login uses
 `POST /auth/login`; the authenticated `GET /auth/profile` endpoint supplies
 the role and display name. Teachers can also sign in and see a separate
-dashboard with planned quiz creation and question-library tools. Those teacher
-tools are UI placeholders for now. Teacher accounts created through
+dashboard. Teachers can create questions by selecting an existing subject or
+entering a new subject, then adding a prompt, two to six answer choices, and
+the correct answer. Subjects are derived from question topics already stored in
+the question database through the authenticated `GET /questions/subjects`
+route; a newly entered subject is persisted with its first question through
+`POST /questions`. Teachers can also select a stored subject and browse its
+questions, answer choices, correct answers, creator names, and creation dates
+in a paginated table. Creator names are captured from signed-in account data;
+older questions without a saved name show the current teacher's profile name
+when available, otherwise “Name unavailable.” Quiz creation remains a UI
+placeholder.
+Teacher accounts created through
 `POST /auth/teachers` require gender (`male`, `female`, `other`, or
 `prefer_not_to_say`); the profile returns it when recorded. Teacher greetings
 use Sir/Ma'am for male/female and a neutral greeting otherwise. Logout revokes
