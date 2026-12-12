@@ -15,6 +15,10 @@ const endpointSettings = {
     environmentVariable: 'VITE_AUTH_PROFILE_ENDPOINT',
     defaultPath: '/auth/profile',
   },
+  authStudents: {
+    environmentVariable: 'VITE_AUTH_STUDENTS_ENDPOINT',
+    defaultPath: '/auth/students',
+  },
   authLogout: {
     environmentVariable: 'VITE_AUTH_LOGOUT_ENDPOINT',
     defaultPath: '/auth/logout',
@@ -26,6 +30,10 @@ const endpointSettings = {
   quiz: {
     environmentVariable: 'VITE_QUIZ_ENDPOINT',
     defaultPath: '/quiz',
+  },
+  submissions: {
+    environmentVariable: 'VITE_SUBMISSIONS_ENDPOINT',
+    defaultPath: '/submissions',
   },
 }
 

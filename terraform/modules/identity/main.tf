@@ -9,6 +9,21 @@ resource "aws_dynamodb_table" "users" {
     type = "S"
   }
 
+  attribute {
+    name = "role"
+    type = "S"
+  }
+
+  global_secondary_index {
+    name            = "role-email-index"
+    hash_key        = "role"
+    range_key       = "email"
+    projection_type = "INCLUDE"
+    non_key_attributes = [
+      "name",
+    ]
+  }
+
   server_side_encryption {
     enabled = true
   }

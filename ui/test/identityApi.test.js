@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { apiConfig } from '../src/config.js'
-import { registerAndAuthenticateStudent, registerStudent } from '../src/api/identityApi.js'
+import {
+  listStudents,
+  registerAndAuthenticateStudent,
+  registerStudent,
+} from '../src/api/identityApi.js'
 import { UserFacingError } from '../src/api/userFacingErrors.js'
 
 function createResponse(status, body) {
@@ -121,5 +125,32 @@ describe('identity API', () => {
       apiConfig.apiBaseUrl = originalBaseUrl
       globalThis.fetch = originalFetch
     }
+  })
+
+  it('loads the student roster with the authenticated teacher session', async () => {
+    await withMockedApi(async (url, options) => {
+      assert.equal(new URL(url).pathname, '/auth/students')
+      assert.equal(options.headers.Authorization, 'Bearer teacher-token')
+      return createResponse(200, {
+        students: [{ name: 'Student Example', email: 'student@example.com' }],
+      })
+    }, async () => {
+      assert.deepEqual(await listStudents('teacher-token'), [
+        { name: 'Student Example', email: 'student@example.com' },
+      ])
+    })
+  })
+
+  it('does not surface API details when loading the roster fails', async () => {
+    await withMockedApi(
+      async () => createResponse(500, { error: 'database details' }),
+      async () => {
+        await assert.rejects(listStudents('teacher-token'), (error) => {
+          assert.ok(error instanceof UserFacingError)
+          assert.equal(error.message, "We couldn't load the student list right now. Please try again.")
+          return true
+        })
+      },
+    )
   })
 })

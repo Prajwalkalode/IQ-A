@@ -56,6 +56,20 @@ const quizSessionSchema = z.object({
 const quizSessionUpdateSchema = z.object({
 	revealScore: schemaBoolean.optional(),
 	isActive: schemaBoolean.optional(),
+	questionIds: z
+		.array(z.string().trim().toLowerCase().regex(/^[a-f\d]{24}$/i))
+		.min(1)
+		.max(100)
+		.refine((ids) => new Set(ids).size === ids.length, 'questionIds must be unique')
+		.optional(),
+});
+
+const quizAssignmentRequestSchema = z.object({
+	studentEmails: z
+		.array(z.string().trim().toLowerCase().email())
+		.min(1)
+		.max(100)
+		.refine((emails) => new Set(emails).size === emails.length, 'studentEmails must be unique'),
 });
 
 const quizAssignmentSchema = z.object({
@@ -77,6 +91,7 @@ const quizAssignmentSchema = z.object({
 
 module.exports = {
 	quizAssignmentSchema,
+	quizAssignmentRequestSchema,
 	quizSessionSchema,
 	quizSessionUpdateSchema,
 };

@@ -41,6 +41,14 @@ userRepository.findByEmail = async (email) => {
 	}
 	return users.find((user) => user.email === email.toLowerCase()) || null;
 };
+userRepository.listStudents = async () =>
+	users
+		.filter((user) => user.role === 'student')
+		.map(({ name, email }) => ({ name, email }));
+userRepository.findStudentsByEmails = async (emails) =>
+	users
+		.filter((user) => user.role === 'student' && emails.includes(user.email))
+		.map(({ email }) => ({ email }));
 refreshTokenRepository.create = async (session) => {
 	refreshSessions.set(session.sessionId, { ...session });
 };
@@ -209,6 +217,62 @@ describe('identity-service HTTP routes', () => {
 			status: 500,
 			body: { error: 'Internal server error' },
 		});
+	});
+
+	it('limits the student roster to teachers and admins and returns no credential data', async () => {
+		users.push(
+			{
+				email: 'teacher@example.com',
+				name: 'Teacher',
+				role: 'teacher',
+				passwordHash: 'teacher-secret',
+			},
+			{
+				email: 'student@example.com',
+				name: 'Student',
+				role: 'student',
+				passwordHash: 'student-secret',
+			},
+		);
+		const teacherToken = jwt.sign(
+			{ email: 'teacher@example.com', role: 'teacher' },
+			process.env.JWT_SECRET,
+		);
+		const studentToken = jwt.sign(
+			{ email: 'student@example.com', role: 'student' },
+			process.env.JWT_SECRET,
+		);
+
+		assert.equal((await request(server.baseUrl, '/auth/students')).status, 401);
+		assert.equal((await request(server.baseUrl, '/auth/students', {
+			token: studentToken,
+		})).status, 403);
+		assert.deepEqual(await request(server.baseUrl, '/auth/students', {
+			token: teacherToken,
+		}), {
+			status: 200,
+			body: { students: [{ name: 'Student', email: 'student@example.com' }] },
+		});
+		assert.deepEqual(await request(server.baseUrl, '/auth/students/verify', {
+			method: 'POST',
+			token: teacherToken,
+			body: {
+				studentEmails: ['STUDENT@example.com', 'teacher@example.com'],
+			},
+		}), {
+			status: 200,
+			body: { registeredEmails: ['student@example.com'] },
+		});
+		assert.equal((await request(server.baseUrl, '/auth/students/verify', {
+			method: 'POST',
+			token: studentToken,
+			body: { studentEmails: ['student@example.com'] },
+		})).status, 403);
+		assert.equal((await request(server.baseUrl, '/auth/students/verify', {
+			method: 'POST',
+			token: teacherToken,
+			body: { studentEmails: ['STUDENT@example.com', 'student@example.com'] },
+		})).status, 400);
 	});
 
 	it('admin alone can create teacher accounts and errors stay sanitized', async () => {

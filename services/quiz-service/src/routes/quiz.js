@@ -4,6 +4,7 @@ const quizAssignmentRepository = require('../repositories/quizAssignmentReposito
 const quizSessionRepository = require('../repositories/quizSessionRepository');
 const {
 	quizAssignmentSchema,
+	quizAssignmentRequestSchema,
 	quizSessionSchema,
 	quizSessionUpdateSchema,
 } = require('../schemas/quizSchemas');
@@ -15,6 +16,7 @@ const {
 	getQuestionsByIds,
 	getRandomQuestions,
 } = require('../clients/questionClient');
+const identityClient = require('../clients/identityClient');
 
 const router = express.Router();
 const quizManager = [verifyToken, requireRole('admin', 'teacher')];
@@ -37,7 +39,12 @@ function isValidationError(error) {
 
 function sendRouteError(res, error, context) {
 	if (error && error.upstream) {
-		return res.status(502).json({ error: 'Question service unavailable' });
+		return res.status(502).json({
+			error:
+				error.name === 'IdentityServiceError'
+					? 'Identity service unavailable'
+					: 'Question service unavailable',
+		});
 	}
 	if (isValidationError(error)) {
 		return res.status(400).json({ error: error.message });
@@ -58,6 +65,24 @@ function assignmentResponse(assignment) {
 			options,
 		})),
 	};
+}
+
+function assignmentListResponse(assignment) {
+	return {
+		quizId: assignment.quizId,
+		questionCount: assignment.questions.length,
+		status: assignment.status,
+		createdAt: assignment.createdAt,
+		startedAt: assignment.startedAt,
+	};
+}
+
+function questionSnapshots(questions) {
+	return questions.map(({ _id, text, options }) => ({
+		questionId: String(_id),
+		text,
+		options,
+	}));
 }
 
 router.get('/internal/assignment', internalOnly, async (req, res) => {
@@ -185,6 +210,17 @@ router.post('/', ...quizManager, async (req, res) => {
 	}
 });
 
+router.get('/assignments/mine', ...studentOnly, async (req, res) => {
+	try {
+		const assignments = await quizAssignmentRepository.listByStudent(
+			normalize(req.user.email),
+		);
+		return res.status(200).json(assignments.map(assignmentListResponse));
+	} catch (error) {
+		return sendRouteError(res, error, 'Failed to list student assignments');
+	}
+});
+
 router.get('/', ...quizManager, async (req, res) => {
 	try {
 		const sessions =
@@ -194,6 +230,83 @@ router.get('/', ...quizManager, async (req, res) => {
 		return res.status(200).json(sessions);
 	} catch (error) {
 		return sendRouteError(res, error, 'Failed to list quizzes');
+	}
+});
+
+router.post('/:quizId/assign', ...quizManager, async (req, res) => {
+	try {
+		const quizId = normalize(req.params.quizId);
+		const session = await quizSessionRepository.findByQuizId(quizId);
+		if (!session || (req.user.role !== 'admin' && session.createdBy !== req.user.email)) {
+			return res.status(404).json({ error: 'Quiz not found' });
+		}
+		if (!session.isActive) {
+			return res.status(409).json({ error: 'Inactive quizzes cannot be assigned' });
+		}
+
+		const { studentEmails } = quizAssignmentRequestSchema.parse(req.body || {});
+		const registeredEmails = new Set(
+			await identityClient.verifyStudentEmails(
+				studentEmails,
+				req.headers.authorization,
+			),
+		);
+		if (studentEmails.some((email) => !registeredEmails.has(email))) {
+			return res.status(422).json({
+				error: 'One or more selected students are not registered',
+			});
+		}
+
+		let questions;
+		const hasSelectedQuestions = Array.isArray(session.questionIds);
+		if (session.questionIds) {
+			questions = await getQuestionsByIds(session.questionIds);
+		} else {
+			const randomResult = await getRandomQuestions(session.questionCount, session.topic);
+			questions = randomResult.questions;
+		}
+		if (
+			questions.length !== session.questionCount ||
+			(hasSelectedQuestions &&
+				session.topic &&
+				questions.some((question) => normalize(question.topic) !== session.topic))
+		) {
+			return res.status(409).json({ error: 'Quiz questions are no longer available' });
+		}
+
+		const snapshots = questionSnapshots(questions);
+		const assigned = [];
+		const alreadyAssigned = [];
+		for (const studentEmail of studentEmails) {
+			if (await quizAssignmentRepository.findByQuizAndStudent(quizId, studentEmail)) {
+				alreadyAssigned.push(studentEmail);
+				continue;
+			}
+			try {
+				await quizAssignmentRepository.create({
+					quizId,
+					studentEmail,
+					questions: snapshots,
+				});
+				assigned.push(studentEmail);
+			} catch (error) {
+				if (!isDuplicateKeyError(error)) {
+					throw error;
+				}
+				alreadyAssigned.push(studentEmail);
+			}
+		}
+
+		return res.status(assigned.length ? 201 : 200).json({
+			quizId,
+			assigned,
+			alreadyAssigned,
+		});
+	} catch (error) {
+		if (isValidationError(error)) {
+			return res.status(400).json({ error: error.message });
+		}
+		return sendRouteError(res, error, 'Failed to assign quiz');
 	}
 });
 
@@ -216,7 +329,12 @@ router.post('/:quizId/start', ...studentOnly, async (req, res) => {
 				return res.status(409).json({ error: 'Quiz already completed' });
 			}
 
-			return res.status(200).json(assignmentResponse(existingAssignment));
+			const startedAssignment = existingAssignment.startedAt
+				? existingAssignment
+				: await quizAssignmentRepository.markStarted(quizId, studentEmail);
+			return res.status(200).json(
+				assignmentResponse(startedAssignment || existingAssignment),
+			);
 		}
 
 		let questions;
@@ -242,15 +360,12 @@ router.post('/:quizId/start', ...studentOnly, async (req, res) => {
 			questions = randomResult.questions;
 		}
 
-		const assignedQuestions = questions.map(({ _id, text, options }) => ({
-			questionId: String(_id),
-			text,
-			options,
-		}));
+		const assignedQuestions = questionSnapshots(questions);
 		const assignment = quizAssignmentSchema.parse({
 			quizId,
 			studentEmail,
 			questions: assignedQuestions,
+			startedAt: new Date(),
 		});
 
 		try {
@@ -304,7 +419,7 @@ router.patch('/:quizId', ...quizManager, async (req, res) => {
 		}
 
 		const updates = {};
-		for (const field of ['revealScore', 'isActive']) {
+		for (const field of ['revealScore', 'isActive', 'questionIds']) {
 			if (Object.prototype.hasOwnProperty.call(req.body || {}, field)) {
 				updates[field] = req.body[field];
 			}
@@ -312,9 +427,40 @@ router.patch('/:quizId', ...quizManager, async (req, res) => {
 
 		if (Object.keys(updates).length) {
 			const validatedUpdates = quizSessionUpdateSchema.parse(updates);
+			let snapshots;
+			if (validatedUpdates.questionIds) {
+				if (validatedUpdates.questionIds.length !== session.questionCount) {
+					return res.status(400).json({
+						error: 'questionIds must match the quiz question count',
+					});
+				}
+				const selectedQuestions = await getQuestionsByIds(validatedUpdates.questionIds);
+				if (
+					selectedQuestions.length !== session.questionCount ||
+					(session.topic &&
+						selectedQuestions.some(
+							(question) => normalize(question.topic) !== session.topic,
+						))
+				) {
+					return res.status(422).json({
+						error: 'Selected questions must be available and match the quiz subject',
+					});
+				}
+				snapshots = questionSnapshots(selectedQuestions);
+			}
 			const updatedSession = await quizSessionRepository.update(quizId, validatedUpdates);
 			if (!updatedSession) {
 				return res.status(404).json({ error: 'Quiz not found' });
+			}
+			if (snapshots) {
+				const assignments = await quizAssignmentRepository.listByQuiz(quizId);
+				for (const assignment of assignments) {
+					await quizAssignmentRepository.updateQuestions(
+						quizId,
+						assignment.studentEmail,
+						snapshots,
+					);
+				}
 			}
 			return res.status(200).json(updatedSession);
 		}
