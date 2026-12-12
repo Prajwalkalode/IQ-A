@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { apiConfig } from '../src/config.js'
+import { registerAndAuthenticateStudent, registerStudent } from '../src/api/identityApi.js'
+import { UserFacingError } from '../src/api/userFacingErrors.js'
+
+function createResponse(status, body) {
+  return {
+    status,
+    ok: status >= 200 && status < 300,
+    json: async () => body,
+  }
+}
+
+async function withMockedApi(mockFetch, run) {
+  const originalFetch = globalThis.fetch
+  const originalBaseUrl = apiConfig.apiBaseUrl
+  globalThis.fetch = mockFetch
+  apiConfig.apiBaseUrl = 'https://api.example.com'
+
+  try {
+    return await run()
+  } finally {
+    globalThis.fetch = originalFetch
+    apiConfig.apiBaseUrl = originalBaseUrl
+  }
+}
+
+describe('identity API', () => {
+  it('creates an account, signs in, and loads the profile in sequence', async () => {
+    const calls = []
+    const responses = {
+      '/auth/signup': createResponse(201, { message: 'Signup successful' }),
+      '/auth/login': createResponse(200, {
+        token: 'access-token',
+        refreshToken: 'refresh-token',
+        expiresIn: 3600,
+      }),
+      '/auth/profile': createResponse(200, {
+        name: 'Student Example',
+        email: 'student@example.com',
+        role: 'student',
+      }),
+    }
+
+    const user = await withMockedApi(async (url, options) => {
+      const path = new URL(url).pathname
+      calls.push({ path, options })
+      return responses[path]
+    }, () =>
+      registerAndAuthenticateStudent({
+        name: 'Student Example',
+        email: 'student@example.com',
+        password: 'a-strong-password',
+      }),
+    )
+
+    assert.deepEqual(
+      calls.map(({ path }) => path),
+      ['/auth/signup', '/auth/login', '/auth/profile'],
+    )
+    assert.deepEqual(JSON.parse(calls[0].options.body), {
+      name: 'Student Example',
+      email: 'student@example.com',
+      password: 'a-strong-password',
+    })
+    assert.equal(user.profile.role, 'student')
+    assert.equal(user.session.refreshToken, 'refresh-token')
+  })
+
+  it('does not expose server error details to the UI', async () => {
+    await withMockedApi(
+      async () =>
+        createResponse(500, {
+          error: 'Internal server error: sensitive infrastructure detail',
+        }),
+      async () => {
+        await assert.rejects(
+          registerStudent({
+            name: 'Student Example',
+            email: 'student@example.com',
+            password: 'a-strong-password',
+          }),
+          (error) => {
+            assert.ok(error instanceof UserFacingError)
+            assert.equal(
+              error.message,
+              "We couldn't create your account right now. Please try again.",
+            )
+            assert.equal(error.message.includes('sensitive infrastructure detail'), false)
+            return true
+          },
+        )
+      },
+    )
+  })
+
+  it('does not expose missing endpoint configuration to the UI', async () => {
+    const originalBaseUrl = apiConfig.apiBaseUrl
+    const originalFetch = globalThis.fetch
+    apiConfig.apiBaseUrl = ''
+    globalThis.fetch = async () => {
+      throw new Error('The request should not be sent without a base URL.')
+    }
+
+    try {
+      await assert.rejects(
+        registerStudent({
+          name: 'Student Example',
+          email: 'student@example.com',
+          password: 'a-strong-password',
+        }),
+        (error) => {
+          assert.ok(error instanceof UserFacingError)
+          assert.equal(error.message.includes('VITE_'), false)
+          assert.equal(error.message, "We couldn't create your account right now. Please try again.")
+          return true
+        },
+      )
+    } finally {
+      apiConfig.apiBaseUrl = originalBaseUrl
+      globalThis.fetch = originalFetch
+    }
+  })
+})

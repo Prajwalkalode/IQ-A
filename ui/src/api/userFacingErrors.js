@@ -1,0 +1,61 @@
+const messages = {
+  signup: {
+    network: "We couldn't create your account right now. Please try again.",
+    unexpected: "We couldn't create your account right now. Please try again.",
+  },
+  login: {
+    network: "We couldn't sign you in right now. Please try again.",
+    unexpected: "We couldn't sign you in right now. Please try again.",
+  },
+  profile: {
+    network: "We couldn't load your profile. Please try again.",
+    unexpected: "We couldn't load your profile. Please sign in again.",
+  },
+  refresh: {
+    network: "We couldn't restore your session. Please sign in again.",
+    unexpected: "We couldn't restore your session. Please sign in again.",
+  },
+  logout: {
+    network: "We couldn't log you out right now. Please try again.",
+    unexpected: "We couldn't log you out right now. Please try again.",
+  },
+}
+
+export class UserFacingError extends Error {
+  constructor(message, { accountCreated = false } = {}) {
+    super(message)
+    this.name = 'UserFacingError'
+    this.accountCreated = accountCreated
+  }
+}
+
+export function getHttpErrorMessage(operation, status) {
+  if (operation === 'signup') {
+    if (status === 400) {
+      return 'Please check your name, email, and password and try again.'
+    }
+    if (status === 409) {
+      return 'An account with this email already exists. Sign in instead.'
+    }
+  }
+  if (operation === 'login' && status === 401) {
+    return 'Email or password is incorrect.'
+  }
+  if ((operation === 'profile' || operation === 'refresh') && status === 401) {
+    return 'Your session has expired. Please sign in again.'
+  }
+
+  return messages[operation]?.unexpected ?? 'Something went wrong. Please try again.'
+}
+
+export function getNetworkErrorMessage(operation) {
+  return messages[operation]?.network ?? 'We could not connect. Please try again.'
+}
+
+export function getUnexpectedResponseMessage(operation) {
+  return messages[operation]?.unexpected ?? 'Something went wrong. Please try again.'
+}
+
+export function getUserFacingMessage(error, fallback) {
+  return error instanceof UserFacingError ? error.message : fallback
+}

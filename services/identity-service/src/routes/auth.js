@@ -5,6 +5,7 @@ const { createHash, randomBytes, randomUUID, timingSafeEqual } = require('node:c
 
 const userRepository = require('../repositories/userRepository');
 const refreshTokenRepository = require('../repositories/refreshTokenRepository');
+const { teacherGenderSchema } = require('../schemas/userSchema');
 const verifyToken = require('../middleware/verifyToken');
 const requireRole = require('../middleware/requireRole');
 
@@ -82,9 +83,9 @@ function isConditionalCheckFailed(error) {
 	return error && error.name === 'ConditionalCheckFailedException';
 }
 
-async function createUser({ email, password, name, role }) {
+async function createUser({ email, password, name, role, gender }) {
 	const passwordHash = await bcrypt.hash(password, 10);
-	return userRepository.create({ email, passwordHash, name, role });
+	return userRepository.create({ email, passwordHash, name, role, gender });
 }
 
 function isDuplicateEmailError(error) {
@@ -214,14 +215,27 @@ router.post('/logout', async (req, res) => {
 });
 
 router.post('/teachers', verifyToken, requireRole('admin'), async (req, res) => {
-	const { email, password, name } = req.body;
+	const { email, password, name, gender } = req.body;
 
 	if (!email || !password || !name) {
 		return res.status(400).json({ error: 'Email, password, and name are required' });
 	}
 
+	const parsedGender = teacherGenderSchema.safeParse(gender);
+	if (!parsedGender.success) {
+		return res.status(400).json({
+			error: 'Gender must be male, female, other, or prefer_not_to_say',
+		});
+	}
+
 	try {
-		await createUser({ email, password, name, role: 'teacher' });
+		await createUser({
+			email,
+			password,
+			name,
+			role: 'teacher',
+			gender: parsedGender.data,
+		});
 		return res.status(201).json({ message: 'Teacher account created' });
 	} catch (error) {
 		if (isDuplicateEmailError(error)) {
@@ -243,11 +257,15 @@ router.get('/profile', verifyToken, async (req, res) => {
 			return res.status(404).json({ error: 'User not found' });
 		}
 
-		return res.status(200).json({
+		const profile = {
 			name: user.name,
 			email: user.email,
 			role: user.role,
-		});
+		};
+		if (user.role === 'teacher' && user.gender) {
+			profile.gender = user.gender;
+		}
+		return res.status(200).json(profile);
 	} catch {
 		return res.status(500).json({ error: 'Internal server error' });
 	}

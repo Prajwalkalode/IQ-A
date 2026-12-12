@@ -1,32 +1,38 @@
 import { useState } from 'react'
-import { registerStudent } from '../api/identityApi'
+import { registerAndAuthenticateStudent } from '../api/identityApi'
+import { getUserFacingMessage, UserFacingError } from '../api/userFacingErrors'
 import CheckIcon from '../components/CheckIcon'
 import LoadingSpinner from '../components/LoadingSpinner'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
 import '../styles/landing.css'
 import '../styles/signup.css'
-function StudentSignupPage({ onBack, onHome }) {
+function StudentSignupPage({ onBack, onHome, onLogin, onAuthenticated }) {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [isComplete, setIsComplete] = useState(false)
+  const [accountCreated, setAccountCreated] = useState(false)
   const handleSubmit = async (event) => {
     event.preventDefault()
     setErrorMessage('')
     setIsSubmitting(true)
+    let registrationSucceeded = false
     try {
-      await registerStudent({ name, email, password })
+      const user = await registerAndAuthenticateStudent({ name, email, password })
+      registrationSucceeded = true
       setPassword('')
-      setIsComplete(true)
+      await onAuthenticated(user)
     } catch (error) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : 'Student sign-up failed because of an unexpected error.',
-      )
+      if (registrationSucceeded || (error instanceof UserFacingError && error.accountCreated)) {
+        setPassword('')
+        setAccountCreated(true)
+      } else {
+        setErrorMessage(
+          getUserFacingMessage(error, "We couldn't create your account. Please try again."),
+        )
+      }
     } finally {
       setIsSubmitting(false)
     }
@@ -41,16 +47,18 @@ function StudentSignupPage({ onBack, onHome }) {
             Back to account types
           </button>
 
-          {isComplete ? (
+          {accountCreated ? (
             <div className="signup-success" role="status">
               <span className="success-mark" aria-hidden="true">
                 <CheckIcon />
               </span>
               <p className="section-index">ACCOUNT CREATED</p>
               <h1 id="student-signup-title">You’re all set.</h1>
-              <p>Your student account has been created successfully.</p>
-              <button className="button button-primary button-large" type="button" onClick={onHome}>
-                Back to home
+              <p>
+                Your account was created, but we couldn’t sign you in. Please sign in to continue.
+              </p>
+              <button className="button button-primary button-large" type="button" onClick={onLogin}>
+                Go to sign in
               </button>
             </div>
           ) : (
@@ -113,12 +121,18 @@ function StudentSignupPage({ onBack, onHome }) {
                   disabled={isSubmitting}
                 >
                   {isSubmitting ? (
-                    <LoadingSpinner label="Creating account…" />
+                    <LoadingSpinner label="Creating account and signing you in…" />
                   ) : (
                     'Create student account'
                   )}
                 </button>
               </form>
+              <p className="login-signup-prompt">
+                Already have an account?{' '}
+                <button type="button" onClick={onLogin}>
+                  Sign in
+                </button>
+              </p>
             </>
           )}
         </section>

@@ -192,7 +192,7 @@ paths:
                 $ref: '#/components/schemas/MessageResponse'
               example: { message: Teacher account created }
         '400':
-          description: Email, password, and name are required.
+          description: Email, password, and name are required, or gender is invalid.
           content:
             application/json:
               schema:
@@ -1158,7 +1158,7 @@ components:
           description: Opaque refresh credential returned by login or refresh.
     TeacherRequest:
       type: object
-      required: [email, password, name]
+      required: [email, password, name, gender]
       properties:
         email:
           type: string
@@ -1167,6 +1167,8 @@ components:
           format: password
         name:
           type: string
+        gender:
+          $ref: '#/components/schemas/TeacherGender'
     TokenResponse:
       type: object
       required: [token, refreshToken, expiresIn]
@@ -1199,9 +1201,16 @@ components:
           format: email
         role:
           $ref: '#/components/schemas/UserRole'
+        gender:
+          allOf:
+            - $ref: '#/components/schemas/TeacherGender'
+          description: Returned for teacher accounts that have a gender recorded.
     UserRole:
       type: string
       enum: [admin, teacher, student]
+    TeacherGender:
+      type: string
+      enum: [male, female, other, prefer_not_to_say]
     QuestionInput:
       type: object
       required: [text, options, correctIndex]

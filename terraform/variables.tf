@@ -26,3 +26,9 @@ variable "cors_allowed_origins" {
     error_message = "cors_allowed_origins must contain at least one non-empty origin."
   }
 }
+
+variable "ui_distribution_enabled" {
+  description = "Whether the CloudFront distribution serving the UI is enabled."
+  type        = bool
+  default     = true
+}

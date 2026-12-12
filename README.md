@@ -5,8 +5,9 @@ Institute Quiz - Application
 
 The Terraform configuration in `terraform/` provisions DynamoDB tables,
 Lambda functions, and API Gateway HTTP APIs for the identity, question, quiz,
-and submission services. It requires Terraform 1.11 or newer and the AWS
-provider 5.x.
+and submission services. It also hosts the compiled React UI in a private S3
+bucket served through CloudFront. It requires Terraform 1.11 or newer and the
+AWS provider 6.x.
 
 Terraform state is stored in the `iq-a-state-bucket` S3 bucket at
 `iq-a/terraform.tfstate`, with S3 lockfile locking enabled. Keep this bucket
@@ -20,26 +21,35 @@ terraform init
 terraform apply
 ```
 
-To remove the DynamoDB tables:
+To remove the application stack, including its DynamoDB tables and hosted UI:
 
 ```powershell
 terraform destroy
 ```
 
-This destroys the application stack, including its tables and data. It does
-not delete the separate Terraform state bucket.
+This destroys the application stack, including its tables and data, UI bucket,
+and CloudFront distribution. It does not delete the separate Terraform state
+bucket or the external DynamoDB backup bucket.
 
 The root configuration defaults `project_name` to `quiz-app` and
 `environment` to `dev`; the AWS region is `ap-south-1`.
 
 The manually triggered GitHub Actions workflow in
 `.github/workflows/deploy-project.yml` validates the project, applies
-infrastructure, then packages services, configures Lambda secrets, deploys
-each package, and smoke-tests the APIs in separate steps. Configure these
-GitHub Actions secrets:
+infrastructure, packages and deploys the services, builds and publishes the
+UI, and smoke-tests both APIs and the hosted frontend. Its run summary shows
+the CloudFront URL. Configure these GitHub Actions secrets:
 
 - `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for the deployment IAM user.
 - `JWT_SECRET` and `INTERNAL_API_KEY` for application authentication.
+
+The deployment IAM user also needs CloudFront distribution and origin-access
+control permissions, including `cloudfront:CreateOriginAccessControl`, plus
+invalidation permissions and S3 bucket configuration/object upload/delete
+permissions for the Terraform-managed UI bucket.
+The UI bucket is a third, Terraform-managed bucket; it is created when the
+manual deployment workflow is run. The state and external backup buckets remain
+separate and survive project destruction.
 
 Static AWS access keys are long-lived credentials. Keep the deployment user
 dedicated to this repository and rotate its keys periodically.
@@ -195,13 +205,22 @@ sign-up is a coming-soon placeholder; temporary student sign-up uses the
 Identity API's existing `POST /auth/signup` endpoint. Students can sign in
 with their email and password, see placeholder dashboard sections for upcoming
 tests, test history, and results, view their profile, and log out. Login uses
-`POST /auth/login`, the authenticated `GET /auth/profile` endpoint supplies
-the display name, and logout revokes the refresh token through
-`POST /auth/logout`.
+`POST /auth/login`; the authenticated `GET /auth/profile` endpoint supplies
+the role and display name. Teachers can also sign in and see a separate
+dashboard with planned quiz creation and question-library tools. Those teacher
+tools are UI placeholders for now. Teacher accounts created through
+`POST /auth/teachers` require gender (`male`, `female`, `other`, or
+`prefer_not_to_say`); the profile returns it when recorded. Teacher greetings
+use Sir/Ma'am for male/female and a neutral greeting otherwise. Logout revokes
+the refresh token through `POST /auth/logout`. Successful student signup
+automatically signs the student in and opens the dashboard. API failures are
+shown as user-friendly messages rather than raw server error details.
 
 ```powershell
 # From the repository root, copy the current API endpoint:
 terraform -chdir=terraform output -raw api_endpoint
+# After the manual deployment workflow creates the hosted frontend:
+terraform -chdir=terraform output -raw ui_url
 
 cd ui
 npm install
@@ -209,24 +228,32 @@ npm install
 npm run dev
 ```
 
-The ignored `ui/.env` contains the API base URL and the signup, login, profile,
-and logout paths. The tracked `ui/.env.example` documents the same variables.
-Vite reads them when the dev server starts or the production bundle is built.
-After recreating API Gateway, update only `VITE_API_BASE_URL` and restart the
-dev server or rebuild the UI. Endpoint paths are configuration values too, not
-hardcoded in the API module. VITE variables are public browser configuration;
-do not put secrets in them.
+The ignored `ui/.env` needs the API base URL; default auth paths are centralized
+in `ui/src/config.js`, with optional path overrides documented in
+`ui/.env.example`. The deployment workflow reads the current API base URL from
+Terraform and supplies it to the frontend build, so the hosted UI does not
+depend on a developer's ignored `.env` file. After recreating API Gateway,
+update only `VITE_API_BASE_URL` for local development; redeploy to refresh the
+hosted bundle. VITE variables are public browser configuration; do not put
+secrets in them.
 
-The access and refresh tokens currently stay in application memory; reloading
-the tab ends the UI session. The user-consent session-extension flow remains
-future work.
+The access token stays in application memory. The refresh token is held in
+`sessionStorage` and rotated through `POST /auth/refresh` after a page reload,
+so the session survives refreshes in the same tab but not a new browser session.
+Logging out revokes the refresh token and clears it from tab storage. The
+refresh token is readable by same-origin JavaScript; an HttpOnly-cookie design
+remains a possible future improvement. The user-consented session-extension
+flow before access-token expiry also remains future work.
 
-Run `npm run build` and `npm run lint` from `ui/` to verify the frontend.
+Run `npm test`, `npm run build`, and `npm run lint` from `ui/` to verify the frontend.
 The common API's `cors_allowed_origins` Terraform variable defaults to the two
-local Vite origins. Set it to include the deployed frontend origin before
-applying Terraform when hosting the UI.
+local Vite origins; Terraform also adds the CloudFront UI origin automatically.
+The hosted UI uses a default CloudFront domain, so no custom domain or ACM
+certificate is required. CloudFront requests and S3 asset storage incur
+usage-based charges while the hosted stack is deployed.
 The new `/auth/profile` endpoint and CORS configuration must be deployed before
-the browser login flow can complete against AWS.
+the browser login flow can complete against AWS. Deploy the Identity service
+update that returns teacher gender before expecting the Sir/Ma'am greeting.
 
 ## Planned roles and UI
 
@@ -299,6 +326,12 @@ candidate boundaries and design gates in
   replay rejection, logout, and refresh-session deletion have been verified.
   The frontend uses JavaScript/JSX with Vite; TypeScript sources and tooling
   were removed, and the UI build and lint pass.
+  Students retain their existing dashboard; teacher sign-in routes to a
+  separate dashboard with planned quiz/question tools, and teacher profiles
+  support gender-based greetings with a neutral fallback. The access token
+  remains in memory while the rotating refresh token is kept in per-tab
+  `sessionStorage` to restore the session after reload. Student signup now
+  signs in automatically; API errors are mapped to safe, user-friendly messages.
 - **1.3 - Proposed:** Expanded React UI for organization-scoped
   `org_admin` provisioning and group-based quiz assignments with one attempt
   and deadlines, stronger service-to-service security, secure admin setup, and

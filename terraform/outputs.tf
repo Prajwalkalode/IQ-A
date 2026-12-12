@@ -73,6 +73,21 @@ output "api_endpoint" {
   value       = aws_apigatewayv2_api.common.api_endpoint
 }
 
+output "ui_bucket_name" {
+  description = "Private S3 bucket containing the built UI assets."
+  value       = aws_s3_bucket.ui.id
+}
+
+output "ui_cloudfront_distribution_id" {
+  description = "CloudFront distribution ID serving the UI."
+  value       = aws_cloudfront_distribution.ui.id
+}
+
+output "ui_url" {
+  description = "HTTPS URL for the hosted UI."
+  value       = "https://${aws_cloudfront_distribution.ui.domain_name}"
+}
+
 output "question_lambda_function_name" {
   description = "Name of the question service Lambda function."
   value       = module.question_lambda.function_name
