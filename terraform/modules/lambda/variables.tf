@@ -3,6 +3,11 @@ variable "function_name" {
   type        = string
 }
 
+variable "description" {
+  description = "Description displayed for the Lambda function."
+  type        = string
+}
+
 variable "package_path" {
   description = "Path to the initial deployment package."
   type        = string

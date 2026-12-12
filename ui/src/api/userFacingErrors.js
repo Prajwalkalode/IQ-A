@@ -19,6 +19,14 @@ const messages = {
     network: "We couldn't log you out right now. Please try again.",
     unexpected: "We couldn't log you out right now. Please try again.",
   },
+  questionList: {
+    network: "We couldn't load subjects right now. Please try again.",
+    unexpected: "We couldn't load subjects right now. Please try again.",
+  },
+  questionCreate: {
+    network: "We couldn't save your question right now. Please try again.",
+    unexpected: "We couldn't save your question right now. Please try again.",
+  },
 }
 
 export class UserFacingError extends Error {
@@ -43,6 +51,15 @@ export function getHttpErrorMessage(operation, status) {
   }
   if ((operation === 'profile' || operation === 'refresh') && status === 401) {
     return 'Your session has expired. Please sign in again.'
+  }
+  if ((operation === 'questionList' || operation === 'questionCreate') && status === 401) {
+    return 'Your session has expired. Please sign in again.'
+  }
+  if ((operation === 'questionList' || operation === 'questionCreate') && status === 403) {
+    return 'Your account does not have permission to manage questions.'
+  }
+  if (operation === 'questionCreate' && status === 400) {
+    return 'Please check the question, answers, and correct answer.'
   }
 
   return messages[operation]?.unexpected ?? 'Something went wrong. Please try again.'

@@ -30,6 +30,8 @@ Terraform Cloud is not required.
   and validated DynamoDB restore operations.
 - `.github/workflows/deploy-project.yml` builds the Vite UI with the Terraform
   API endpoint, uploads hashed assets to S3, and invalidates CloudFront.
+- Terraform-managed Lambda descriptions identify each service's responsibility
+  and are updated during infrastructure apply.
 
 ## One-time prerequisites
 

@@ -105,6 +105,24 @@ describe('question repository', () => {
 		});
 	});
 
+	it('lists unique normalized subjects from a consistent paginated scan', async () => {
+		documentClientMock
+			.on(ScanCommand)
+			.resolvesOnce({
+				Items: [{ questionId: '1', topic: ' Mathematics ' }, { questionId: '2', topic: 'science' }],
+				LastEvaluatedKey: { questionId: '2' },
+			})
+			.resolves({
+				Items: [{ questionId: '3', topic: 'mathematics' }, { questionId: '4', text: 'No topic' }],
+			});
+
+		assert.deepEqual(await questionRepository.listTopics(), ['mathematics', 'science']);
+		const calls = documentClientMock.commandCalls(ScanCommand);
+		assert.equal(calls.length, 2);
+		assert.equal(calls[0].args[0].input.ConsistentRead, true);
+		assert.equal(calls[1].args[0].input.ConsistentRead, true);
+	});
+
 	it('randomly samples questions and returns the available count', async () => {
 		documentClientMock.on(ScanCommand).resolves({
 			Items: [

@@ -213,8 +213,11 @@ See the detailed infrastructure checklist in
 - [x] Add email/password sign-in through `POST /auth/login`, route students to
   their existing dashboard and teachers to a separate dashboard, and reject
   unsupported account roles.
-- [x] Add teacher dashboard placeholders for quiz creation, question creation,
-  and browsing existing questions.
+- [x] Add teacher dashboard placeholders for quiz creation and browsing
+  existing questions.
+- [x] Add an authenticated question-creation form with a subject picker backed
+  by existing question topics (`GET /questions/subjects`), new subject entry,
+  answer choices, and a correct-answer selection (`POST /questions`).
 - [x] Collect one of `male`, `female`, `other`, or `prefer_not_to_say` when
   creating a teacher account; return recorded teacher gender in
   `GET /auth/profile` and use Sir/Ma'am greetings for male/female, with a
@@ -236,6 +239,8 @@ See the detailed infrastructure checklist in
   include the hosted origin automatically in API Gateway CORS.
 - [x] Extend the manual deployment workflow to build, publish, invalidate, and
   smoke-test the hosted UI, and show its URL in the run summary.
+- [x] Replace the generic Lambda deployment-placeholder description with a
+  service-specific description managed by Terraform.
 - [x] Disable CloudFront before destroying the distribution and hosted UI
   bucket through the confirmed destroy workflow.
 - [x] Run the Deploy project workflow to provision and smoke-test the hosted

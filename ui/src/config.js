@@ -19,6 +19,10 @@ const endpointSettings = {
     environmentVariable: 'VITE_AUTH_LOGOUT_ENDPOINT',
     defaultPath: '/auth/logout',
   },
+  questions: {
+    environmentVariable: 'VITE_QUESTIONS_ENDPOINT',
+    defaultPath: '/questions',
+  },
 }
 
 export function createApiConfig(environment = {}) {

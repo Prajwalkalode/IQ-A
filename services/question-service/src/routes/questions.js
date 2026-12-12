@@ -80,6 +80,16 @@ router.post('/internal/answers', internalOnly, async (req, res) => {
 	}
 });
 
+router.get('/subjects', ...questionManager, async (req, res) => {
+	try {
+		const subjects = await questionRepository.listTopics();
+		return res.status(200).json({ subjects });
+	} catch (error) {
+		console.error('Failed to list question subjects', error);
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
 router.post('/', ...questionManager, async (req, res) => {
 	try {
 		const body = req.body || {};

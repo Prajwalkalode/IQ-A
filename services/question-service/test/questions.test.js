@@ -64,6 +64,8 @@ questionRepository.list = async ({ topic, page, limit }) => {
 		total: filtered.length,
 	};
 };
+questionRepository.listTopics = async () =>
+	[...new Set(questions.map((question) => question.topic).filter(Boolean))].sort();
 questionRepository.findById = async (id) =>
 	questions.find((question) => question._id === id.toLowerCase()) || null;
 questionRepository.update = async (id, updates) => {
@@ -154,6 +156,16 @@ describe('question-service HTTP routes', () => {
 		assert.equal(created.body.topic, 'geography');
 		assert.equal(created.body.createdBy, 'teacher@example.com');
 		const id = created.body._id;
+
+		assert.deepEqual(
+			await request(server.baseUrl, '/questions/subjects', { token: teacherToken }),
+			{ status: 200, body: { subjects: ['geography'] } },
+		);
+		assert.equal((await request(server.baseUrl, '/questions/subjects')).status, 401);
+		assert.equal(
+			(await request(server.baseUrl, '/questions/subjects', { token: studentToken })).status,
+			403,
+		);
 
 		const listed = await request(server.baseUrl, '/questions?topic=%20GEOGRAPHY%20', {
 			token: teacherToken,

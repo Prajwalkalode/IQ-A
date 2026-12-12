@@ -11,22 +11,25 @@ const teacherActions = [
     eyebrow: 'ASSESSMENT BUILDER',
     title: 'Create a quiz',
     description: 'Bring questions together to create a quiz for your learners.',
+    available: false,
   },
   {
     number: '02',
     eyebrow: 'QUESTION BANK',
     title: 'Add questions',
     description: 'Create and grow a collection of questions for future quizzes.',
+    available: true,
   },
   {
     number: '03',
     eyebrow: 'YOUR LIBRARY',
     title: 'See existing questions',
     description: 'Browse the questions already available in your library.',
+    available: false,
   },
 ]
 
-function TeacherDashboardPage({ profile, onLogout }) {
+function TeacherDashboardPage({ profile, onLogout, onAddQuestion }) {
   return (
     <div className="page-shell dashboard-shell">
       <header className="dashboard-header">
@@ -57,17 +60,28 @@ function TeacherDashboardPage({ profile, onLogout }) {
             <article className="dashboard-card teacher-dashboard-card" key={action.number}>
               <div className="dashboard-card-topline">
                 <span className="dashboard-card-number">{action.number}</span>
-                <span className="dashboard-placeholder-tag">Coming soon</span>
+                <span className="dashboard-placeholder-tag">
+                  {action.available ? 'Available' : 'Coming soon'}
+                </span>
               </div>
               <p className="dashboard-card-eyebrow">{action.eyebrow}</p>
               <h2>{action.title}</h2>
               <p>{action.description}</p>
+              {action.available ? (
+                <button
+                  className="button button-primary teacher-action-button"
+                  type="button"
+                  onClick={onAddQuestion}
+                >
+                  Open question form
+                </button>
+              ) : null}
             </article>
           ))}
         </section>
 
         <p className="dashboard-note">
-          Quiz creation and question management will be connected here in the next steps.
+          Quiz creation and question browsing are coming soon.
         </p>
       </main>
 

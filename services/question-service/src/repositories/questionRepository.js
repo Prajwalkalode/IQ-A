@@ -110,6 +110,17 @@ async function list({ topic, page, limit }) {
 	};
 }
 
+async function listTopics() {
+	const questions = await scanQuestions();
+	return [
+		...new Set(
+			questions
+				.map((question) => question.topic?.trim().toLowerCase())
+				.filter(Boolean),
+		),
+	].sort((left, right) => left.localeCompare(right));
+}
+
 async function findById(id) {
 	const result = await documentClient.send(
 		new GetCommand({
@@ -197,5 +208,6 @@ module.exports = {
 	findById,
 	findRandomByTopic,
 	list,
+	listTopics,
 	update,
 };
