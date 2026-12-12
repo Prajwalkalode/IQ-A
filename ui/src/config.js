@@ -23,6 +23,10 @@ const endpointSettings = {
     environmentVariable: 'VITE_QUESTIONS_ENDPOINT',
     defaultPath: '/questions',
   },
+  quiz: {
+    environmentVariable: 'VITE_QUIZ_ENDPOINT',
+    defaultPath: '/quiz',
+  },
 }
 
 export function createApiConfig(environment = {}) {

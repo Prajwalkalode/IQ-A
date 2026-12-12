@@ -10,7 +10,11 @@ const {
 const internalOnly = require('../middleware/internalOnly');
 const requireRole = require('../middleware/requireRole');
 const verifyToken = require('../middleware/verifyToken');
-const { countQuestions, getRandomQuestions } = require('../clients/questionClient');
+const {
+	countQuestions,
+	getQuestionsByIds,
+	getRandomQuestions,
+} = require('../clients/questionClient');
 
 const router = express.Router();
 const quizManager = [verifyToken, requireRole('admin', 'teacher')];
@@ -142,16 +146,32 @@ router.post('/', ...quizManager, async (req, res) => {
 			questionCount: body.questionCount,
 			revealScore: body.revealScore,
 			topic: normalize(body.topic) || undefined,
+			questionIds: body.questionIds,
 			createdBy: req.user.email,
 		});
 
-		const available = await countQuestions(session.topic);
-		if (available < session.questionCount) {
-			return res.status(422).json({
-				error: 'Not enough questions available',
-				requested: session.questionCount,
-				available,
-			});
+		if (session.questionIds) {
+			const selectedQuestions = await getQuestionsByIds(session.questionIds);
+			if (selectedQuestions.length !== session.questionCount) {
+				return res.status(422).json({ error: 'Some selected questions are unavailable' });
+			}
+			if (
+				session.topic &&
+				selectedQuestions.some((question) => normalize(question.topic) !== session.topic)
+			) {
+				return res.status(422).json({
+					error: 'Selected questions must match the selected subject',
+				});
+			}
+		} else {
+			const available = await countQuestions(session.topic);
+			if (available < session.questionCount) {
+				return res.status(422).json({
+					error: 'Not enough questions available',
+					requested: session.questionCount,
+					available,
+				});
+			}
 		}
 
 		const createdSession = await quizSessionRepository.create(session);
@@ -199,14 +219,30 @@ router.post('/:quizId/start', ...studentOnly, async (req, res) => {
 			return res.status(200).json(assignmentResponse(existingAssignment));
 		}
 
-		const randomResult = await getRandomQuestions(session.questionCount, session.topic);
-		if (Object.prototype.hasOwnProperty.call(randomResult, 'available')) {
-			return res.status(409).json({
-				error: 'Not enough questions available right now',
-			});
+		let questions;
+		if (session.questionIds) {
+			const selectedQuestions = await getQuestionsByIds(session.questionIds);
+			if (
+				selectedQuestions.length !== session.questionCount ||
+				(session.topic &&
+					selectedQuestions.some((question) => normalize(question.topic) !== session.topic))
+			) {
+				return res.status(409).json({
+					error: 'Selected questions are no longer available',
+				});
+			}
+			questions = selectedQuestions;
+		} else {
+			const randomResult = await getRandomQuestions(session.questionCount, session.topic);
+			if (Object.prototype.hasOwnProperty.call(randomResult, 'available')) {
+				return res.status(409).json({
+					error: 'Not enough questions available right now',
+				});
+			}
+			questions = randomResult.questions;
 		}
 
-		const questions = randomResult.questions.map(({ _id, text, options }) => ({
+		const assignedQuestions = questions.map(({ _id, text, options }) => ({
 			questionId: String(_id),
 			text,
 			options,
@@ -214,7 +250,7 @@ router.post('/:quizId/start', ...studentOnly, async (req, res) => {
 		const assignment = quizAssignmentSchema.parse({
 			quizId,
 			studentEmail,
-			questions,
+			questions: assignedQuestions,
 		});
 
 		try {

@@ -81,6 +81,25 @@ describe('question repository', () => {
 		});
 	});
 
+	it('reads selected questions consistently and preserves the requested order', async () => {
+		const firstId = 'a'.repeat(24);
+		const secondId = 'b'.repeat(24);
+		documentClientMock
+			.on(GetCommand, { Key: { questionId: firstId } })
+			.resolves({ Item: { questionId: firstId, text: 'First' } });
+		documentClientMock
+			.on(GetCommand, { Key: { questionId: secondId } })
+			.resolves({ Item: { questionId: secondId, text: 'Second' } });
+
+		assert.deepEqual(await questionRepository.findByIds([secondId, firstId]), [
+			{ _id: secondId, text: 'Second' },
+			{ _id: firstId, text: 'First' },
+		]);
+		const calls = documentClientMock.commandCalls(GetCommand);
+		assert.equal(calls.length, 2);
+		assert.ok(calls.every(({ args }) => args[0].input.ConsistentRead === true));
+	});
+
 	it('consistently scans with aliased topic filtering and paginates results', async () => {
 		documentClientMock
 			.on(ScanCommand)

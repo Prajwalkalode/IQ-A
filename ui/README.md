@@ -25,4 +25,9 @@ The question bank uses the same database-backed subject list and the paginated
 New questions record the creator's name from the signed access token; older
 records without a stored creator name use a profile fallback when available.
 
+Teachers create a quiz by setting its ID, question count, subject, and score
+visibility (off by default), then selecting exactly that many questions from
+the subject paginated ten at a time. The quiz service stores the selected
+question IDs and uses them when assigning the quiz to students.
+
 Run `npm test`, `npm run build`, and `npm run lint` to validate the UI.

@@ -17,7 +17,7 @@ async function questionServiceUrl(path) {
 	return `${baseUrl}${path}`;
 }
 
-async function requestQuestionService(path) {
+async function requestQuestionService(path, options = {}) {
 	if (!process.env.INTERNAL_API_KEY) {
 		throw new QuestionServiceError('INTERNAL_API_KEY is not configured');
 	}
@@ -25,7 +25,12 @@ async function requestQuestionService(path) {
 	let response;
 	try {
 		response = await fetch(await questionServiceUrl(path), {
-			headers: { 'x-internal-key': process.env.INTERNAL_API_KEY },
+			...options,
+			headers: {
+				'x-internal-key': process.env.INTERNAL_API_KEY,
+				...(options.body ? { 'content-type': 'application/json' } : {}),
+				...options.headers,
+			},
 			signal: AbortSignal.timeout(5000),
 		});
 	} catch (error) {
@@ -95,4 +100,29 @@ async function getRandomQuestions(count, topic) {
 	return response;
 }
 
-module.exports = { countQuestions, getRandomQuestions };
+async function getQuestionsByIds(ids) {
+	const response = await requestQuestionService('/questions/internal/selected', {
+		method: 'POST',
+		body: JSON.stringify({ ids }),
+	});
+	if (!response || !Array.isArray(response.questions)) {
+		throw new QuestionServiceError('Question service returned invalid selected questions');
+	}
+	if (
+		response.questions.some(
+			(question) =>
+				!question ||
+				typeof question._id !== 'string' ||
+				typeof question.text !== 'string' ||
+				!Array.isArray(question.options) ||
+				question.options.some((option) => typeof option !== 'string') ||
+				(question.topic !== undefined && typeof question.topic !== 'string'),
+		)
+	) {
+		throw new QuestionServiceError('Question service returned invalid selected questions');
+	}
+
+	return response.questions;
+}
+
+module.exports = { countQuestions, getQuestionsByIds, getRandomQuestions };

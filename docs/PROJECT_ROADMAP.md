@@ -213,7 +213,11 @@ See the detailed infrastructure checklist in
 - [x] Add email/password sign-in through `POST /auth/login`, route students to
   their existing dashboard and teachers to a separate dashboard, and reject
   unsupported account roles.
-- [x] Keep quiz creation as a teacher-dashboard placeholder.
+- [x] Add the first teacher quiz-setup step with a unique quiz ID, question
+  count, database-backed subject selector, and score-visibility option.
+- [x] Add paginated question selection with a count limit and submit the
+  selected IDs to the quiz service; validate subject membership and use the
+  stored IDs for student assignments instead of random selection.
 - [x] Add an authenticated question-creation form with a subject picker backed
   by existing question topics (`GET /questions/subjects`), new subject entry,
   answer choices, and a correct-answer selection (`POST /questions`).

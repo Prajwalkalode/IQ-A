@@ -218,8 +218,11 @@ route; a newly entered subject is persisted with its first question through
 questions, answer choices, correct answers, creator names, and creation dates
 in a paginated table. Creator names are captured from signed-in account data;
 older questions without a saved name show the current teacher's profile name
-when available, otherwise “Name unavailable.” Quiz creation remains a UI
-placeholder.
+when available, otherwise “Name unavailable.” Teachers can now begin quiz
+setup with a unique quiz ID, question count, subject, and optional score
+visibility, then select the exact questions from that subject with ten
+questions per page. Submitting creates the quiz with those selected question
+IDs; students receive that same selection when they start the quiz.
 Teacher accounts created through
 `POST /auth/teachers` require gender (`male`, `female`, `other`, or
 `prefer_not_to_say`); the profile returns it when recorded. Teacher greetings

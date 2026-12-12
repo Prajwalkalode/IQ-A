@@ -132,6 +132,10 @@ async function findById(id) {
 	return toQuestion(result.Item);
 }
 
+async function findByIds(ids) {
+	return Promise.all(ids.map((id) => findById(id)));
+}
+
 async function update(id, updates) {
 	const existing = await findById(id);
 	if (!existing) {
@@ -208,6 +212,7 @@ module.exports = {
 	deleteById,
 	findAnswersByIds,
 	findById,
+	findByIds,
 	findRandomByTopic,
 	list,
 	listTopics,

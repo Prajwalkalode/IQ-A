@@ -9,6 +9,8 @@ import StudentSignupPage from './pages/StudentSignupPage'
 import TeacherAddQuestionPage from './pages/TeacherAddQuestionPage'
 import TeacherQuestionsPage from './pages/TeacherQuestionsPage'
 import TeacherDashboardPage from './pages/TeacherDashboardPage'
+import TeacherQuizDetailsPage from './pages/TeacherQuizDetailsPage'
+import TeacherQuizQuestionsPage from './pages/TeacherQuizQuestionsPage'
 
 const REFRESH_TOKEN_STORAGE_KEY = 'iq-a-refresh-token'
 
@@ -30,6 +32,7 @@ function App() {
   const [storedSession] = useState(readStoredSession)
   const [page, setPage] = useState(storedSession.notice ? 'student-login' : 'landing')
   const [user, setUser] = useState(null)
+  const [quizDraft, setQuizDraft] = useState(null)
   const [isRestoringSession, setIsRestoringSession] = useState(
     Boolean(storedSession.refreshToken),
   )
@@ -63,6 +66,7 @@ function App() {
     await logoutUser(user.session.refreshToken)
     window.sessionStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY)
     setUser(null)
+    setQuizDraft(null)
     setPage('landing')
   }
 
@@ -106,6 +110,7 @@ function App() {
           onLogout={handleLogout}
           onAddQuestion={() => setPage('teacher-add-question')}
           onBrowseQuestions={() => setPage('teacher-questions')}
+          onCreateQuiz={() => setPage('teacher-quiz-details')}
         />
       )
     }
@@ -128,6 +133,40 @@ function App() {
         token={user.session.token}
         onLogout={handleLogout}
         onDashboard={() => setPage('dashboard')}
+      />
+    )
+  }
+  if (page === 'teacher-quiz-details' && user?.profile.role === 'teacher') {
+    return (
+      <TeacherQuizDetailsPage
+        profile={user.profile}
+        token={user.session.token}
+        initialDraft={quizDraft}
+        onLogout={handleLogout}
+        onDashboard={() => setPage('dashboard')}
+        onNext={(draft) => {
+          setQuizDraft(draft)
+          setPage('teacher-quiz-questions')
+        }}
+      />
+    )
+  }
+  if (page === 'teacher-quiz-questions' && user?.profile.role === 'teacher' && quizDraft) {
+    return (
+      <TeacherQuizQuestionsPage
+        profile={user.profile}
+        token={user.session.token}
+        draft={quizDraft}
+        initialSelectedIds={quizDraft.selectedQuestionIds || []}
+        onLogout={handleLogout}
+        onComplete={() => {
+          setQuizDraft(null)
+          setPage('dashboard')
+        }}
+        onBackToDetails={() => setPage('teacher-quiz-details')}
+        onSelectionChange={(selectedQuestionIds) =>
+          setQuizDraft((currentDraft) => ({ ...currentDraft, selectedQuestionIds }))
+        }
       />
     )
   }

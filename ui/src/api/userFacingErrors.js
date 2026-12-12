@@ -31,6 +31,10 @@ const messages = {
     network: "We couldn't load questions right now. Please try again.",
     unexpected: "We couldn't load questions right now. Please try again.",
   },
+  quizCreate: {
+    network: "We couldn't create your quiz right now. Please try again.",
+    unexpected: "We couldn't create your quiz right now. Please try again.",
+  },
 }
 
 export class UserFacingError extends Error {
@@ -71,6 +75,21 @@ export function getHttpErrorMessage(operation, status) {
     status === 403
   ) {
     return 'Your account does not have permission to manage questions.'
+  }
+  if (operation === 'quizCreate' && status === 401) {
+    return 'Your session has expired. Please sign in again.'
+  }
+  if (operation === 'quizCreate' && status === 403) {
+    return 'Your account does not have permission to create quizzes.'
+  }
+  if (operation === 'quizCreate' && status === 400) {
+    return 'Please check the quiz details and selected questions.'
+  }
+  if (operation === 'quizCreate' && status === 409) {
+    return 'That quiz ID is already in use. Choose a different ID.'
+  }
+  if (operation === 'quizCreate' && status === 422) {
+    return 'Some selected questions are unavailable or no longer match the subject.'
   }
   if (operation === 'questionBrowse' && status === 400) {
     return 'We could not load questions for this subject. Please try again.'

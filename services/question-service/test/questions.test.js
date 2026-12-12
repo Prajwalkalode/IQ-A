@@ -68,6 +68,8 @@ questionRepository.listTopics = async () =>
 	[...new Set(questions.map((question) => question.topic).filter(Boolean))].sort();
 questionRepository.findById = async (id) =>
 	questions.find((question) => question._id === id.toLowerCase()) || null;
+questionRepository.findByIds = async (ids) =>
+	Promise.all(ids.map((id) => questionRepository.findById(id)));
 questionRepository.update = async (id, updates) => {
 	const existingQuestion = await questionRepository.findById(id);
 	if (!existingQuestion) {
@@ -236,6 +238,30 @@ describe('question-service HTTP routes', () => {
 		assert.equal(random.body.questions.length, 1);
 		assert.equal(random.body.available, 1);
 		assert.ok(!('correctIndex' in random.body.questions[0]));
+
+		const selected = await request(server.baseUrl, '/questions/internal/selected', {
+			method: 'POST',
+			internalKey: process.env.INTERNAL_API_KEY,
+			body: { ids: [random.body.questions[0]._id] },
+		});
+		assert.equal(selected.status, 200);
+		assert.deepEqual(selected.body.questions, [{
+			_id: random.body.questions[0]._id,
+			text: 'Two plus two?',
+			options: ['Four', 'Five'],
+			topic: 'math',
+		}]);
+		assert.ok(!('correctIndex' in selected.body.questions[0]));
+		assert.equal((await request(server.baseUrl, '/questions/internal/selected', {
+			method: 'POST',
+			body: { ids: [random.body.questions[0]._id] },
+		})).status, 401);
+
+		assert.equal((await request(server.baseUrl, '/questions/internal/selected', {
+			method: 'POST',
+			internalKey: process.env.INTERNAL_API_KEY,
+			body: { ids: ['invalid'] },
+		})).status, 400);
 
 		const count = await request(server.baseUrl, '/questions/internal/count?topic=%20MATH%20', {
 			internalKey: process.env.INTERNAL_API_KEY,
