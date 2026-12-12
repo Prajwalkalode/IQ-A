@@ -213,11 +213,15 @@ See the detailed infrastructure checklist in
 - [x] Add email/password sign-in through `POST /auth/login`, route students to
   their existing dashboard and teachers to a separate dashboard, and reject
   unsupported account roles.
-- [x] Add teacher dashboard placeholders for quiz creation and browsing
-  existing questions.
+- [x] Keep quiz creation as a teacher-dashboard placeholder.
 - [x] Add an authenticated question-creation form with a subject picker backed
   by existing question topics (`GET /questions/subjects`), new subject entry,
   answer choices, and a correct-answer selection (`POST /questions`).
+- [x] Add a database-backed subject selector and paginated question table for
+  teachers to browse saved questions, answer details, creator names, and
+  creation dates.
+- [x] Include the verified account name in access-token claims and persist it
+  with newly created questions, ignoring any client-supplied creator identity.
 - [x] Collect one of `male`, `female`, `other`, or `prefer_not_to_say` when
   creating a teacher account; return recorded teacher gender in
   `GET /auth/profile` and use Sir/Ma'am greetings for male/female, with a

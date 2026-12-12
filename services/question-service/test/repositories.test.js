@@ -34,6 +34,7 @@ describe('question repository', () => {
 			correctIndex: '0',
 			topic: ' Math ',
 			createdBy: 'teacher@example.com',
+			createdByName: '  Question Teacher  ',
 		});
 		const input = documentClientMock.commandCalls(PutCommand)[0].args[0].input;
 
@@ -41,6 +42,7 @@ describe('question repository', () => {
 		assert.deepEqual(question.options, ['A', 'B']);
 		assert.equal(question.correctIndex, 0);
 		assert.equal(question.topic, 'math');
+		assert.equal(question.createdByName, 'Question Teacher');
 		assert.equal(question._id, input.Item.questionId);
 		assert.equal(typeof question.createdAt, 'string');
 		assert.equal(question.createdAt, question.updatedAt);

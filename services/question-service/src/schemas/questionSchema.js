@@ -12,6 +12,7 @@ const questionSchema = z.object({
 	),
 	topic: z.string().trim().toLowerCase().optional(),
 	createdBy: z.string().min(1),
+	createdByName: z.string().trim().min(1).optional(),
 }).superRefine((question, context) => {
 	if (question.correctIndex < 0 || question.correctIndex >= question.options.length) {
 		context.addIssue({

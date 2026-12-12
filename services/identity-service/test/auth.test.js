@@ -170,6 +170,7 @@ describe('identity-service HTTP routes', () => {
 		assert.equal(login.status, 200);
 		const claims = jwt.verify(login.body.token, process.env.JWT_SECRET);
 		assert.equal(claims.email, 'teacher@example.com');
+		assert.equal(claims.name, 'Teacher');
 		assert.equal(claims.role, 'teacher');
 		assert.equal(typeof claims.exp, 'number');
 		assert.equal(login.body.expiresIn, 3600);
@@ -296,6 +297,10 @@ describe('identity-service HTTP routes', () => {
 		assert.equal(
 			jwt.verify(refreshed.body.token, process.env.JWT_SECRET).role,
 			'teacher',
+		);
+		assert.equal(
+			jwt.verify(refreshed.body.token, process.env.JWT_SECRET).name,
+			'Student',
 		);
 		assert.equal(refreshSessions.get(sessionId).expiresAt, absoluteExpiry);
 		assert.equal((await request(server.baseUrl, '/auth/refresh', {

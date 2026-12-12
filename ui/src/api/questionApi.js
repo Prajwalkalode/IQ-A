@@ -55,6 +55,33 @@ export async function getQuestionSubjects(token) {
     .sort((left, right) => left.localeCompare(right))
 }
 
+export async function getQuestions(token, { topic, page = 1, limit = 10 }) {
+  const query = new URLSearchParams({
+    topic,
+    page: String(page),
+    limit: String(limit),
+  })
+  const body = await requestQuestions(
+    token,
+    { method: 'GET' },
+    'questionBrowse',
+    `?${query.toString()}`,
+  )
+
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    !Array.isArray(body.questions) ||
+    !Number.isSafeInteger(body.total) ||
+    body.total < 0 ||
+    !Number.isSafeInteger(body.page) ||
+    !Number.isSafeInteger(body.limit)
+  ) {
+    throw new UserFacingError(getUnexpectedResponseMessage('questionBrowse'))
+  }
+  return body
+}
+
 export async function createQuestion(token, question) {
   return requestQuestions(
     token,

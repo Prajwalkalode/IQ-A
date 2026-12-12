@@ -145,9 +145,11 @@ async function update(id, updates) {
 			: existing.correctIndex,
 		topic: Object.hasOwn(updates, 'topic') ? updates.topic : existing.topic,
 		createdBy: existing.createdBy,
+		createdByName: existing.createdByName,
 	});
 	const entries = Object.entries(validated).filter(
-		([key, value]) => key !== 'createdBy' && value !== undefined,
+		([key, value]) =>
+			key !== 'createdBy' && key !== 'createdByName' && value !== undefined,
 	);
 	const ExpressionAttributeNames = { '#questionId': 'questionId' };
 	const ExpressionAttributeValues = { ':updatedAt': new Date().toISOString(), ':one': 1 };

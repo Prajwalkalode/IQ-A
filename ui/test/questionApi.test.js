@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { apiConfig } from '../src/config.js'
-import { createQuestion, getQuestionSubjects } from '../src/api/questionApi.js'
+import { createQuestion, getQuestionSubjects, getQuestions } from '../src/api/questionApi.js'
 import { UserFacingError } from '../src/api/userFacingErrors.js'
 
 function createResponse(status, body) {
@@ -58,6 +58,34 @@ describe('question API', () => {
     assert.equal(result._id, 'question-id')
   })
 
+  it('loads one subject page with authenticated, encoded pagination parameters', async () => {
+    const result = await withMockedApi(async (url, options) => {
+      const requestUrl = new URL(url)
+      assert.equal(requestUrl.pathname, '/questions')
+      assert.equal(requestUrl.searchParams.get('topic'), 'world history')
+      assert.equal(requestUrl.searchParams.get('page'), '2')
+      assert.equal(requestUrl.searchParams.get('limit'), '10')
+      assert.equal(options.headers.Authorization, 'Bearer teacher-token')
+      return createResponse(200, {
+        questions: [
+          {
+            _id: 'question-id',
+            text: 'When did it happen?',
+            options: ['Earlier', 'Later'],
+            correctIndex: 1,
+            createdAt: '2026-12-12T12:00:00.000Z',
+          },
+        ],
+        total: 11,
+        page: 2,
+        limit: 10,
+      })
+    }, () => getQuestions('teacher-token', { topic: 'world history', page: 2, limit: 10 }))
+
+    assert.equal(result.total, 11)
+    assert.equal(result.questions[0].options[result.questions[0].correctIndex], 'Later')
+  })
+
   it('does not expose raw API errors when listing subjects fails', async () => {
     await withMockedApi(
       async () => createResponse(500, { error: 'sensitive backend details' }),
@@ -68,6 +96,23 @@ describe('question API', () => {
           assert.equal(error.message.includes('sensitive backend details'), false)
           return true
         })
+      },
+    )
+  })
+
+  it('does not expose raw API errors when loading questions fails', async () => {
+    await withMockedApi(
+      async () => createResponse(500, { error: 'sensitive backend details' }),
+      async () => {
+        await assert.rejects(
+          getQuestions('teacher-token', { topic: 'mathematics' }),
+          (error) => {
+            assert.ok(error instanceof UserFacingError)
+            assert.equal(error.message, "We couldn't load questions right now. Please try again.")
+            assert.equal(error.message.includes('sensitive backend details'), false)
+            return true
+          },
+        )
       },
     )
   })

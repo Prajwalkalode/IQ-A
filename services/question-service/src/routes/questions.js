@@ -99,6 +99,7 @@ router.post('/', ...questionManager, async (req, res) => {
 			correctIndex: body.correctIndex,
 			topic: body.topic,
 			createdBy: req.user.email,
+			createdByName: req.user.name,
 		});
 		const question = await questionRepository.create(questionInput);
 		return res.status(201).json(question);
@@ -189,6 +190,7 @@ router.put('/:id', ...questionManager, async (req, res) => {
 				: existingQuestion.correctIndex,
 			topic: Object.hasOwn(updates, 'topic') ? updates.topic : existingQuestion.topic,
 			createdBy: existingQuestion.createdBy,
+			createdByName: existingQuestion.createdByName,
 		});
 
 		const question = await questionRepository.update(req.params.id, validatedQuestion);

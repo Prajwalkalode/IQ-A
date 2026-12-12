@@ -19,17 +19,19 @@ const teacherActions = [
     title: 'Add questions',
     description: 'Create and grow a collection of questions for future quizzes.',
     available: true,
+    action: 'add',
   },
   {
     number: '03',
     eyebrow: 'YOUR LIBRARY',
     title: 'See existing questions',
     description: 'Browse the questions already available in your library.',
-    available: false,
+    available: true,
+    action: 'browse',
   },
 ]
 
-function TeacherDashboardPage({ profile, onLogout, onAddQuestion }) {
+function TeacherDashboardPage({ profile, onLogout, onAddQuestion, onBrowseQuestions }) {
   return (
     <div className="page-shell dashboard-shell">
       <header className="dashboard-header">
@@ -71,9 +73,9 @@ function TeacherDashboardPage({ profile, onLogout, onAddQuestion }) {
                 <button
                   className="button button-primary teacher-action-button"
                   type="button"
-                  onClick={onAddQuestion}
+                  onClick={action.action === 'add' ? onAddQuestion : onBrowseQuestions}
                 >
-                  Open question form
+                  {action.action === 'add' ? 'Open question form' : 'Browse questions'}
                 </button>
               ) : null}
             </article>
@@ -81,7 +83,7 @@ function TeacherDashboardPage({ profile, onLogout, onAddQuestion }) {
         </section>
 
         <p className="dashboard-note">
-          Quiz creation and question browsing are coming soon.
+          Quiz creation is coming soon.
         </p>
       </main>
 

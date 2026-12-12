@@ -27,6 +27,10 @@ const messages = {
     network: "We couldn't save your question right now. Please try again.",
     unexpected: "We couldn't save your question right now. Please try again.",
   },
+  questionBrowse: {
+    network: "We couldn't load questions right now. Please try again.",
+    unexpected: "We couldn't load questions right now. Please try again.",
+  },
 }
 
 export class UserFacingError extends Error {
@@ -52,11 +56,24 @@ export function getHttpErrorMessage(operation, status) {
   if ((operation === 'profile' || operation === 'refresh') && status === 401) {
     return 'Your session has expired. Please sign in again.'
   }
-  if ((operation === 'questionList' || operation === 'questionCreate') && status === 401) {
+  if (
+    (operation === 'questionList' ||
+      operation === 'questionCreate' ||
+      operation === 'questionBrowse') &&
+    status === 401
+  ) {
     return 'Your session has expired. Please sign in again.'
   }
-  if ((operation === 'questionList' || operation === 'questionCreate') && status === 403) {
+  if (
+    (operation === 'questionList' ||
+      operation === 'questionCreate' ||
+      operation === 'questionBrowse') &&
+    status === 403
+  ) {
     return 'Your account does not have permission to manage questions.'
+  }
+  if (operation === 'questionBrowse' && status === 400) {
+    return 'We could not load questions for this subject. Please try again.'
   }
   if (operation === 'questionCreate' && status === 400) {
     return 'Please check the question, answers, and correct answer.'

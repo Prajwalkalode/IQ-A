@@ -214,8 +214,12 @@ entering a new subject, then adding a prompt, two to six answer choices, and
 the correct answer. Subjects are derived from question topics already stored in
 the question database through the authenticated `GET /questions/subjects`
 route; a newly entered subject is persisted with its first question through
-`POST /questions`. Quiz creation and browsing existing questions remain UI
-placeholders.
+`POST /questions`. Teachers can also select a stored subject and browse its
+questions, answer choices, correct answers, creator names, and creation dates
+in a paginated table. Creator names are captured from signed-in account data;
+older questions without a saved name show the current teacher's profile name
+when available, otherwise “Name unavailable.” Quiz creation remains a UI
+placeholder.
 Teacher accounts created through
 `POST /auth/teachers` require gender (`male`, `female`, `other`, or
 `prefer_not_to_say`); the profile returns it when recorded. Teacher greetings

@@ -7,6 +7,7 @@ import StudentDashboardPage from './pages/StudentDashboardPage'
 import StudentLoginPage from './pages/StudentLoginPage'
 import StudentSignupPage from './pages/StudentSignupPage'
 import TeacherAddQuestionPage from './pages/TeacherAddQuestionPage'
+import TeacherQuestionsPage from './pages/TeacherQuestionsPage'
 import TeacherDashboardPage from './pages/TeacherDashboardPage'
 
 const REFRESH_TOKEN_STORAGE_KEY = 'iq-a-refresh-token'
@@ -104,6 +105,7 @@ function App() {
           profile={user.profile}
           onLogout={handleLogout}
           onAddQuestion={() => setPage('teacher-add-question')}
+          onBrowseQuestions={() => setPage('teacher-questions')}
         />
       )
     }
@@ -112,6 +114,16 @@ function App() {
   if (page === 'teacher-add-question' && user?.profile.role === 'teacher') {
     return (
       <TeacherAddQuestionPage
+        profile={user.profile}
+        token={user.session.token}
+        onLogout={handleLogout}
+        onDashboard={() => setPage('dashboard')}
+      />
+    )
+  }
+  if (page === 'teacher-questions' && user?.profile.role === 'teacher') {
+    return (
+      <TeacherQuestionsPage
         profile={user.profile}
         token={user.session.token}
         onLogout={handleLogout}
