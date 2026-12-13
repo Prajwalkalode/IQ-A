@@ -275,7 +275,7 @@ so the session survives refreshes in the same tab but not a new browser session.
 Logging out revokes the refresh token and clears it from tab storage. The
 refresh token is readable by same-origin JavaScript; an HttpOnly-cookie design
 remains a possible future improvement. The user-consented session-extension
-flow before access-token expiry also remains future work.
+flow can renew the session before access-token expiry.
 
 Run `npm test`, `npm run build`, and `npm run lint` from `ui/` to verify the frontend.
 The common API's `cors_allowed_origins` Terraform variable defaults to the two
@@ -340,7 +340,7 @@ candidate boundaries and design gates in
   Terraform deployment, and data preservation/reseed workflows. Lifecycle
   verification remains tracked in the roadmap; contribution guidance keeps
   the README and roadmap synchronized.
-- **1.2 - In progress:** Build usable React UI slices for the currently
+- **1.2 - Complete:** Built usable React UI slices for the currently
   implemented backend, using the existing Identity service; Cognito,
   organization-scoped groups, and Lambda container images are deferred. Teachers
   can manage only their own quizzes, edit settings/questions, and assign to
@@ -363,6 +363,8 @@ candidate boundaries and design gates in
   asking for credentials again. The refresh-token table and updated Lambda are
   deployed; live signup/login, authenticated identity lookup, refresh rotation,
   replay rejection, logout, and refresh-session deletion have been verified.
+  The codebase is split into focused frontend components and backend
+  credential, presentation, validation, response, and scoring modules.
   The frontend uses JavaScript/JSX with Vite; TypeScript sources and tooling
   were removed, and the UI build and lint pass.
   Teacher sign-in routes to a separate dashboard with quiz management,

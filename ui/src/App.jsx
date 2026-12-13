@@ -1,5 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
-import { logoutUser, restoreUser } from './api/identityApi'
+import { useEffect } from 'react'
+import { useDispatch, useSelector } from 'react-redux'
+import {
+  authenticateStoredUser,
+  logoutStoredSession,
+  restoreStoredSession,
+} from './store/appThunks'
+import { clearQuizDraft, setPage, setQuizDraft } from './store/appSlice'
 import LoadingSpinner from './components/LoadingSpinner'
 import LandingPage from './pages/LandingPage'
 import SignupOptionsPage from './pages/SignupOptionsPage'
@@ -13,84 +19,33 @@ import TeacherManageQuizPage from './pages/TeacherManageQuizPage'
 import TeacherQuizDetailsPage from './pages/TeacherQuizDetailsPage'
 import TeacherQuizQuestionsPage from './pages/TeacherQuizQuestionsPage'
 
-const REFRESH_TOKEN_STORAGE_KEY = 'iq-a-refresh-token'
-
-function readStoredSession() {
-  try {
-    return {
-      refreshToken: window.sessionStorage.getItem(REFRESH_TOKEN_STORAGE_KEY),
-      notice: '',
-    }
-  } catch {
-    return {
-      refreshToken: null,
-      notice: 'This browser could not access session storage. Please sign in again.',
-    }
-  }
-}
-
 function App() {
-  const [storedSession] = useState(readStoredSession)
-  const [page, setPage] = useState(storedSession.notice ? 'student-login' : 'landing')
-  const [user, setUser] = useState(null)
-  const [quizDraft, setQuizDraft] = useState(null)
-  const [isRestoringSession, setIsRestoringSession] = useState(
-    Boolean(storedSession.refreshToken),
-  )
-  const [restoreNotice, setRestoreNotice] = useState(storedSession.notice)
-  const restorePromise = useRef(null)
+  const dispatch = useDispatch()
+  const {
+    page,
+    user,
+    quizDraft,
+    isRestoringSession,
+    refreshToken,
+    restoreNotice,
+  } = useSelector((state) => state.app)
 
   useEffect(() => {
-    if (!storedSession.refreshToken || restorePromise.current) {
+    if (!refreshToken) {
       return
     }
-
-    restorePromise.current = restoreUser(storedSession.refreshToken, (rotatedRefreshToken) => {
-      window.sessionStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, rotatedRefreshToken)
-    })
-      .then((restoredUser) => {
-        setUser(restoredUser)
-        setPage('dashboard')
-      })
-      .catch(() => {
-        window.sessionStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY)
-        setRestoreNotice('Your session could not be restored. Please sign in again.')
-        setPage('student-login')
-      })
-      .finally(() => setIsRestoringSession(false))
-  }, [storedSession.refreshToken])
+    dispatch(restoreStoredSession({ refreshToken }))
+  }, [dispatch, refreshToken])
 
   const handleLogout = async () => {
     if (!user) {
       return
     }
-    await logoutUser(user.session.refreshToken)
-    window.sessionStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY)
-    setUser(null)
-    setQuizDraft(null)
-    setPage('landing')
+    await dispatch(logoutStoredSession())
   }
 
   const handleAuthenticated = async (authenticatedUser) => {
-    try {
-      window.sessionStorage.setItem(
-        REFRESH_TOKEN_STORAGE_KEY,
-        authenticatedUser.session.refreshToken,
-      )
-    } catch {
-      try {
-        await logoutUser(authenticatedUser.session.refreshToken)
-      } catch {
-        throw new Error(
-          'This browser could not save the session, and the sign-in session could not be revoked.',
-        )
-      }
-      throw new Error('This browser could not save the session. Please enable session storage.')
-    }
-
-    setRestoreNotice('')
-    setUser(authenticatedUser)
-    setPage('dashboard')
+    await dispatch(authenticateStoredUser(authenticatedUser))
   }
 
   if (isRestoringSession) {
@@ -109,11 +64,11 @@ function App() {
         <TeacherDashboardPage
           profile={user.profile}
           onLogout={handleLogout}
-          onAddQuestion={() => setPage('teacher-add-question')}
-          onBrowseQuestions={() => setPage('teacher-questions')}
-          onCreateQuiz={() => setPage('teacher-quiz-details')}
-          onManageQuizzes={() => setPage('teacher-manage-quizzes')}
-          onTrackProgress={() => setPage('teacher-progress')}
+          onAddQuestion={() => dispatch(setPage('teacher-add-question'))}
+          onBrowseQuestions={() => dispatch(setPage('teacher-questions'))}
+          onCreateQuiz={() => dispatch(setPage('teacher-quiz-details'))}
+          onManageQuizzes={() => dispatch(setPage('teacher-manage-quizzes'))}
+          onTrackProgress={() => dispatch(setPage('teacher-progress'))}
         />
       )
     }
@@ -131,7 +86,7 @@ function App() {
         profile={user.profile}
         token={user.session.token}
         onLogout={handleLogout}
-        onDashboard={() => setPage('dashboard')}
+        onDashboard={() => dispatch(setPage('dashboard'))}
       />
     )
   }
@@ -141,7 +96,7 @@ function App() {
         profile={user.profile}
         token={user.session.token}
         onLogout={handleLogout}
-        onDashboard={() => setPage('dashboard')}
+        onDashboard={() => dispatch(setPage('dashboard'))}
       />
     )
   }
@@ -152,10 +107,10 @@ function App() {
         token={user.session.token}
         initialDraft={quizDraft}
         onLogout={handleLogout}
-        onDashboard={() => setPage('dashboard')}
+        onDashboard={() => dispatch(setPage('dashboard'))}
         onNext={(draft) => {
-          setQuizDraft(draft)
-          setPage('teacher-quiz-questions')
+          dispatch(setQuizDraft(draft))
+          dispatch(setPage('teacher-quiz-questions'))
         }}
       />
     )
@@ -169,12 +124,12 @@ function App() {
         initialSelectedIds={quizDraft.selectedQuestionIds || []}
         onLogout={handleLogout}
         onComplete={() => {
-          setQuizDraft(null)
-          setPage('dashboard')
+          dispatch(clearQuizDraft())
+          dispatch(setPage('dashboard'))
         }}
-        onBackToDetails={() => setPage('teacher-quiz-details')}
+        onBackToDetails={() => dispatch(setPage('teacher-quiz-details'))}
         onSelectionChange={(selectedQuestionIds) =>
-          setQuizDraft((currentDraft) => ({ ...currentDraft, selectedQuestionIds }))
+          dispatch(setQuizDraft({ ...quizDraft, selectedQuestionIds }))
         }
       />
     )
@@ -185,7 +140,7 @@ function App() {
         profile={user.profile}
         token={user.session.token}
         onLogout={handleLogout}
-        onDashboard={() => setPage('dashboard')}
+        onDashboard={() => dispatch(setPage('dashboard'))}
       />
     )
   }
@@ -195,7 +150,7 @@ function App() {
         profile={user.profile}
         token={user.session.token}
         onLogout={handleLogout}
-        onDashboard={() => setPage('dashboard')}
+        onDashboard={() => dispatch(setPage('dashboard'))}
         initialProgressMode
       />
     )
@@ -205,33 +160,33 @@ function App() {
       <StudentLoginPage
         onAuthenticated={handleAuthenticated}
         restoreNotice={restoreNotice}
-        onHome={() => setPage('landing')}
-        onSignup={() => setPage('signup-options')}
+        onHome={() => dispatch(setPage('landing'))}
+        onSignup={() => dispatch(setPage('signup-options'))}
       />
     )
   }
   if (page === 'signup-options') {
     return (
       <SignupOptionsPage
-        onHome={() => setPage('landing')}
-        onStudentSignup={() => setPage('student-signup')}
+        onHome={() => dispatch(setPage('landing'))}
+        onStudentSignup={() => dispatch(setPage('student-signup'))}
       />
     )
   }
   if (page === 'student-signup') {
     return (
       <StudentSignupPage
-        onBack={() => setPage('signup-options')}
-        onHome={() => setPage('landing')}
-        onLogin={() => setPage('student-login')}
+        onBack={() => dispatch(setPage('signup-options'))}
+        onHome={() => dispatch(setPage('landing'))}
+        onLogin={() => dispatch(setPage('student-login'))}
         onAuthenticated={handleAuthenticated}
       />
     )
   }
   return (
     <LandingPage
-      onLogin={() => setPage('student-login')}
-      onSignup={() => setPage('signup-options')}
+      onLogin={() => dispatch(setPage('student-login'))}
+      onSignup={() => dispatch(setPage('signup-options'))}
     />
   )
 }
