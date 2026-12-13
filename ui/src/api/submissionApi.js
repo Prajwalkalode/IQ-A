@@ -6,6 +6,10 @@ import {
   UserFacingError,
 } from './userFacingErrors.js'
 
+function isObject(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
 export async function submitQuiz(token, quizId, answers) {
   let response
   try {
@@ -121,6 +125,48 @@ export async function getStudentSubmission(token, quizId) {
             body.percentage > 100))))
   ) {
     throw new UserFacingError(getUnexpectedResponseMessage('submissionResult'))
+  }
+  return body
+}
+
+export async function getQuizSubmissions(token, quizId) {
+  let response
+  try {
+    response = await fetch(
+      `${resolveApiEndpoint(apiConfig, 'submissions')}/quiz/${encodeURIComponent(quizId)}`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    )
+  } catch {
+    throw new UserFacingError(getNetworkErrorMessage('quizProgress'))
+  }
+
+  let body
+  try {
+    body = await response.json()
+  } catch {
+    throw new UserFacingError(getUnexpectedResponseMessage('quizProgress'))
+  }
+
+  if (!response.ok) {
+    throw new UserFacingError(getHttpErrorMessage('quizProgress', response.status))
+  }
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    body.quizId !== quizId ||
+    !isObject(body.summary) ||
+    !Array.isArray(body.submissions) ||
+    body.submissions.some((submission) =>
+      !isObject(submission) ||
+      typeof submission.studentEmail !== 'string' ||
+      !Number.isSafeInteger(submission.score) ||
+      !Number.isSafeInteger(submission.total) ||
+      typeof submission.submittedAt !== 'string',
+    )
+  ) {
+    throw new UserFacingError(getUnexpectedResponseMessage('quizProgress'))
   }
   return body
 }

@@ -45,4 +45,9 @@ service. When the window is empty, the card says “No tests attempted recently.
 Test history lists all completed student attempts with submitted time, Passed/Failed
 status at 60%, revealed score, and resolved assigning teacher name.
 
+Manage quizzes includes quiz-ID search and defaults to the five most recently
+created teacher quizzes. A Teacher dashboard **Track quiz progress** option,
+and each quiz card's **View progress** action, opens submission totals, average
+percentage, student names, submitted timestamps, scores, and Passed/Failed status.
+
 Run `npm test`, `npm run build`, and `npm run lint` to validate the UI.

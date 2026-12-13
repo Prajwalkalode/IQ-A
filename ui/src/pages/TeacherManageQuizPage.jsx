@@ -6,6 +6,7 @@ import {
   getTeacherQuizzes,
   updateQuiz,
 } from '../api/quizApi'
+import { getQuizSubmissions } from '../api/submissionApi'
 import { getUserFacingMessage } from '../api/userFacingErrors'
 import AccountMenu from '../components/AccountMenu'
 import Brand from '../components/Brand'
@@ -19,7 +20,13 @@ import '../styles/quiz-management.css'
 const PAGE_SIZE = 10
 const MAX_ASSIGNED_STUDENTS = 100
 
-function TeacherManageQuizPage({ profile, token, onLogout, onDashboard }) {
+function TeacherManageQuizPage({
+  profile,
+  token,
+  onLogout,
+  onDashboard,
+  initialProgressMode = false,
+}) {
   const [quizzes, setQuizzes] = useState([])
   const [students, setStudents] = useState([])
   const [isLoadingQuizzes, setIsLoadingQuizzes] = useState(true)
@@ -42,6 +49,10 @@ function TeacherManageQuizPage({ profile, token, onLogout, onDashboard }) {
   const [isSavingPanel, setIsSavingPanel] = useState(false)
   const [actionError, setActionError] = useState('')
   const [feedback, setFeedback] = useState('')
+  const [quizSearch, setQuizSearch] = useState('')
+  const [progressByQuiz, setProgressByQuiz] = useState({})
+  const [progressLoadingQuizId, setProgressLoadingQuizId] = useState('')
+  const [progressErrorByQuiz, setProgressErrorByQuiz] = useState({})
 
   useEffect(() => {
     let active = true
@@ -147,6 +158,17 @@ function TeacherManageQuizPage({ profile, token, onLogout, onDashboard }) {
     )
   }, [studentSearch, students])
 
+  const visibleQuizzes = useMemo(() => {
+    const search = quizSearch.trim().toLowerCase()
+    const sorted = [...quizzes].sort((left, right) =>
+      String(right.createdAt || '').localeCompare(String(left.createdAt || '')),
+    )
+    if (!search) {
+      return sorted.slice(0, 5)
+    }
+    return sorted.filter((quiz) => quiz.quizId.toLowerCase().includes(search))
+  }, [quizSearch, quizzes])
+
   const refreshQuiz = (updatedQuiz) => {
     setQuizzes((current) =>
       current.map((quiz) => (quiz.quizId === updatedQuiz.quizId ? updatedQuiz : quiz)),
@@ -189,6 +211,36 @@ function TeacherManageQuizPage({ profile, token, onLogout, onDashboard }) {
     setStudentSearch('')
     setActionError('')
     setFeedback('')
+  }
+
+  const openProgressPanel = async (quiz) => {
+    if (panel?.quizId === quiz.quizId && panel.type === 'progress') {
+      closePanel()
+      return
+    }
+    setPanel({ type: 'progress', quizId: quiz.quizId })
+    if (progressByQuiz[quiz.quizId]) {
+      return
+    }
+    setProgressLoadingQuizId(quiz.quizId)
+    setProgressErrorByQuiz((current) => ({ ...current, [quiz.quizId]: '' }))
+    try {
+      const report = await getQuizSubmissions(token, quiz.quizId)
+      setProgressByQuiz((current) => ({
+        ...current,
+        [quiz.quizId]: report,
+      }))
+    } catch (error) {
+      setProgressErrorByQuiz((current) => ({
+        ...current,
+        [quiz.quizId]: getUserFacingMessage(
+          error,
+          "We couldn't load student progress right now. Please try again.",
+        ),
+      }))
+    } finally {
+      setProgressLoadingQuizId('')
+    }
   }
 
   const closePanel = () => {
@@ -324,8 +376,14 @@ function TeacherManageQuizPage({ profile, token, onLogout, onDashboard }) {
               <span className="eyebrow-dot" aria-hidden="true" />
               Assessment builder
             </p>
-            <h1 id="manage-quizzes-title">Manage quizzes.</h1>
-            <p>View your quizzes, update their questions, and assign them to students.</p>
+            <h1 id="manage-quizzes-title">
+              {initialProgressMode ? 'Track quiz progress.' : 'Manage quizzes.'}
+            </h1>
+            <p>
+              {initialProgressMode
+                ? 'Search your quizzes and view student scores and attempt progress.'
+                : 'View your quizzes, update their questions, and assign them to students.'}
+            </p>
           </div>
 
           {feedback ? <p className="question-feedback question-feedback-success" role="status">{feedback}</p> : null}
@@ -355,8 +413,34 @@ function TeacherManageQuizPage({ profile, token, onLogout, onDashboard }) {
             </div>
           ) : null}
 
+          {!isLoadingQuizzes && !quizError && quizzes.length > 0 ? (
+            <div className="quiz-search">
+              <label>
+                <span>Search by quiz ID</span>
+                <input
+                  type="search"
+                  value={quizSearch}
+                  onChange={(event) => setQuizSearch(event.target.value)}
+                  placeholder="Example: computer"
+                />
+              </label>
+              <p>
+                {quizSearch.trim()
+                  ? `${visibleQuizzes.length} matching quiz${visibleQuizzes.length === 1 ? '' : 'zes'}`
+                  : 'Showing the 5 most recently created quizzes'}
+              </p>
+            </div>
+          ) : null}
+
+          {!isLoadingQuizzes && !quizError && quizzes.length > 0 && visibleQuizzes.length === 0 ? (
+            <div className="existing-questions-empty" role="status">
+              <h2>No quizzes match “{quizSearch.trim()}”.</h2>
+              <p>Try a shorter or different quiz ID.</p>
+            </div>
+          ) : null}
+
           <div className="quiz-management-list">
-            {quizzes.map((quiz) => {
+            {visibleQuizzes.map((quiz) => {
               const isPanelOpen = panel?.quizId === quiz.quizId
               return (
                 <article className="quiz-management-card" key={quiz.quizId}>
@@ -381,6 +465,18 @@ function TeacherManageQuizPage({ profile, token, onLogout, onDashboard }) {
                   )}
 
                   <div className="quiz-management-actions">
+                    {initialProgressMode ? (
+                      <button
+                        className="button button-primary"
+                        type="button"
+                        disabled={isSavingPanel}
+                        onClick={() => openProgressPanel(quiz)}
+                      >
+                        {isPanelOpen && panel.type === 'progress' ? 'Close progress' : 'View student scores'}
+                      </button>
+                    ) : null}
+                    {!initialProgressMode ? (
+                    <>
                     <button
                       className="button button-secondary"
                       type="button"
@@ -409,6 +505,14 @@ function TeacherManageQuizPage({ profile, token, onLogout, onDashboard }) {
                       className="button button-secondary"
                       type="button"
                       disabled={savingQuizId === quiz.quizId || isSavingPanel}
+                      onClick={() => openProgressPanel(quiz)}
+                    >
+                      {isPanelOpen && panel.type === 'progress' ? 'Close progress' : 'View progress'}
+                    </button>
+                    <button
+                      className="button button-secondary"
+                      type="button"
+                      disabled={savingQuizId === quiz.quizId || isSavingPanel}
                       onClick={() => saveSettings(quiz, { revealScore: !quiz.revealScore })}
                     >
                       {quiz.revealScore ? 'Hide score' : 'Show score'}
@@ -421,6 +525,8 @@ function TeacherManageQuizPage({ profile, token, onLogout, onDashboard }) {
                     >
                       {quiz.isActive ? 'Deactivate' : 'Activate'}
                     </button>
+                    </>
+                    ) : null}
                   </div>
 
                   {isPanelOpen && panel.type === 'questions' ? (
@@ -622,6 +728,81 @@ function TeacherManageQuizPage({ profile, token, onLogout, onDashboard }) {
                         >
                           {isSavingPanel ? 'Assigning…' : `Assign to ${selectedStudents.length} student${selectedStudents.length === 1 ? '' : 's'}`}
                         </button>
+                        <button className="button button-secondary" type="button" onClick={closePanel}>
+                          Close
+                        </button>
+                      </div>
+                    </section>
+                  ) : null}
+                  {isPanelOpen && panel.type === 'progress' ? (
+                    <section className="quiz-management-panel" aria-label={`Student progress for ${quiz.quizId}`}>
+                      <h3>Student progress for {quiz.quizId}</h3>
+                      {progressLoadingQuizId === quiz.quizId ? (
+                        <div className="existing-questions-loading" role="status">
+                          <LoadingSpinner label="Loading student progress…" />
+                        </div>
+                      ) : null}
+                      {progressErrorByQuiz[quiz.quizId] ? (
+                        <div className="question-feedback question-feedback-error" role="alert">
+                          <span>{progressErrorByQuiz[quiz.quizId]}</span>
+                        </div>
+                      ) : null}
+                      {progressByQuiz[quiz.quizId] ? (
+                        <>
+                          <dl className="quiz-management-details">
+                            <div><dt>Attempts</dt><dd>{progressByQuiz[quiz.quizId].summary.submissions}</dd></div>
+                            <div>
+                              <dt>Average score</dt>
+                              <dd>
+                                {progressByQuiz[quiz.quizId].summary.averagePercentage === null
+                                  ? 'No submissions'
+                                  : `${progressByQuiz[quiz.quizId].summary.averagePercentage}%`}
+                              </dd>
+                            </div>
+                          </dl>
+                          {progressByQuiz[quiz.quizId].submissions.length ? (
+                            <div className="student-table-wrap">
+                              <table className="student-table" aria-label={`Student progress for ${quiz.quizId}`}>
+                                <thead>
+                                  <tr>
+                                    <th scope="col">Student</th>
+                                    <th scope="col">Submitted</th>
+                                    <th scope="col">Score</th>
+                                    <th scope="col">Result</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {progressByQuiz[quiz.quizId].submissions.map((submission) => {
+                                    const student = students.find(
+                                      (item) => item.email === submission.studentEmail,
+                                    )
+                                    return (
+                                      <tr key={submission.studentEmail}>
+                                        <th scope="row">
+                                          {student?.name || submission.studentEmail}
+                                        </th>
+                                        <td>{new Date(submission.submittedAt).toLocaleString()}</td>
+                                        <td>
+                                          {submission.score}/{submission.total}
+                                          {Number.isFinite(submission.percentage)
+                                            ? ` (${submission.percentage}%)`
+                                            : ''}
+                                        </td>
+                                        <td>{submission.percentage >= 60 ? 'Passed' : 'Failed'}</td>
+                                      </tr>
+                                    )
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          ) : (
+                            <p className="existing-questions-empty" role="status">
+                              No students have submitted this quiz yet.
+                            </p>
+                          )}
+                        </>
+                      ) : null}
+                      <div className="quiz-management-actions">
                         <button className="button button-secondary" type="button" onClick={closePanel}>
                           Close
                         </button>

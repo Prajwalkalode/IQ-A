@@ -248,6 +248,11 @@ See the detailed infrastructure checklist in
   “No tests attempted recently” when no attempts are within the Results window.
 - [x] Display safe, user-friendly API errors and loading indicators during
   sign-up, sign-in, and logout; do not show raw server error details.
+- [x] Add quiz-ID search to Manage quizzes and default the list to the five
+  most recently created quizzes owned by the signed-in teacher.
+- [x] Add teacher student-progress tracking from the teacher dashboard and
+  Manage quizzes cards. Progress panels show attempt count, average percentage,
+  student names, submission timestamps, scores, and Passed/Failed status.
 - [x] Sign students in automatically after successful signup and route them to
   their dashboard.
 - [x] Add Terraform configuration for API Gateway CORS on local frontend
