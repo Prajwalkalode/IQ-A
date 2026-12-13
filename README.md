@@ -214,8 +214,11 @@ shows “No tests attempted recently.” Test history retains completed attempt
 records with submitted time, 60%-passing outcome, revealed score, and assigning
 teacher name resolved from Identity; emails are not shown as a substitute. Login uses
 `POST /auth/login`; the authenticated `GET /auth/profile` endpoint supplies
-the role and display name. Teachers can also sign in and see a separate
-dashboard. Teachers can create questions by selecting an existing subject or
+the role and display name. A temporary Forgot password flow checks whether
+an account email exists, then lets the account holder enter a new password;
+it has no phone/email verification and must be replaced by secure verification
+before production use. Teachers can also sign in and see a separate dashboard.
+Teachers can create questions by selecting an existing subject or
 entering a new subject, then adding a prompt, two to six answer choices, and
 the correct answer. Subjects are derived from question topics already stored in
 the question database through the authenticated `GET /questions/subjects`
@@ -365,6 +368,9 @@ candidate boundaries and design gates in
   replay rejection, logout, and refresh-session deletion have been verified.
   The codebase is split into focused frontend components and backend
   credential, presentation, validation, response, and scoring modules.
+  Redux Toolkit and React Redux now manage shared app state: authentication,
+  restored session, current page, and quiz drafts. Page-local loading and form
+  state remains in React components.
   The frontend uses JavaScript/JSX with Vite; TypeScript sources and tooling
   were removed, and the UI build and lint pass.
   Teacher sign-in routes to a separate dashboard with quiz management,

@@ -259,6 +259,9 @@ See the detailed infrastructure checklist in
   grading/validation/responses, quiz presentation, and identity credential
   helpers are separate from monolithic page and route modules. UI tests, lint,
   build, and all service suites pass.
+- [x] Adopt Redux Toolkit and React Redux for shared frontend session,
+  authentication, current-page, and quiz-draft state. Keep page-local loading,
+  form, and attempt state in React components.
 - [x] Sign students in automatically after successful signup and route them to
   their dashboard.
 - [x] Add Terraform configuration for API Gateway CORS on local frontend
@@ -286,6 +289,9 @@ See the detailed infrastructure checklist in
   approach remains a possible security improvement.
 - [x] Implement the user-consented session-extension flow documented below
   before access-token expiry.
+- [x] Add a temporary Forgot password flow that checks an account email and
+  updates the password hash. This flow has no email/phone verification and is
+  not a production account-recovery security control.
 
 ### Current 1.2 focus
 

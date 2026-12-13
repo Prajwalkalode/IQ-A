@@ -5,6 +5,7 @@ const {
 	GetCommand,
 	PutCommand,
 	QueryCommand,
+	UpdateCommand,
 } = require('@aws-sdk/lib-dynamodb');
 const { mockClient } = require('aws-sdk-client-mock');
 
@@ -65,6 +66,29 @@ describe('user repository', () => {
 			}),
 		);
 		assert.equal(documentClientMock.commandCalls(PutCommand).length, 1);
+	});
+
+	it('updates a password hash with an existing-account condition', async () => {
+		documentClientMock.on(UpdateCommand).resolves({
+			Attributes: {
+				email: 'student@example.com',
+				name: 'Student',
+				role: 'student',
+				passwordHash: 'new-hash',
+			},
+		});
+
+		const updated = await userRepository.updatePassword(
+			'STUDENT@example.com',
+			'new-hash',
+		);
+		const input = documentClientMock.commandCalls(UpdateCommand)[0].args[0].input;
+		assert.equal(updated.email, 'student@example.com');
+		assert.equal(updated.passwordHash, 'new-hash');
+		assert.equal(input.TableName, 'users-test');
+		assert.deepEqual(input.Key, { email: 'student@example.com' });
+		assert.equal(input.ConditionExpression, 'attribute_exists(#email)');
+		assert.equal(input.ExpressionAttributeValues[':passwordHash'], 'new-hash');
 	});
 
 	it('reads users by normalized email with a consistent read', async () => {

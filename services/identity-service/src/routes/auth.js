@@ -32,6 +32,15 @@ const teacherResolutionSchema = z.object({
 		.max(100),
 });
 
+const passwordCheckSchema = z.object({
+	email: z.string().trim().email().toLowerCase(),
+});
+
+const passwordResetSchema = z.object({
+	email: z.string().trim().email().toLowerCase(),
+	password: z.string().min(8).max(128),
+});
+
 
 function isConditionalCheckFailed(error) {
 	return error && error.name === 'ConditionalCheckFailedException';
@@ -95,6 +104,40 @@ router.post('/login', async (req, res) => {
 			refreshToken,
 			expiresIn: ACCESS_TOKEN_TTL_SECONDS,
 		});
+	} catch {
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
+router.post('/password/check', async (req, res) => {
+	const parsed = passwordCheckSchema.safeParse(req.body);
+	if (!parsed.success) {
+		return res.status(400).json({ error: 'A valid email is required' });
+	}
+	try {
+		const user = await userRepository.findByEmail(parsed.data.email);
+		return res.status(200).json({ exists: Boolean(user) });
+	} catch {
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
+router.post('/password/reset', async (req, res) => {
+	const parsed = passwordResetSchema.safeParse(req.body);
+	if (!parsed.success) {
+		return res.status(400).json({ error: 'A valid email and 8-character password are required' });
+	}
+	try {
+		const existing = await userRepository.findByEmail(parsed.data.email);
+		if (!existing) {
+			return res.status(404).json({ error: 'Account not found' });
+		}
+		const passwordHash = await bcrypt.hash(parsed.data.password, 10);
+		const updated = await userRepository.updatePassword(parsed.data.email, passwordHash);
+		if (!updated) {
+			return res.status(404).json({ error: 'Account not found' });
+		}
+		return res.status(200).json({ message: 'Password updated' });
 	} catch {
 		return res.status(500).json({ error: 'Internal server error' });
 	}

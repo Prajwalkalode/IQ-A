@@ -23,6 +23,14 @@ const endpointSettings = {
     environmentVariable: 'VITE_AUTH_LOGOUT_ENDPOINT',
     defaultPath: '/auth/logout',
   },
+  authPasswordCheck: {
+    environmentVariable: 'VITE_AUTH_PASSWORD_CHECK_ENDPOINT',
+    defaultPath: '/auth/password/check',
+  },
+  authPasswordReset: {
+    environmentVariable: 'VITE_AUTH_PASSWORD_RESET_ENDPOINT',
+    defaultPath: '/auth/password/reset',
+  },
   questions: {
     environmentVariable: 'VITE_QUESTIONS_ENDPOINT',
     defaultPath: '/questions',

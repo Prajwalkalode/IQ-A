@@ -6,7 +6,13 @@ import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
 import '../styles/landing.css'
 import '../styles/signup.css'
-function StudentLoginPage({ onAuthenticated, onHome, onSignup, restoreNotice }) {
+function StudentLoginPage({
+  onAuthenticated,
+  onHome,
+  onSignup,
+  onForgotPassword,
+  restoreNotice,
+}) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
@@ -88,6 +94,11 @@ function StudentLoginPage({ onAuthenticated, onHome, onSignup, restoreNotice }) 
             New to IQ-A?{' '}
             <button type="button" onClick={onSignup}>
               Create a student account
+            </button>
+          </p>
+          <p className="login-signup-prompt">
+            <button type="button" onClick={onForgotPassword}>
+              Forgot password?
             </button>
           </p>
         </section>

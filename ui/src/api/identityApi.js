@@ -217,3 +217,51 @@ export async function listStudents(token) {
 export async function logoutUser(refreshToken) {
   await revokeSession(refreshToken)
 }
+
+export async function checkRegisteredEmail(email) {
+  const response = await requestApi(
+    'authPasswordCheck',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    },
+    'passwordReset',
+  )
+  const body = await readJsonBody(response, 'passwordReset')
+  if (!response.ok) {
+    throwApiError(response, 'passwordReset')
+  }
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    typeof body.exists !== 'boolean'
+  ) {
+    throw new UserFacingError(getUnexpectedResponseMessage('passwordReset'))
+  }
+  return body.exists
+}
+
+export async function resetUserPassword(email, password) {
+  const response = await requestApi(
+    'authPasswordReset',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    },
+    'passwordReset',
+  )
+  const body = await readJsonBody(response, 'passwordReset')
+  if (!response.ok) {
+    throwApiError(response, 'passwordReset')
+  }
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    body.message !== 'Password updated'
+  ) {
+    throw new UserFacingError(getUnexpectedResponseMessage('passwordReset'))
+  }
+  return body
+}

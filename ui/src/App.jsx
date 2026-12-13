@@ -12,6 +12,7 @@ import SignupOptionsPage from './pages/SignupOptionsPage'
 import StudentDashboardPage from './pages/StudentDashboardPage'
 import StudentLoginPage from './pages/StudentLoginPage'
 import StudentSignupPage from './pages/StudentSignupPage'
+import ForgotPasswordPage from './pages/ForgotPasswordPage'
 import TeacherAddQuestionPage from './pages/TeacherAddQuestionPage'
 import TeacherQuestionsPage from './pages/TeacherQuestionsPage'
 import TeacherDashboardPage from './pages/TeacherDashboardPage'
@@ -162,6 +163,7 @@ function App() {
         restoreNotice={restoreNotice}
         onHome={() => dispatch(setPage('landing'))}
         onSignup={() => dispatch(setPage('signup-options'))}
+        onForgotPassword={() => dispatch(setPage('forgot-password'))}
       />
     )
   }
@@ -180,6 +182,14 @@ function App() {
         onHome={() => dispatch(setPage('landing'))}
         onLogin={() => dispatch(setPage('student-login'))}
         onAuthenticated={handleAuthenticated}
+      />
+    )
+  }
+  if (page === 'forgot-password') {
+    return (
+      <ForgotPasswordPage
+        onBack={() => dispatch(setPage('landing'))}
+        onLogin={() => dispatch(setPage('student-login'))}
       />
     )
   }
