@@ -31,9 +31,37 @@ const messages = {
     network: "We couldn't load questions right now. Please try again.",
     unexpected: "We couldn't load questions right now. Please try again.",
   },
+  studentList: {
+    network: "We couldn't load the student list right now. Please try again.",
+    unexpected: "We couldn't load the student list right now. Please try again.",
+  },
   quizCreate: {
     network: "We couldn't create your quiz right now. Please try again.",
     unexpected: "We couldn't create your quiz right now. Please try again.",
+  },
+  quizList: {
+    network: "We couldn't load your quizzes right now. Please try again.",
+    unexpected: "We couldn't load your quizzes right now. Please try again.",
+  },
+  quizUpdate: {
+    network: "We couldn't update this quiz right now. Please try again.",
+    unexpected: "We couldn't update this quiz right now. Please try again.",
+  },
+  quizAssign: {
+    network: "We couldn't assign this quiz right now. Please try again.",
+    unexpected: "We couldn't assign this quiz right now. Please try again.",
+  },
+  studentAssignments: {
+    network: "We couldn't load your assigned quizzes right now. Please try again.",
+    unexpected: "We couldn't load your assigned quizzes right now. Please try again.",
+  },
+  quizStart: {
+    network: "We couldn't start this quiz right now. Please try again.",
+    unexpected: "We couldn't start this quiz right now. Please try again.",
+  },
+  quizSubmit: {
+    network: "We couldn't submit this quiz right now. Please try again.",
+    unexpected: "We couldn't submit this quiz right now. Please try again.",
   },
 }
 
@@ -68,6 +96,12 @@ export function getHttpErrorMessage(operation, status) {
   ) {
     return 'Your session has expired. Please sign in again.'
   }
+  if (operation === 'studentList' && status === 401) {
+    return 'Your session has expired. Please sign in again.'
+  }
+  if (operation === 'studentList' && status === 403) {
+    return 'Your account does not have permission to view students.'
+  }
   if (
     (operation === 'questionList' ||
       operation === 'questionCreate' ||
@@ -90,6 +124,33 @@ export function getHttpErrorMessage(operation, status) {
   }
   if (operation === 'quizCreate' && status === 422) {
     return 'Some selected questions are unavailable or no longer match the subject.'
+  }
+  if (
+    ['quizList', 'quizUpdate', 'quizAssign', 'studentAssignments', 'quizStart', 'quizSubmit'].includes(operation) &&
+    status === 401
+  ) {
+    return 'Your session has expired. Please sign in again.'
+  }
+  if (
+    ['quizList', 'quizUpdate', 'quizAssign'].includes(operation) &&
+    status === 403
+  ) {
+    return 'Your account does not have permission to manage this quiz.'
+  }
+  if (operation === 'quizAssign' && status === 409) {
+    return 'This quiz is inactive or its questions are unavailable.'
+  }
+  if (operation === 'quizUpdate' && status === 422) {
+    return 'Selected questions are unavailable or no longer match the subject.'
+  }
+  if (operation === 'quizStart' && status === 403) {
+    return 'This quiz is not currently active.'
+  }
+  if (operation === 'quizStart' && status === 409) {
+    return 'This quiz has already been completed or is no longer available.'
+  }
+  if (operation === 'quizSubmit' && status === 409) {
+    return 'This quiz has already been submitted.'
   }
   if (operation === 'questionBrowse' && status === 400) {
     return 'We could not load questions for this subject. Please try again.'

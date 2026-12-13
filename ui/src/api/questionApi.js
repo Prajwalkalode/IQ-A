@@ -56,11 +56,10 @@ export async function getQuestionSubjects(token) {
 }
 
 export async function getQuestions(token, { topic, page = 1, limit = 10 }) {
-  const query = new URLSearchParams({
-    topic,
-    page: String(page),
-    limit: String(limit),
-  })
+  const query = new URLSearchParams({ page: String(page), limit: String(limit) })
+  if (typeof topic === 'string' && topic.trim()) {
+    query.set('topic', topic.trim())
+  }
   const body = await requestQuestions(
     token,
     { method: 'GET' },

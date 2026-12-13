@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { apiConfig } from '../src/config.js'
-import { createQuiz } from '../src/api/quizApi.js'
+import {
+  assignQuiz,
+  createQuiz,
+  getStudentAssignments,
+  getTeacherQuizzes,
+  startQuiz,
+  updateQuiz,
+} from '../src/api/quizApi.js'
 import { UserFacingError } from '../src/api/userFacingErrors.js'
 
 function createResponse(status, body) {
@@ -69,5 +76,88 @@ describe('quiz API', () => {
         )
       },
     )
+  })
+
+  it('lists owned quizzes and updates a quiz using the manager token', async () => {
+    const calls = []
+    await withMockedApi(async (url, options) => {
+      const { pathname } = new URL(url)
+      calls.push({ pathname, options })
+      if (options.method === 'PATCH') {
+        return createResponse(200, {
+          quizId: 'biology-midterm',
+          questionCount: 1,
+          isActive: false,
+          questionIds: ['a'.repeat(24)],
+        })
+      }
+      return createResponse(200, [{
+        quizId: 'biology-midterm',
+        questionCount: 1,
+        isActive: true,
+        questionIds: ['a'.repeat(24)],
+      }])
+    }, async () => {
+      assert.equal((await getTeacherQuizzes('teacher-token')).length, 1)
+      const updated = await updateQuiz('teacher-token', 'biology-midterm', {
+        isActive: false,
+      })
+      assert.equal(updated.isActive, false)
+    })
+
+    assert.equal(calls[0].pathname, '/quiz')
+    assert.equal(calls[1].pathname, '/quiz/biology-midterm')
+    assert.equal(calls[1].options.headers.Authorization, 'Bearer teacher-token')
+  })
+
+  it('assigns a quiz to selected students and handles student quiz start/listing', async () => {
+    const calls = []
+    await withMockedApi(async (url, options) => {
+      const { pathname } = new URL(url)
+      calls.push({ pathname, options })
+      if (pathname.endsWith('/assign')) {
+        return createResponse(201, {
+          quizId: 'biology-midterm',
+          assigned: ['student@example.com'],
+          alreadyAssigned: [],
+        })
+      }
+      if (pathname.endsWith('/start')) {
+        return createResponse(201, {
+          quizId: 'biology-midterm',
+          questionCount: 1,
+          status: 'assigned',
+          questions: [{
+            questionId: 'a'.repeat(24),
+            text: 'Question',
+            options: ['A', 'B'],
+          }],
+        })
+      }
+      return createResponse(200, [{
+        quizId: 'biology-midterm',
+        questionCount: 1,
+        status: 'assigned',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      }])
+    }, async () => {
+      assert.deepEqual(await assignQuiz('teacher-token', 'biology-midterm', [
+        'student@example.com',
+      ]), {
+        quizId: 'biology-midterm',
+        assigned: ['student@example.com'],
+        alreadyAssigned: [],
+      })
+      assert.equal((await getStudentAssignments('student-token')).length, 1)
+      assert.equal((await startQuiz('student-token', 'biology-midterm')).questions.length, 1)
+    })
+
+    assert.deepEqual(calls.map(({ pathname }) => pathname), [
+      '/quiz/biology-midterm/assign',
+      '/quiz/assignments/mine',
+      '/quiz/biology-midterm/start',
+    ])
+    assert.equal(calls[0].options.headers.Authorization, 'Bearer teacher-token')
+    assert.equal(calls[1].options.headers.Authorization, 'Bearer student-token')
   })
 })

@@ -205,8 +205,9 @@ The React and JavaScript frontend is in `ui/`, scaffolded with Vite. The
 responsive landing page is split into reusable sections and pages. Organization
 sign-up is a coming-soon placeholder; temporary student sign-up uses the
 Identity API's existing `POST /auth/signup` endpoint. Students can sign in
-with their email and password, see placeholder dashboard sections for upcoming
-tests, test history, and results, view their profile, and log out. Login uses
+with their email and password, see assigned tests, start/resume and submit
+them, view their profile, and log out. Test history and results summaries
+remain limited. Login uses
 `POST /auth/login`; the authenticated `GET /auth/profile` endpoint supplies
 the role and display name. Teachers can also sign in and see a separate
 dashboard. Teachers can create questions by selecting an existing subject or
@@ -218,11 +219,18 @@ route; a newly entered subject is persisted with its first question through
 questions, answer choices, correct answers, creator names, and creation dates
 in a paginated table. Creator names are captured from signed-in account data;
 older questions without a saved name show the current teacher's profile name
-when available, otherwise “Name unavailable.” Teachers can now begin quiz
-setup with a unique quiz ID, question count, subject, and optional score
-visibility, then select the exact questions from that subject with ten
-questions per page. Submitting creates the quiz with those selected question
-IDs; students receive that same selection when they start the quiz.
+when available, otherwise “Name unavailable.” Teachers can create quizzes
+with a unique ID, question count, subject, and optional score visibility, then
+select questions from that subject. The **Manage quizzes** page lists only
+quizzes created by the signed-in teacher, supports changing score visibility,
+active state, and selected questions, and assigns quizzes to selected
+registered students. The quiz service verifies each recipient with Identity
+before assignment. Updating selected questions also updates every existing
+assignment snapshot, including started and completed attempts. The roster
+currently includes all registered students in this deployment; class and
+organization boundaries are not yet modeled. Students see their assigned tests
+on the dashboard and can start, resume, answer, and submit them. Scores appear
+only when the teacher enables score visibility.
 Teacher accounts created through
 `POST /auth/teachers` require gender (`male`, `female`, `other`, or
 `prefer_not_to_say`); the profile returns it when recorded. Teacher greetings
@@ -266,26 +274,29 @@ local Vite origins; Terraform also adds the CloudFront UI origin automatically.
 The hosted UI uses a default CloudFront domain, so no custom domain or ACM
 certificate is required. CloudFront requests and S3 asset storage incur
 usage-based charges while the hosted stack is deployed.
-The new `/auth/profile` endpoint and CORS configuration must be deployed before
-the browser login flow can complete against AWS. Deploy the Identity service
-update that returns teacher gender before expecting the Sir/Ma'am greeting.
+Deploy the current Identity, Quiz, and Submission service packages and apply
+Terraform before using roster, quiz-management, or student-assignment features
+against AWS. Apply the new role/email and student-assignment DynamoDB indexes
+before deploying the corresponding service code.
 
 ## Planned roles and UI
 
-The final public self-signup flow will be organization-only. Student
-self-signup is temporary and must be removed when organization signup is
-implemented; students will then be provisioned by their organization. The
-product `admin` will create organizations and their `org_admin`s. An
-`org_admin` will provision teachers and students within that organization.
-The first UI milestone will use the existing Identity service and currently
-implemented roles; Cognito is deferred. Organization and role mapping will be
-designed before adding organization administration. Teachers are expected to
-assign quizzes to organization-scoped student groups (such as a class, grade,
-or year), and only group members will see those quizzes on their dashboards.
-Assignments will allow one attempt and have a deadline; late submissions will
-be rejected and expired quizzes shown as disabled. Group management details
-remain open. Bulk account provisioning and requests for exceptional
-post-deadline attempts are deferred for later design.
+The planned 1.3 roles are:
+
+- `admin`: one product-wide administrator who creates organization admins.
+- `org_admin`: full access within one organization.
+- `org_manager`: CRUD access to teacher and student accounts in that
+  organization.
+- `teacher`: create/manage questions and quizzes.
+- `student`: take tests and view their own results.
+
+Public student signup is temporary and is planned to be disabled in 1.3;
+teachers and students will be provisioned by organization staff. The 1.3 login
+flow will resolve and enforce organization membership. The current UI still
+uses the Identity service's `admin`, `teacher`, and `student` roles, without
+organization context. Quiz assignment currently uses the deployment-wide
+student roster; groups, organization boundaries, and deadlines are not
+implemented yet.
 
 ## Current and proposed service architecture
 
@@ -321,16 +332,20 @@ candidate boundaries and design gates in
   verification remains tracked in the roadmap; contribution guidance keeps
   the README and roadmap synchronized.
 - **1.2 - In progress:** Build usable React UI slices for the currently
-  implemented backend, using the existing Identity service; Cognito, student
-  quiz discovery, and Lambda container images are deferred. Students currently
-  need a quiz ID to start a quiz. Lambda and CI are configured for Node.js 26;
+  implemented backend, using the existing Identity service; Cognito,
+  organization-scoped groups, and Lambda container images are deferred. Teachers
+  can manage only their own quizzes, edit settings/questions, and assign to
+  registered students with server-side recipient verification; students can
+  discover and submit their assigned quizzes.
+  The student roster is deployment-wide until organization/group membership is
+  implemented. Lambda and CI are configured for Node.js 26;
   all service test and lint suites pass on Node.js 26.15.0, and
   Lambda handlers now use promise-based signatures required by Node.js 24+.
   The initial callback-handler issue is resolved; the latest deployment and
   common-gateway smoke tests passed, and all four live Lambdas run `nodejs26.x`.
   Terraform 1.11.4 formatting/init/validation pass with the updated provider
   lockfile. The modular responsive frontend now offers temporary student
-  signup, email/password sign-in, a placeholder student dashboard, profile
+  signup, email/password sign-in, an assigned-quiz student dashboard, profile
   details, and logout through the Identity API; organization signup remains a
   placeholder. Student self-signup will be removed when organization signup is
   implemented. The UI keeps tokens in memory pending the user-consented
@@ -341,28 +356,30 @@ candidate boundaries and design gates in
   replay rejection, logout, and refresh-session deletion have been verified.
   The frontend uses JavaScript/JSX with Vite; TypeScript sources and tooling
   were removed, and the UI build and lint pass.
-  Students retain their existing dashboard; teacher sign-in routes to a
-  separate dashboard with planned quiz/question tools, and teacher profiles
+  Teacher sign-in routes to a separate dashboard with quiz management,
+  question-bank tools, and a student roster selector; teacher profiles
   support gender-based greetings with a neutral fallback. The access token
   remains in memory while the rotating refresh token is kept in per-tab
   `sessionStorage` to restore the session after reload. Student signup now
   signs in automatically; API errors are mapped to safe, user-friendly messages.
-- **1.3 - Proposed:** Expanded React UI for organization-scoped
-  `org_admin` provisioning and group-based quiz assignments with one attempt
-  and deadlines, stronger service-to-service security, secure admin setup, and
-  richer release checks.
-- **1.4 - Optional learning track:** ECS/Kubernetes pilots, gated on a real
-  project need and cost.
-- **1.5 - Proposed:** Cross-cloud submission evaluation and student feedback
+- **1.3 - Proposed:** Organization setup with one product `admin`,
+  organization-scoped `org_admin`/`org_manager` roles and login, plus
+  group-based quiz assignment; spreadsheet question import; and Dockerized
+  services. Supporting work includes secure onboarding/admin bootstrap,
+  service-to-service security, and stronger release checks. CSV versus native
+  Excel format and the identity-provider choice remain design decisions. The
+  roadmap records current 1.2 behavior and migration notes for existing
+  accounts, quizzes, and individual assignments.
+- **1.4 - Proposed:** Cross-cloud submission evaluation and student feedback
   using four Azure NestJS services, Azure Blob, and Kafka; raw submissions and
   feedback remain AWS-owned. A student-facing AWS GET service will sit behind
   the common gateway. The design uses four distinct asymmetric key pairs.
-- **1.6+ - Optional learning tracks:** Python/RAG and AI-assisted question
-  review and feedback. Bulk account provisioning and exceptional
-  post-deadline attempts are deferred. Browser-based AI proctoring is a
-  last-stage, consent-based experiment: media stays in-browser, only disclosed
-  minimal flags may leave the device, and a teacher reviews flags before any
-  action.
+- **1.5+ - Optional learning tracks:** Python/RAG, AI-assisted question review
+  and feedback, and bounded ECS/Kubernetes experiments. Bulk account
+  provisioning and exceptional post-deadline attempts are deferred.
+  Browser-based AI proctoring remains a last-stage, consent-based experiment:
+  media stays in-browser, only disclosed minimal flags may leave the device,
+  and a teacher reviews flags before any action.
 - **Proposed architecture update:** Break down the current four services into
   single-function capabilities. The common API Gateway is now implemented in
   Terraform and replaces the four separate public gateways on the next

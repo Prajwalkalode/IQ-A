@@ -2,6 +2,7 @@ const express = require('express');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const { createHash, randomBytes, randomUUID, timingSafeEqual } = require('node:crypto');
+const { z } = require('zod');
 
 const userRepository = require('../repositories/userRepository');
 const refreshTokenRepository = require('../repositories/refreshTokenRepository');
@@ -14,6 +15,13 @@ const ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
 const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REFRESH_SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const studentVerificationSchema = z.object({
+	studentEmails: z
+		.array(z.string().trim().email().toLowerCase())
+		.min(1)
+		.max(100)
+		.refine((emails) => new Set(emails).size === emails.length),
+});
 
 function hashRefreshToken(refreshToken) {
 	return createHash('sha256').update(refreshToken).digest('hex');
@@ -270,5 +278,38 @@ router.get('/profile', verifyToken, async (req, res) => {
 		return res.status(500).json({ error: 'Internal server error' });
 	}
 });
+
+router.get('/students', verifyToken, requireRole('admin', 'teacher'), async (_req, res) => {
+	try {
+		return res.status(200).json({ students: await userRepository.listStudents() });
+	} catch (error) {
+		console.error('Failed to list students', error);
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
+router.post(
+	'/students/verify',
+	verifyToken,
+	requireRole('admin', 'teacher'),
+	async (req, res) => {
+		const parsed = studentVerificationSchema.safeParse(req.body);
+		if (!parsed.success) {
+			return res.status(400).json({ error: parsed.error.message });
+		}
+
+		try {
+			const students = await userRepository.findStudentsByEmails(
+				parsed.data.studentEmails,
+			);
+			return res.status(200).json({
+				registeredEmails: students.map(({ email }) => email),
+			});
+		} catch (error) {
+			console.error('Failed to verify student emails', error);
+			return res.status(500).json({ error: 'Internal server error' });
+		}
+	},
+);
 
 module.exports = router;

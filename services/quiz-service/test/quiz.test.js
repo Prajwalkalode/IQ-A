@@ -20,7 +20,9 @@ const assignments = [];
 let bankQuestions = [];
 let server;
 let questionServer;
+let identityServer;
 let upstreamError = false;
+let unregisteredStudentEmails = [];
 
 function matchingQuestions(topic) {
 	return bankQuestions.filter((question) => !topic || question.topic === topic);
@@ -59,6 +61,19 @@ questionApp.post('/questions/internal/selected', (req, res) => {
 		.filter(Boolean)
 		.map(({ _id, text, options, topic }) => ({ _id, text, options, topic }));
 	return res.status(200).json({ questions: selected });
+});
+
+const identityApp = express();
+identityApp.use(express.json());
+identityApp.post('/auth/students/verify', (req, res) => {
+	if (!req.get('authorization')) {
+		return res.status(401).json({ error: 'Unauthorized' });
+	}
+	return res.status(200).json({
+		registeredEmails: req.body.studentEmails.filter(
+			(email) => !unregisteredStudentEmails.includes(email),
+		),
+	});
 });
 
 quizSessionRepository.findByQuizId = async (quizId) =>
@@ -125,13 +140,41 @@ quizAssignmentRepository.create = async (assignment) => {
 		_id: '000000000000000000000002',
 		__v: 0,
 		status: 'assigned',
-		startedAt: new Date().toISOString(),
 		createdAt: new Date().toISOString(),
 		updatedAt: new Date().toISOString(),
 		...assignment,
 	};
+	if (assignment.startedAt instanceof Date) {
+		created.startedAt = assignment.startedAt.toISOString();
+	}
 	assignments.push(created);
 	return created;
+};
+quizAssignmentRepository.listByQuiz = async (quizId) =>
+	assignments.filter((assignment) => assignment.quizId === quizId);
+quizAssignmentRepository.listByStudent = async (studentEmail) =>
+	assignments.filter((assignment) => assignment.studentEmail === studentEmail);
+quizAssignmentRepository.markStarted = async (quizId, studentEmail) => {
+	const assignment = assignments.find(
+		(item) => item.quizId === quizId && item.studentEmail === studentEmail,
+	);
+	if (!assignment) {
+		return null;
+	}
+	assignment.startedAt ||= new Date().toISOString();
+	return assignment;
+};
+quizAssignmentRepository.updateQuestions = async (quizId, studentEmail, questions) => {
+	const assignment = assignments.find(
+		(item) => item.quizId === quizId && item.studentEmail === studentEmail,
+	);
+	if (!assignment) {
+		return null;
+	}
+	assignment.questions = questions;
+	assignment.updatedAt = new Date().toISOString();
+	assignment.__v += 1;
+	return assignment;
 };
 quizAssignmentRepository.complete = async (quizId, studentEmail) => {
 	const assignment = assignments.find(
@@ -174,19 +217,23 @@ const studentToken = jwt.sign(
 describe('quiz-service HTTP routes', () => {
 	before(async () => {
 		questionServer = await startServer(questionApp);
+		identityServer = await startServer(identityApp);
 		process.env.QUESTION_SERVICE_URL = questionServer.baseUrl;
+		process.env.IDENTITY_SERVICE_URL = identityServer.baseUrl;
 		server = await startServer(app);
 	});
 
 	after(async () => {
 		await server.close();
 		await questionServer.close();
+		await identityServer.close();
 	});
 
 	beforeEach(() => {
 		sessions.length = 0;
 		assignments.length = 0;
 		upstreamError = false;
+		unregisteredStudentEmails = [];
 		bankQuestions = Array.from({ length: 10 }, (_, index) => ({
 			_id: `question-${index + 1}`,
 			text: `Question ${index + 1}`,
@@ -196,6 +243,7 @@ describe('quiz-service HTTP routes', () => {
 			createdBy: 'teacher@example.com',
 		}));
 		process.env.QUESTION_SERVICE_URL = questionServer.baseUrl;
+		process.env.IDENTITY_SERVICE_URL = identityServer.baseUrl;
 	});
 
 	it('creates quiz sessions after checking question availability', async () => {
@@ -307,6 +355,7 @@ describe('quiz-service HTTP routes', () => {
 				questionIds: [selectedId],
 			},
 		});
+
 		assert.equal(created.status, 201);
 		assert.deepEqual(created.body.questionIds, [selectedId]);
 
@@ -369,6 +418,130 @@ describe('quiz-service HTTP routes', () => {
 			options: ['A', 'B'],
 		}]);
 		assert.ok(started.body.questions.every((question) => !('correctIndex' in question)));
+	});
+
+	it('lets only the quiz owner assign it and lists each assignment for its student', async () => {
+		const selectedId = 'a'.repeat(24);
+		bankQuestions = [{
+			_id: selectedId,
+			text: 'Selected math question',
+			options: ['A', 'B'],
+			correctIndex: 1,
+			topic: 'math',
+		}];
+		await request(server.baseUrl, '/quiz', {
+			method: 'POST',
+			token: teacherToken,
+			body: {
+				quizId: 'roster-quiz',
+				questionCount: 1,
+				topic: 'math',
+				questionIds: [selectedId],
+			},
+		});
+
+		assert.equal((await request(server.baseUrl, '/quiz/roster-quiz/assign', {
+			method: 'POST',
+			token: otherTeacherToken,
+			body: { studentEmails: ['student@example.com'] },
+		})).status, 404);
+		unregisteredStudentEmails = ['unknown@example.com'];
+		const unregistered = await request(server.baseUrl, '/quiz/roster-quiz/assign', {
+			method: 'POST',
+			token: teacherToken,
+			body: { studentEmails: ['unknown@example.com'] },
+		});
+		assert.equal(unregistered.status, 422);
+		assert.deepEqual(unregistered.body, {
+			error: 'One or more selected students are not registered',
+		});
+		assert.equal(assignments.length, 0);
+		unregisteredStudentEmails = [];
+
+		const assigned = await request(server.baseUrl, '/quiz/roster-quiz/assign', {
+			method: 'POST',
+			token: teacherToken,
+			body: { studentEmails: ['STUDENT@example.com'] },
+		});
+		assert.equal(assigned.status, 201);
+		assert.deepEqual(assigned.body, {
+			quizId: 'roster-quiz',
+			assigned: ['student@example.com'],
+			alreadyAssigned: [],
+		});
+
+		const studentAssignments = await request(server.baseUrl, '/quiz/assignments/mine', {
+			token: studentToken,
+		});
+		assert.equal(studentAssignments.status, 200);
+		assert.deepEqual(studentAssignments.body, [{
+			quizId: 'roster-quiz',
+			questionCount: 1,
+			status: 'assigned',
+			createdAt: assignments[0].createdAt,
+		}]);
+		assert.equal((await request(server.baseUrl, '/quiz/assignments/mine', {
+			token: teacherToken,
+		})).status, 403);
+
+		const repeated = await request(server.baseUrl, '/quiz/roster-quiz/assign', {
+			method: 'POST',
+			token: teacherToken,
+			body: { studentEmails: ['student@example.com'] },
+		});
+		assert.equal(repeated.status, 200);
+		assert.deepEqual(repeated.body.alreadyAssigned, ['student@example.com']);
+
+		const started = await request(server.baseUrl, '/quiz/roster-quiz/start', {
+			method: 'POST',
+			token: studentToken,
+		});
+		assert.equal(started.status, 200);
+		assert.deepEqual(started.body.questions, [{
+			questionId: selectedId,
+			text: 'Selected math question',
+			options: ['A', 'B'],
+		}]);
+		assert.ok(assignments[0].startedAt);
+	});
+
+	it('updates the stored snapshots of existing assignments when questions are edited', async () => {
+		const firstId = 'a'.repeat(24);
+		const nextId = 'b'.repeat(24);
+		bankQuestions = [
+			{ _id: firstId, text: 'First question', options: ['A', 'B'], topic: 'math' },
+			{ _id: nextId, text: 'Replacement question', options: ['C', 'D'], topic: 'math' },
+		];
+		await request(server.baseUrl, '/quiz', {
+			method: 'POST',
+			token: teacherToken,
+			body: {
+				quizId: 'editable-quiz',
+				questionCount: 1,
+				topic: 'math',
+				questionIds: [firstId],
+			},
+		});
+		await request(server.baseUrl, '/quiz/editable-quiz/assign', {
+			method: 'POST',
+			token: teacherToken,
+			body: { studentEmails: ['student@example.com'] },
+		});
+		assignments[0].status = 'completed';
+
+		const update = await request(server.baseUrl, '/quiz/editable-quiz', {
+			method: 'PATCH',
+			token: teacherToken,
+			body: { questionIds: [nextId] },
+		});
+		assert.equal(update.status, 200);
+		assert.deepEqual(update.body.questionIds, [nextId]);
+		assert.equal(assignments[0].status, 'completed');
+		assert.deepEqual(assignments[0].questions, [{
+			questionId: nextId,
+			text: 'Replacement question',
+			options: ['C', 'D'],
+		}]);
 	});
 
 	it('loads and caches the question service URL from SSM when no local override is set', async () => {

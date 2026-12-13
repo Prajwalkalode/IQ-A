@@ -185,6 +185,35 @@ export async function restoreUser(refreshToken, onRefreshTokenRotated) {
   }
   return completeAuthentication(sessionBody, onRefreshTokenRotated)
 }
+
+export async function listStudents(token) {
+  const response = await requestApi(
+    'authStudents',
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    },
+    'studentList',
+  )
+  const body = await readJsonBody(response, 'studentList')
+  if (!response.ok) {
+    throwApiError(response, 'studentList')
+  }
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    !Array.isArray(body.students) ||
+    body.students.some(
+      (student) =>
+        !student ||
+        typeof student.name !== 'string' ||
+        typeof student.email !== 'string',
+    )
+  ) {
+    throw new UserFacingError(getUnexpectedResponseMessage('studentList'))
+  }
+  return body.students
+}
+
 export async function logoutUser(refreshToken) {
   await revokeSession(refreshToken)
 }

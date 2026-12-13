@@ -4,6 +4,7 @@ const {
 	DynamoDBDocumentClient,
 	GetCommand,
 	PutCommand,
+	QueryCommand,
 } = require('@aws-sdk/lib-dynamodb');
 const { mockClient } = require('aws-sdk-client-mock');
 
@@ -87,5 +88,57 @@ describe('user repository', () => {
 			Key: { email: 'teacher@example.com' },
 			ConsistentRead: true,
 		});
+	});
+
+	it('verifies registered student emails without returning user credentials', async () => {
+		documentClientMock.on(GetCommand).callsFake(({ Key }) => ({
+			Item:
+				Key.email === 'student@example.com'
+					? {
+							email: 'student@example.com',
+							role: 'student',
+							passwordHash: 'secret',
+						}
+					: {
+							email: 'teacher@example.com',
+							role: 'teacher',
+						},
+		}));
+
+		assert.deepEqual(
+			await userRepository.findStudentsByEmails([
+				'STUDENT@example.com',
+				'teacher@example.com',
+			]),
+			[{ email: 'student@example.com' }],
+		);
+		const calls = documentClientMock.commandCalls(GetCommand);
+		assert.equal(calls.length, 2);
+		assert.ok(calls.every(({ args }) => args[0].input.ConsistentRead));
+	});
+
+	it('queries a projected student roster without returning credentials', async () => {
+		documentClientMock.on(QueryCommand).resolves({
+			Items: [
+				{ email: 'z@example.com', name: 'Zed', role: 'student', passwordHash: 'secret' },
+				{ email: 'a@example.com', name: 'Amy', role: 'student', passwordHash: 'secret' },
+			],
+		});
+
+		assert.deepEqual(await userRepository.listStudents(), [
+			{ email: 'a@example.com', name: 'Amy' },
+			{ email: 'z@example.com', name: 'Zed' },
+		]);
+		const input = documentClientMock.commandCalls(QueryCommand)[0].args[0].input;
+		assert.equal(input.IndexName, 'role-email-index');
+		assert.equal(input.KeyConditionExpression, '#role = :student');
+		assert.equal(input.ProjectionExpression, '#email, #name, #role');
+		assert.deepEqual(input.ExpressionAttributeNames, {
+			'#email': 'email',
+			'#name': 'name',
+			'#role': 'role',
+		});
+		assert.deepEqual(input.ExpressionAttributeValues, { ':student': 'student' });
+		assert.equal('ConsistentRead' in input, false);
 	});
 });

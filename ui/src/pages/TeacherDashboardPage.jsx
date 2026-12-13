@@ -16,6 +16,14 @@ const teacherActions = [
   },
   {
     number: '02',
+    eyebrow: 'QUIZ MANAGEMENT',
+    title: 'Manage quizzes',
+    description: 'Review your quizzes, update questions, and assign them to students.',
+    available: true,
+    action: 'manage',
+  },
+  {
+    number: '03',
     eyebrow: 'QUESTION BANK',
     title: 'Add questions',
     description: 'Create and grow a collection of questions for future quizzes.',
@@ -23,7 +31,7 @@ const teacherActions = [
     action: 'add',
   },
   {
-    number: '03',
+    number: '04',
     eyebrow: 'YOUR LIBRARY',
     title: 'See existing questions',
     description: 'Browse the questions already available in your library.',
@@ -38,7 +46,21 @@ function TeacherDashboardPage({
   onAddQuestion,
   onBrowseQuestions,
   onCreateQuiz,
+  onManageQuizzes,
 }) {
+  const actionHandlers = {
+    create: onCreateQuiz,
+    manage: onManageQuizzes,
+    add: onAddQuestion,
+    browse: onBrowseQuestions,
+  }
+  const actionLabels = {
+    create: 'Create a quiz',
+    manage: 'Manage quizzes',
+    add: 'Open question form',
+    browse: 'Browse questions',
+  }
+
   return (
     <div className="page-shell dashboard-shell">
       <header className="dashboard-header">
@@ -80,19 +102,9 @@ function TeacherDashboardPage({
                 <button
                   className="button button-primary teacher-action-button"
                   type="button"
-                  onClick={
-                    action.action === 'add'
-                      ? onAddQuestion
-                      : action.action === 'browse'
-                        ? onBrowseQuestions
-                        : onCreateQuiz
-                  }
+                  onClick={actionHandlers[action.action]}
                 >
-                  {action.action === 'add'
-                    ? 'Open question form'
-                    : action.action === 'browse'
-                      ? 'Browse questions'
-                      : 'Create a quiz'}
+                  {actionLabels[action.action]}
                 </button>
               ) : null}
             </article>

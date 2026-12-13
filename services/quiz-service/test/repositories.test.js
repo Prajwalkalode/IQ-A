@@ -143,10 +143,47 @@ describe('quiz assignment repository', () => {
 		assert.equal(assignment.quizId, 'math-quiz');
 		assert.equal(assignment.studentEmail, 'student@example.com');
 		assert.equal(assignment.status, 'assigned');
-		assert.equal(typeof assignment.startedAt, 'string');
+		assert.equal('startedAt' in assignment, false);
 		assert.equal(typeof assignment.createdAt, 'string');
 		assert.equal(input.ConditionExpression, 'attribute_not_exists(#quizId)');
 		assert.deepEqual(input.ExpressionAttributeNames, { '#quizId': 'quizId' });
+	});
+
+	it('queries assignments consistently by quiz and uses the student roster index', async () => {
+		documentClientMock.on(QueryCommand).resolves({ Items: [] });
+		await quizAssignmentRepository.listByQuiz('math-quiz');
+		const byQuiz = documentClientMock.commandCalls(QueryCommand)[0].args[0].input;
+		assert.equal(byQuiz.KeyConditionExpression, '#quizId = :quizId');
+		assert.equal(byQuiz.ConsistentRead, true);
+
+		await quizAssignmentRepository.listByStudent('student@example.com');
+		const byStudent = documentClientMock.commandCalls(QueryCommand)[1].args[0].input;
+		assert.equal(byStudent.IndexName, 'studentEmail-createdAt-index');
+		assert.equal(byStudent.KeyConditionExpression, '#studentEmail = :studentEmail');
+		assert.equal(byStudent.ScanIndexForward, false);
+		assert.equal('ConsistentRead' in byStudent, false);
+	});
+
+	it('marks an assignment started and updates its question snapshot with aliased attributes', async () => {
+		documentClientMock.on(UpdateCommand).resolves({
+			Attributes: { quizId: 'math-quiz', studentEmail: 'student@example.com' },
+		});
+
+		await quizAssignmentRepository.markStarted('math-quiz', 'student@example.com');
+		const startInput = documentClientMock.commandCalls(UpdateCommand)[0].args[0].input;
+		assert.match(startInput.UpdateExpression, /#startedAt = if_not_exists/);
+		assert.equal(startInput.ExpressionAttributeNames['#startedAt'], 'startedAt');
+		assert.equal(startInput.ConditionExpression, 'attribute_exists(#quizId) AND attribute_exists(#studentEmail)');
+
+		const questions = [{ questionId: 'q1', text: 'Question', options: ['A', 'B'] }];
+		await quizAssignmentRepository.updateQuestions(
+			'math-quiz',
+			'student@example.com',
+			questions,
+		);
+		const updateInput = documentClientMock.commandCalls(UpdateCommand)[1].args[0].input;
+		assert.equal(updateInput.ExpressionAttributeNames['#questions'], 'questions');
+		assert.deepEqual(updateInput.ExpressionAttributeValues[':questions'], questions);
 	});
 
 	it('conditionally completes an assignment with aliased status and timestamps', async () => {

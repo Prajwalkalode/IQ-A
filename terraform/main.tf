@@ -61,6 +61,7 @@ locals {
   )
 
   service_url_parameter_arns = {
+    identity = "arn:${data.aws_partition.current.partition}:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/${var.project_name}/${var.environment}/services/identity/url"
     question = "arn:${data.aws_partition.current.partition}:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/${var.project_name}/${var.environment}/services/question/url"
     quiz     = "arn:${data.aws_partition.current.partition}:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/${var.project_name}/${var.environment}/services/quiz/url"
   }
@@ -108,7 +109,7 @@ module "submission" {
 module "identity_lambda" {
   source           = "./modules/lambda"
   function_name    = "${var.project_name}-${var.environment}-identity"
-  description      = "IQ-A identity service for account registration, authentication, profiles, and refresh sessions."
+  description      = "IQ-A identity service for registration, authentication, profiles, student rosters, and refresh sessions."
   package_path     = data.archive_file.lambda_placeholder.output_path
   source_code_hash = data.archive_file.lambda_placeholder.output_base64sha256
   dynamodb_table_permissions = [
@@ -117,6 +118,7 @@ module "identity_lambda" {
       actions = [
         "dynamodb:GetItem",
         "dynamodb:PutItem",
+        "dynamodb:Query",
       ]
     },
     {
@@ -177,9 +179,11 @@ module "quiz_lambda" {
   environment_variables = {
     QUIZ_SESSIONS_TABLE            = module.quiz.quiz_sessions_table_name
     QUIZ_ASSIGNMENTS_TABLE         = module.quiz.quiz_assignments_table_name
+    IDENTITY_SERVICE_URL_PARAMETER = "/${var.project_name}/${var.environment}/services/identity/url"
     QUESTION_SERVICE_URL_PARAMETER = "/${var.project_name}/${var.environment}/services/question/url"
   }
   ssm_parameter_arns = [
+    local.service_url_parameter_arns["identity"],
     local.service_url_parameter_arns["question"],
   ]
 }

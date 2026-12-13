@@ -9,6 +9,7 @@ import StudentSignupPage from './pages/StudentSignupPage'
 import TeacherAddQuestionPage from './pages/TeacherAddQuestionPage'
 import TeacherQuestionsPage from './pages/TeacherQuestionsPage'
 import TeacherDashboardPage from './pages/TeacherDashboardPage'
+import TeacherManageQuizPage from './pages/TeacherManageQuizPage'
 import TeacherQuizDetailsPage from './pages/TeacherQuizDetailsPage'
 import TeacherQuizQuestionsPage from './pages/TeacherQuizQuestionsPage'
 
@@ -111,10 +112,17 @@ function App() {
           onAddQuestion={() => setPage('teacher-add-question')}
           onBrowseQuestions={() => setPage('teacher-questions')}
           onCreateQuiz={() => setPage('teacher-quiz-details')}
+          onManageQuizzes={() => setPage('teacher-manage-quizzes')}
         />
       )
     }
-    return <StudentDashboardPage profile={user.profile} onLogout={handleLogout} />
+    return (
+      <StudentDashboardPage
+        profile={user.profile}
+        token={user.session.token}
+        onLogout={handleLogout}
+      />
+    )
   }
   if (page === 'teacher-add-question' && user?.profile.role === 'teacher') {
     return (
@@ -167,6 +175,16 @@ function App() {
         onSelectionChange={(selectedQuestionIds) =>
           setQuizDraft((currentDraft) => ({ ...currentDraft, selectedQuestionIds }))
         }
+      />
+    )
+  }
+  if (page === 'teacher-manage-quizzes' && user?.profile.role === 'teacher') {
+    return (
+      <TeacherManageQuizPage
+        profile={user.profile}
+        token={user.session.token}
+        onLogout={handleLogout}
+        onDashboard={() => setPage('dashboard')}
       />
     )
   }

@@ -1,5 +1,5 @@
 const { randomUUID } = require('node:crypto');
-const { GetCommand, PutCommand } = require('@aws-sdk/lib-dynamodb');
+const { GetCommand, PutCommand, QueryCommand } = require('@aws-sdk/lib-dynamodb');
 const documentClient = require('./dynamoClient');
 const { userSchema } = require('../schemas/userSchema');
 
@@ -53,7 +53,61 @@ async function findByEmail(email) {
 	return toUser(result.Item);
 }
 
+async function findStudentsByEmails(emails) {
+	const users = await Promise.all(
+		emails.map(async (email) => {
+			const result = await documentClient.send(
+				new GetCommand({
+					TableName: tableName(),
+					Key: { email: email.toLowerCase() },
+					ConsistentRead: true,
+				}),
+			);
+			return result.Item && result.Item.role === 'student'
+				? { email: result.Item.email }
+				: null;
+		}),
+	);
+	return users.filter(Boolean);
+}
+
+async function listStudents() {
+	const students = [];
+	let ExclusiveStartKey;
+	do {
+		const result = await documentClient.send(
+			new QueryCommand({
+				TableName: tableName(),
+				IndexName: 'role-email-index',
+				KeyConditionExpression: '#role = :student',
+				ProjectionExpression: '#email, #name, #role',
+				ScanIndexForward: true,
+				ExpressionAttributeNames: {
+					'#email': 'email',
+					'#name': 'name',
+					'#role': 'role',
+				},
+				ExpressionAttributeValues: {
+					':student': 'student',
+				},
+				ExclusiveStartKey,
+			}),
+		);
+		students.push(...(result.Items || []));
+		ExclusiveStartKey = result.LastEvaluatedKey;
+	} while (ExclusiveStartKey);
+
+	return students
+		.map(({ email, name }) => ({ email, name }))
+		.sort(
+			(left, right) =>
+				left.name.localeCompare(right.name) || left.email.localeCompare(right.email),
+		);
+}
+
 module.exports = {
 	create,
 	findByEmail,
+	findStudentsByEmails,
+	listStudents,
 };

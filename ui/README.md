@@ -30,4 +30,12 @@ visibility (off by default), then selecting exactly that many questions from
 the subject paginated ten at a time. The quiz service stores the selected
 question IDs and uses them when assigning the quiz to students.
 
+**Manage quizzes** lists only quizzes created by the signed-in teacher.
+Teachers can change score visibility, active state, or selected questions;
+changing questions updates every existing assignment snapshot. The student
+picker currently exposes the deployment-wide registered student roster because
+organization and class membership are not yet modeled. Students see assigned
+quizzes on their dashboard, can start/resume and submit them, and see scores
+only when the teacher enabled score visibility.
+
 Run `npm test`, `npm run build`, and `npm run lint` to validate the UI.
