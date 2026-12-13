@@ -479,6 +479,8 @@ describe('quiz-service HTTP routes', () => {
 			questionCount: 1,
 			status: 'assigned',
 			createdAt: assignments[0].createdAt,
+			assignedByName: 'teacher@example.com',
+			assignedByEmail: 'teacher@example.com',
 		}]);
 		assert.equal((await request(server.baseUrl, '/quiz/assignments/mine', {
 			token: teacherToken,
@@ -638,6 +640,8 @@ describe('quiz-service HTTP routes', () => {
 		assert.equal(internal.status, 200);
 		assert.deepEqual(internal.body.questionIds, started.body.questions.map((question) => question.questionId));
 		assert.equal(internal.body.revealScore, true);
+		assert.equal(internal.body.assignedByName, 'teacher@example.com');
+		assert.equal(internal.body.assignedByEmail, 'teacher@example.com');
 		assert.equal((await request(server.baseUrl, '/quiz/internal/session?quizId=start-quiz', {
 			internalKey: process.env.INTERNAL_API_KEY,
 		})).body.createdBy, 'teacher@example.com');

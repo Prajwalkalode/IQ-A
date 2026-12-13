@@ -9,6 +9,7 @@ const questionClient = require('../clients/questionClient');
 const router = express.Router();
 const studentOnly = [verifyToken, requireRole('student')];
 const quizManager = [verifyToken, requireRole('admin', 'teacher')];
+const SCORE_VISIBILITY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 function normalize(value) {
 	return typeof value === 'string' ? value.trim().toLowerCase() : '';
@@ -16,6 +17,15 @@ function normalize(value) {
 
 function percentage(score, total) {
 	return total === 0 ? null : Math.round((score / total) * 100);
+}
+
+function isWithinScoreVisibilityWindow(submittedAt, now = Date.now()) {
+	const submittedAtTime = Date.parse(submittedAt);
+	return (
+		Number.isFinite(submittedAtTime) &&
+		submittedAtTime <= now &&
+		now - submittedAtTime < SCORE_VISIBILITY_WINDOW_MS
+	);
 }
 
 function sendError(res, error, context) {
@@ -192,7 +202,21 @@ router.get('/quiz/:quizId/mine', ...studentOnly, async (req, res) => {
 			submittedAt: submission.submittedAt,
 			status: 'submitted',
 		};
+		if (assignment) {
+			response.assignedByName =
+				assignment.assignedByName || assignment.assignedByEmail || null;
+			response.assignedByEmail = assignment.assignedByEmail || null;
+		}
 		if (assignment && assignment.revealScore) {
+			response.historyScore = submission.score;
+			response.historyTotal = submission.total;
+			response.historyPercentage = percentage(submission.score, submission.total);
+		}
+		if (
+			assignment &&
+			assignment.revealScore &&
+			isWithinScoreVisibilityWindow(submission.submittedAt)
+		) {
 			response.score = submission.score;
 			response.total = submission.total;
 			response.percentage = percentage(submission.score, submission.total);

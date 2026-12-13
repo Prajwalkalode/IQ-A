@@ -1217,7 +1217,7 @@ paths:
             minLength: 1
       responses:
         '200':
-          description: Submission status and, when allowed, score summary.
+          description: Submission status and score summary only when the quiz reveals scores and the submission is less than 24 hours old.
           content:
             application/json:
               schema:
@@ -1747,6 +1747,11 @@ components:
         startedAt:
           type: string
           format: date-time
+        assignedByName:
+          type: string
+        assignedByEmail:
+          type: string
+          format: email
     InternalQuizSession:
       type: object
       required: [quizId, createdBy, questionCount, revealScore, isActive]
@@ -1840,14 +1845,14 @@ components:
           format: date-time
         score:
           type: integer
-          description: Present only if the quiz reveals scores.
+          description: Present only if the quiz reveals scores and the submission is less than 24 hours old.
         total:
           type: integer
-          description: Present only if the quiz reveals scores.
+          description: Present only if the quiz reveals scores and the submission is less than 24 hours old.
         percentage:
           type: integer
           nullable: true
-          description: Present only if the quiz reveals scores.
+          description: Present only if the quiz reveals scores and the submission is less than 24 hours old.
     MySubmissionResponse:
       type: object
       required: [quizId, submittedAt, status]
@@ -1862,14 +1867,30 @@ components:
           enum: [submitted]
         score:
           type: integer
-          description: Present only if the quiz reveals scores.
+          description: Present only in the recent 24-hour window if the quiz reveals scores.
         total:
           type: integer
-          description: Present only if the quiz reveals scores.
+          description: Present only in the recent 24-hour window if the quiz reveals scores.
         percentage:
           type: integer
           nullable: true
-          description: Present only if the quiz reveals scores.
+          description: Present only in the recent 24-hour window if the quiz reveals scores.
+        historyScore:
+          type: integer
+          description: Permanent history score; present when the quiz reveals scores.
+        historyTotal:
+          type: integer
+          description: Permanent history total; present when the quiz reveals scores.
+        historyPercentage:
+          type: integer
+          nullable: true
+          description: Permanent history percentage; present when the quiz reveals scores.
+        assignedByName:
+          type: string
+          description: Teacher name who created or assigned the quiz.
+        assignedByEmail:
+          type: string
+          format: email
     QuizSubmissionsResponse:
       type: object
       required: [quizId, summary, submissions]

@@ -124,6 +124,8 @@ describe('submission-service HTTP routes', () => {
 			status: 'assigned',
 			questionIds: ['q1', 'q2', 'deleted-question'],
 			revealScore: true,
+			assignedByName: 'Teacher One',
+			assignedByEmail: 'teacher@example.com',
 		};
 		session = {
 			quizId: 'math-quiz',
@@ -294,7 +296,25 @@ describe('submission-service HTTP routes', () => {
 		});
 		assert.equal(visibleResult.body.score, 1);
 		assert.equal(visibleResult.body.total, 1);
+		assert.equal(visibleResult.body.historyScore, 1);
+		assert.equal(visibleResult.body.historyTotal, 1);
+		assert.equal(visibleResult.body.historyPercentage, 100);
+		assert.equal(visibleResult.body.assignedByName, 'Teacher One');
+		assert.equal(visibleResult.body.assignedByEmail, 'teacher@example.com');
 		assert.ok(!('results' in visibleResult.body));
+
+		submissions[0].submittedAt = new Date(
+			Date.now() - 24 * 60 * 60 * 1000 - 1000,
+		).toISOString();
+		const expiredResult = await request(server.baseUrl, '/submissions/quiz/math-quiz/mine', {
+			token: studentToken,
+		});
+		assert.equal(expiredResult.status, 200);
+		assert.equal(expiredResult.body.status, 'submitted');
+		assert.ok(!('score' in expiredResult.body));
+		assert.ok(!('total' in expiredResult.body));
+		assert.ok(!('percentage' in expiredResult.body));
+		assert.equal(expiredResult.body.historyScore, 1);
 
 		assert.equal((await request(server.baseUrl, '/submissions/quiz/math-quiz', {
 			token: otherTeacherToken,

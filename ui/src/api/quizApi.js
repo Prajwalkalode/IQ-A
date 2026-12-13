@@ -128,7 +128,9 @@ export async function getStudentAssignments(token) {
         !isObject(assignment) ||
         typeof assignment.quizId !== 'string' ||
         !Number.isSafeInteger(assignment.questionCount) ||
-        !['assigned', 'completed'].includes(assignment.status),
+        !['assigned', 'completed'].includes(assignment.status) ||
+        (assignment.assignedByName !== undefined &&
+          typeof assignment.assignedByName !== 'string'),
     )
   ) {
     throw new UserFacingError(getUnexpectedResponseMessage('studentAssignments'))

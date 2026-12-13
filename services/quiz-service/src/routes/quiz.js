@@ -67,13 +67,25 @@ function assignmentResponse(assignment) {
 	};
 }
 
-function assignmentListResponse(assignment) {
+function assignmentListResponse(assignment, session = null) {
+	const assignedByName =
+		assignment.assignedByName ||
+		session?.createdByName ||
+		assignment.assignedByEmail ||
+		session?.createdBy ||
+		null;
+	const assignedByEmail =
+		assignment.assignedByEmail ||
+		session?.createdBy ||
+		null;
 	return {
 		quizId: assignment.quizId,
 		questionCount: assignment.questions.length,
 		status: assignment.status,
 		createdAt: assignment.createdAt,
 		startedAt: assignment.startedAt,
+		assignedByName: assignedByName || 'Unknown teacher',
+		assignedByEmail,
 	};
 }
 
@@ -112,6 +124,13 @@ router.get('/internal/assignment', internalOnly, async (req, res) => {
 			status: assignment.status,
 			questionIds: assignment.questions.map(({ questionId }) => questionId),
 			revealScore: session.revealScore,
+			assignedByName:
+				assignment.assignedByName ||
+				session.createdByName ||
+				session.createdBy,
+			assignedByEmail:
+				assignment.assignedByEmail ||
+				session.createdBy,
 		});
 	} catch (error) {
 		return sendRouteError(res, error, 'Failed to retrieve quiz assignment');
@@ -173,6 +192,7 @@ router.post('/', ...quizManager, async (req, res) => {
 			topic: normalize(body.topic) || undefined,
 			questionIds: body.questionIds,
 			createdBy: req.user.email,
+			createdByName: req.user.name || req.user.email,
 		});
 
 		if (session.questionIds) {
@@ -215,7 +235,18 @@ router.get('/assignments/mine', ...studentOnly, async (req, res) => {
 		const assignments = await quizAssignmentRepository.listByStudent(
 			normalize(req.user.email),
 		);
-		return res.status(200).json(assignments.map(assignmentListResponse));
+		const sessionCache = new Map();
+		const responses = await Promise.all(
+			assignments.map(async (assignment) => {
+				let session = sessionCache.get(assignment.quizId);
+				if (session === undefined) {
+					session = await quizSessionRepository.findByQuizId(assignment.quizId);
+					sessionCache.set(assignment.quizId, session);
+				}
+				return assignmentListResponse(assignment, session);
+			}),
+		);
+		return res.status(200).json(responses);
 	} catch (error) {
 		return sendRouteError(res, error, 'Failed to list student assignments');
 	}
@@ -287,6 +318,8 @@ router.post('/:quizId/assign', ...quizManager, async (req, res) => {
 					quizId,
 					studentEmail,
 					questions: snapshots,
+					assignedByEmail: req.user.email,
+					assignedByName: req.user.name || req.user.email,
 				});
 				assigned.push(studentEmail);
 			} catch (error) {

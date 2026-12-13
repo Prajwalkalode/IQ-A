@@ -233,8 +233,17 @@ See the detailed infrastructure checklist in
   creating a teacher account; return recorded teacher gender in
   `GET /auth/profile` and use Sir/Ma'am greetings for male/female, with a
   neutral greeting for other, undisclosed, or missing gender.
-- [x] Add student dashboard sections for assigned tests, test history, and
-  results, plus a profile menu and refresh-token revocation on logout.
+- [x] Add full-page launch views with tabular records for Assigned tests and
+  Test history; keep the Results preview inline on the student dashboard. Add a
+  profile menu and refresh-token revocation on logout.
+- [x] Show only submissions from the last 24 hours in the dashboard Results
+  card and enforce the same score visibility window in the student API. Keep
+  all completed attempts in the Test history view. History permanently shows
+  revealed scores, Passed/Failed at a 60% threshold, and the assigning teacher;
+  older assignment records resolve the teacher from their quiz session. Recent
+  history entries use existing result score fields as a compatibility fallback.
+  hidden-score quizzes show Hidden. UI and submission-service tests pass; show
+  “No tests attempted recently” when no attempts are within the Results window.
 - [x] Display safe, user-friendly API errors and loading indicators during
   sign-up, sign-in, and logout; do not show raw server error details.
 - [x] Sign students in automatically after successful signup and route them to
