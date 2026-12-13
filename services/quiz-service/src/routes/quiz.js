@@ -67,13 +67,25 @@ function assignmentResponse(assignment) {
 	};
 }
 
-function assignmentListResponse(assignment) {
+function assignmentListResponse(assignment, session = null) {
+	const assignedByName =
+		assignment.assignedByName ||
+		session?.createdByName ||
+		assignment.assignedByEmail ||
+		session?.createdBy ||
+		null;
+	const assignedByEmail =
+		assignment.assignedByEmail ||
+		session?.createdBy ||
+		null;
 	return {
 		quizId: assignment.quizId,
 		questionCount: assignment.questions.length,
 		status: assignment.status,
 		createdAt: assignment.createdAt,
 		startedAt: assignment.startedAt,
+		assignedByName: assignedByName || 'Unknown teacher',
+		assignedByEmail,
 	};
 }
 
@@ -106,12 +118,33 @@ router.get('/internal/assignment', internalOnly, async (req, res) => {
 			return res.status(404).json({ error: 'Assignment not found' });
 		}
 
+		let assignedByName =
+			assignment.assignedByName ||
+			session.createdByName ||
+			null;
+		if (!assignedByName || assignedByName.includes('@')) {
+			try {
+				const teachers = await identityClient.resolveTeacherNames([session.createdBy]);
+				assignedByName =
+					teachers.find((teacher) => normalize(teacher.email) === normalize(session.createdBy))?.name ||
+					null;
+			} catch (error) {
+				console.error('Failed to resolve assigned teacher name', error);
+			}
+		}
 		return res.status(200).json({
 			quizId: assignment.quizId,
 			studentEmail: assignment.studentEmail,
 			status: assignment.status,
 			questionIds: assignment.questions.map(({ questionId }) => questionId),
 			revealScore: session.revealScore,
+			assignedByName:
+				assignedByName && !assignedByName.includes('@')
+					? assignedByName
+					: null,
+			assignedByEmail:
+				assignment.assignedByEmail ||
+				session.createdBy,
 		});
 	} catch (error) {
 		return sendRouteError(res, error, 'Failed to retrieve quiz assignment');
@@ -173,6 +206,7 @@ router.post('/', ...quizManager, async (req, res) => {
 			topic: normalize(body.topic) || undefined,
 			questionIds: body.questionIds,
 			createdBy: req.user.email,
+			createdByName: req.user.name || req.user.email,
 		});
 
 		if (session.questionIds) {
@@ -215,7 +249,51 @@ router.get('/assignments/mine', ...studentOnly, async (req, res) => {
 		const assignments = await quizAssignmentRepository.listByStudent(
 			normalize(req.user.email),
 		);
-		return res.status(200).json(assignments.map(assignmentListResponse));
+		const sessionCache = new Map();
+		const unresolvedEmails = new Set();
+		for (const assignment of assignments) {
+			if (!assignment.assignedByName || assignment.assignedByName.includes('@')) {
+				const session = await quizSessionRepository.findByQuizId(assignment.quizId);
+				sessionCache.set(assignment.quizId, session);
+				if (session?.createdBy) {
+					unresolvedEmails.add(normalize(session.createdBy));
+				}
+			}
+		}
+		let teacherNames = new Map();
+		if (unresolvedEmails.size) {
+			try {
+				const teachers = await identityClient.resolveTeacherNames([...unresolvedEmails]);
+				teacherNames = new Map(
+					teachers
+						.filter((teacher) => typeof teacher.email === 'string' && typeof teacher.name === 'string')
+						.map((teacher) => [normalize(teacher.email), teacher.name]),
+				);
+			} catch (error) {
+				console.error('Failed to resolve assignment teacher names', error);
+			}
+		}
+		const responses = await Promise.all(
+			assignments.map(async (assignment) => {
+				let session = sessionCache.get(assignment.quizId);
+				if (session === undefined) {
+					session = await quizSessionRepository.findByQuizId(assignment.quizId);
+					sessionCache.set(assignment.quizId, session);
+				}
+				const response = assignmentListResponse(assignment, session);
+				if (
+					(!response.assignedByName ||
+						response.assignedByName.includes('@')) &&
+					response.assignedByEmail
+				) {
+					response.assignedByName =
+						teacherNames.get(normalize(response.assignedByEmail)) ||
+						'Unknown teacher';
+				}
+				return response;
+			}),
+		);
+		return res.status(200).json(responses);
 	} catch (error) {
 		return sendRouteError(res, error, 'Failed to list student assignments');
 	}
@@ -287,6 +365,8 @@ router.post('/:quizId/assign', ...quizManager, async (req, res) => {
 					quizId,
 					studentEmail,
 					questions: snapshots,
+					assignedByEmail: req.user.email,
+					assignedByName: req.user.name || req.user.email,
 				});
 				assigned.push(studentEmail);
 			} catch (error) {

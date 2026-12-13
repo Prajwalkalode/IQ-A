@@ -63,6 +63,10 @@ const messages = {
     network: "We couldn't submit this quiz right now. Please try again.",
     unexpected: "We couldn't submit this quiz right now. Please try again.",
   },
+  submissionResult: {
+    network: "We couldn't load your test results right now. Please try again.",
+    unexpected: "We couldn't load your test results right now. Please try again.",
+  },
 }
 
 export class UserFacingError extends Error {
@@ -126,7 +130,7 @@ export function getHttpErrorMessage(operation, status) {
     return 'Some selected questions are unavailable or no longer match the subject.'
   }
   if (
-    ['quizList', 'quizUpdate', 'quizAssign', 'studentAssignments', 'quizStart', 'quizSubmit'].includes(operation) &&
+    ['quizList', 'quizUpdate', 'quizAssign', 'studentAssignments', 'quizStart', 'quizSubmit', 'submissionResult'].includes(operation) &&
     status === 401
   ) {
     return 'Your session has expired. Please sign in again.'

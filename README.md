@@ -206,8 +206,13 @@ responsive landing page is split into reusable sections and pages. Organization
 sign-up is a coming-soon placeholder; temporary student sign-up uses the
 Identity API's existing `POST /auth/signup` endpoint. Students can sign in
 with their email and password, see assigned tests, start/resume and submit
-them, view their profile, and log out. Test history and results summaries
-remain limited. Login uses
+them, view their profile, and log out. Assigned tests and Test history open
+dedicated full-page views with their records in tables. The Results card stays
+on the dashboard and shows submissions from the last 24 hours, with scores only
+when the teacher enables score visibility. If there are no recent attempts, it
+shows “No tests attempted recently.” Test history retains completed attempt
+records with submitted time, 60%-passing outcome, revealed score, and assigning
+teacher name resolved from Identity; emails are not shown as a substitute. Login uses
 `POST /auth/login`; the authenticated `GET /auth/profile` endpoint supplies
 the role and display name. Teachers can also sign in and see a separate
 dashboard. Teachers can create questions by selecting an existing subject or

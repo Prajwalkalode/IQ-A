@@ -36,6 +36,13 @@ changing questions updates every existing assignment snapshot. The student
 picker currently exposes the deployment-wide registered student roster because
 organization and class membership are not yet modeled. Students see assigned
 quizzes on their dashboard, can start/resume and submit them, and see scores
-only when the teacher enabled score visibility.
+only when the teacher enabled score visibility. Assigned tests and Test history
+open dedicated full-page views with records in tables. Results remains on the
+dashboard and reads each student's own submission through
+`GET /submissions/quiz/{quizId}/mine`; it shows submissions less than 24 hours
+old, limits the inline list's height, and never displays scores omitted by the
+service. When the window is empty, the card says “No tests attempted recently.”
+Test history lists all completed student attempts with submitted time, Passed/Failed
+status at 60%, revealed score, and resolved assigning teacher name.
 
 Run `npm test`, `npm run build`, and `npm run lint` to validate the UI.

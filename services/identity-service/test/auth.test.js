@@ -5,6 +5,7 @@ const { after, before, beforeEach, describe, it } = require('node:test');
 const { createHash } = require('node:crypto');
 
 process.env.JWT_SECRET = 'identity-service-test-secret';
+process.env.INTERNAL_API_KEY = 'identity-service-test-internal-key';
 
 const userRepository = require('../src/repositories/userRepository');
 const refreshTokenRepository = require('../src/repositories/refreshTokenRepository');
@@ -273,6 +274,18 @@ describe('identity-service HTTP routes', () => {
 			token: teacherToken,
 			body: { studentEmails: ['STUDENT@example.com', 'student@example.com'] },
 		})).status, 400);
+		assert.deepEqual(await request(server.baseUrl, '/auth/teachers/resolve', {
+			method: 'POST',
+			internalKey: process.env.INTERNAL_API_KEY,
+			body: { emails: ['TEACHER@example.com', 'student@example.com'] },
+		}), {
+			status: 200,
+			body: { teachers: [{ email: 'teacher@example.com', name: 'Teacher' }] },
+		});
+		assert.equal((await request(server.baseUrl, '/auth/teachers/resolve', {
+			method: 'POST',
+			body: { emails: ['teacher@example.com'] },
+		})).status, 401);
 	});
 
 	it('admin alone can create teacher accounts and errors stay sanitized', async () => {
