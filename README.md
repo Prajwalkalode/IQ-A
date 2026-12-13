@@ -5,8 +5,9 @@ Institute Quiz - Application
 
 The Terraform configuration in `terraform/` provisions DynamoDB tables,
 Lambda functions, and API Gateway HTTP APIs for the identity, question, quiz,
-and submission services. It requires Terraform 1.11 or newer and the AWS
-provider 5.x.
+and submission services. It also hosts the compiled React UI in a private S3
+bucket served through CloudFront. It requires Terraform 1.11 or newer and the
+AWS provider 6.x.
 
 Terraform state is stored in the `iq-a-state-bucket` S3 bucket at
 `iq-a/terraform.tfstate`, with S3 lockfile locking enabled. Keep this bucket
@@ -20,35 +21,89 @@ terraform init
 terraform apply
 ```
 
-To remove the DynamoDB tables:
+To remove the application stack, including its DynamoDB tables and hosted UI:
 
 ```powershell
 terraform destroy
 ```
 
-This destroys the application stack, including its tables and data. It does
-not delete the separate Terraform state bucket.
+This destroys the application stack, including its tables and data, UI bucket,
+and CloudFront distribution. It does not delete the separate Terraform state
+bucket or the external DynamoDB backup bucket.
 
 The root configuration defaults `project_name` to `quiz-app` and
 `environment` to `dev`; the AWS region is `ap-south-1`.
 
 The manually triggered GitHub Actions workflow in
 `.github/workflows/deploy-project.yml` validates the project, applies
-infrastructure, then packages services, configures Lambda secrets, deploys
-each package, and smoke-tests the APIs in separate steps. Configure these
-GitHub Actions secrets:
+infrastructure, packages and deploys the services, builds and publishes the
+UI, and smoke-tests both APIs and the hosted frontend. Its run summary shows
+the CloudFront URL. Configure these GitHub Actions secrets:
 
 - `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for the deployment IAM user.
 - `JWT_SECRET` and `INTERNAL_API_KEY` for application authentication.
 
+The deployment IAM user also needs CloudFront distribution and origin-access
+control permissions, including `cloudfront:CreateOriginAccessControl`, plus
+invalidation permissions and S3 bucket configuration/object upload/delete
+permissions for the Terraform-managed UI bucket.
+The UI bucket is a third, Terraform-managed bucket; it is created when the
+manual deployment workflow is run. The state and external backup buckets remain
+separate and survive project destruction.
+
 Static AWS access keys are long-lived credentials. Keep the deployment user
 dedicated to this repository and rotate its keys periodically.
+Terraform also maintains descriptive text for each service Lambda; the next
+Terraform apply updates the placeholder descriptions shown in the AWS console.
 
 The manually triggered `.github/workflows/destroy-project.yml` workflow
 requires selecting `destroy` to confirm removal. It deletes the project
 infrastructure, including DynamoDB tables and their data, but leaves the
 separate Terraform state bucket in place. Configure the GitHub `destroy`
 environment with any desired branch restrictions or approval requirements.
+
+## DynamoDB backup and restore
+
+The manually triggered `Preserve data` and `Reseed data` workflows save and
+restore all five DynamoDB tables: users, questions, quiz sessions, quiz
+assignments, and submissions. Before using them:
+
+- Create a separate S3 bucket that is not managed by the project Terraform
+  stack, then set the GitHub repository variable `DYNAMODB_BACKUP_BUCKET` to
+  its name. The bucket must be in `ap-south-1`. Keep it even when destroying
+  the application infrastructure. If it was added as a GitHub Actions secret
+  instead, the workflows also accept it there; the bucket name itself is not
+  sensitive.
+- Ensure the AWS deployment user can describe and scan the five DynamoDB
+  tables, batch-write items to those tables, and get/put objects under
+  `snapshots/*` in the backup bucket. Grant `s3:ListBucket` on the bucket
+  restricted to the `snapshots/` prefix so the integrated deploy workflow can
+  find the newest completed snapshot. Multipart upload permissions
+  (`s3:AbortMultipartUpload` and `s3:ListMultipartUploadParts`) are also needed
+  for larger compressed snapshots.
+- Pause application writes before running `Preserve data`, then select `yes`
+  in its confirmation input. The workflow performs consistent paginated scans
+  and records a snapshot ID in the run summary. A scan is not a transactionally
+  consistent point-in-time export; writes must remain paused for the scan.
+- Deploy the project before running `Reseed data`. Provide the snapshot ID from
+  the successful backup run and select `restore`. Restore validates the
+  snapshot and table key schemas, retries unprocessed batches, and reports
+  counts without logging table contents.
+- `Deploy project` has an optional **Reseed data** checkbox. When selected, it
+  restores the latest completed backup by default; set `snapshot_id` to a
+  specific run-based snapshot ID to restore another one. If unchecked, deploy
+  does not restore data. Newly created tables are blank, while existing table
+  contents are left untouched.
+- `Destroy project` has an optional **Preserve data** checkbox. When selected,
+  it backs up all five tables before applying the Terraform destroy plan. Pause
+  application writes and confirm that in the workflow input; a failed backup
+  prevents destruction.
+
+Snapshots are gzip-compressed, identified by unique run-based IDs, and uploaded
+with S3 server-side encryption. Restore upserts snapshot items: matching keys
+are overwritten and other existing items are left untouched. It does not clear
+tables. Store backups in a bucket with appropriate access controls and
+retention; S3 storage and requests can incur charges.
 
 ## Quiz service
 
@@ -79,10 +134,26 @@ chain; set `AWS_PROFILE` for local development.
 ## Identity service
 
 The identity service uses the DynamoDB table provisioned by the Terraform
-identity module. Configure `AWS_REGION` and `USERS_TABLE` in the service
-environment. With the default Terraform variables, the table name is
-`quiz-app-dev-users`. The AWS SDK uses its default credential provider chain;
-set `AWS_PROFILE` for local development.
+identity module. Configure `AWS_REGION`, `USERS_TABLE`, and
+`REFRESH_TOKENS_TABLE` in the service environment. With the default Terraform
+variables, the table names are `quiz-app-dev-users` and
+`quiz-app-dev-refresh-tokens`. The AWS SDK uses its default credential provider
+chain; copy `services/identity-service/.env.example` to `.env` and set
+`AWS_PROFILE` for local development.
+
+The identity API issues a one-hour JWT access token and a rotating refresh
+credential with a 30-day absolute lifetime. `POST /auth/refresh` atomically
+rotates the refresh credential and returns a fresh access/refresh pair;
+replayed, unknown, and expired credentials are rejected. `POST /auth/logout`
+revokes a refresh credential. Refresh tokens are opaque, stored only as hashes
+in DynamoDB, and returned in JSON, so clients must treat them as secrets. The
+frontend can offer an extension before access-token expiry; if declined, it
+should revoke the refresh credential, let the access token expire, clear local
+credentials, and prompt for sign-in. Logout revokes refresh access, while an
+already-issued access token remains valid until its one-hour expiry. Refresh
+sessions are ephemeral and intentionally excluded from application data
+backups. Refresh credentials are single-use, so the frontend must serialize
+refresh attempts and replace both returned tokens together.
 
 ## Running services on AWS Lambda
 
@@ -106,13 +177,239 @@ Terraform state. The functions have CloudWatch Logs access and DynamoDB access
 limited to their service tables. The quiz and submission functions also have
 narrowly scoped SSM access to the service URL parameters they need.
 
-Terraform also creates a public API Gateway HTTP API for each Lambda. Each API
-forwards all methods and paths to its service Lambda using payload format 2.0.
-Use `terraform output <service>_api_endpoint` to retrieve a base URL, then
-append the service route path. The endpoint remains available while the
-service code is deployed. Terraform stores all four endpoint URLs as standard
-SSM String parameters under `/quiz-app/dev/services/<service>/url`. The quiz
-and submission services resolve their peer URLs from SSM at runtime, caching
-them for the lifetime of the Lambda instance. Local URL environment variables
-such as `QUESTION_SERVICE_URL` and `QUIZ_SERVICE_URL` override SSM for tests and
+Terraform provisions one common API Gateway HTTP API and routes the existing
+`/auth`, `/questions`, `/quiz`, and `/submissions` paths directly to their
+service Lambdas using payload format 2.0. Use `terraform output api_endpoint`
+for the shared base URL; application route paths remain unchanged.
+`/health/{identity|question|quiz|submission}` checks each routed Lambda, while
+`/health` checks identity through the common gateway. Quiz and submission call
+Question and Quiz over the common gateway using their existing SSM-discovered
+base URL and internal API key. The next Terraform deployment replaces the four
+existing public gateways with this single gateway; there is no legacy-gateway
+retention option. Terraform stores the common URL in all four existing service
+URL SSM parameters. Quiz and submission continue resolving peer URLs from SSM
+and use their existing paths. Local URL environment variables such as
+`QUESTION_SERVICE_URL` and `QUIZ_SERVICE_URL` still override SSM for tests and
 local development.
+
+## API reference
+
+The OpenAPI 3.0 specification for all services is in
+[docs/openapi.yaml](./docs/openapi.yaml). Replace its server URL with the
+Terraform `api_endpoint` output before using Swagger UI or another OpenAPI
+client.
+
+## Frontend
+
+The React and JavaScript frontend is in `ui/`, scaffolded with Vite. The
+responsive landing page is split into reusable sections and pages. Organization
+sign-up is a coming-soon placeholder; temporary student sign-up uses the
+Identity API's existing `POST /auth/signup` endpoint. Students can sign in
+with their email and password, see assigned tests, start/resume and submit
+them, view their profile, and log out. Assigned tests and Test history open
+dedicated full-page views with their records in tables. The Results card stays
+on the dashboard and shows submissions from the last 24 hours, with scores only
+when the teacher enables score visibility. If there are no recent attempts, it
+shows “No tests attempted recently.” Test history retains completed attempt
+records with submitted time, 60%-passing outcome, revealed score, and assigning
+teacher name resolved from Identity; emails are not shown as a substitute. Login uses
+`POST /auth/login`; the authenticated `GET /auth/profile` endpoint supplies
+the role and display name. A temporary Forgot password flow checks whether
+an account email exists, then lets the account holder enter a new password;
+it has no phone/email verification and must be replaced by secure verification
+before production use. Teachers can also sign in and see a separate dashboard.
+Teachers can create questions by selecting an existing subject or
+entering a new subject, then adding a prompt, two to six answer choices, and
+the correct answer. Subjects are derived from question topics already stored in
+the question database through the authenticated `GET /questions/subjects`
+route; a newly entered subject is persisted with its first question through
+`POST /questions`. Teachers can also select a stored subject and browse its
+questions, answer choices, correct answers, creator names, and creation dates
+in a paginated table. Creator names are captured from signed-in account data;
+older questions without a saved name show the current teacher's profile name
+when available, otherwise “Name unavailable.” Teachers can create quizzes
+with a unique ID, question count, subject, and optional score visibility, then
+select questions from that subject. The **Manage quizzes** page lists only
+quizzes created by the signed-in teacher, supports changing score visibility,
+active state, and selected questions, and assigns quizzes to selected
+registered students. It also provides live quiz-ID search and shows the five
+most recently created quizzes when no search is entered. Teachers can open
+**Track quiz progress** from their dashboard or **View progress** on a quiz card
+to review attempts, scores, percentages, submission times, and passed/failed
+status for each student. The quiz service verifies each recipient with Identity
+before assignment. Updating selected questions also updates every existing
+assignment snapshot, including started and completed attempts. The roster
+currently includes all registered students in this deployment; class and
+organization boundaries are not yet modeled. Students see their assigned tests
+on the dashboard and can start, resume, answer, and submit them. Scores appear
+only when the teacher enables score visibility.
+Teacher accounts created through
+`POST /auth/teachers` require gender (`male`, `female`, `other`, or
+`prefer_not_to_say`); the profile returns it when recorded. Teacher greetings
+use Sir/Ma'am for male/female and a neutral greeting otherwise. Logout revokes
+the refresh token through `POST /auth/logout`. Successful student signup
+automatically signs the student in and opens the dashboard. API failures are
+shown as user-friendly messages rather than raw server error details.
+
+```powershell
+# From the repository root, copy the current API endpoint:
+terraform -chdir=terraform output -raw api_endpoint
+# After the manual deployment workflow creates the hosted frontend:
+terraform -chdir=terraform output -raw ui_url
+
+cd ui
+npm install
+# Paste the endpoint into VITE_API_BASE_URL in .env.
+npm run dev
+```
+
+The ignored `ui/.env` needs the API base URL; default auth paths are centralized
+in `ui/src/config.js`, with optional path overrides documented in
+`ui/.env.example`. The deployment workflow reads the current API base URL from
+Terraform and supplies it to the frontend build, so the hosted UI does not
+depend on a developer's ignored `.env` file. After recreating API Gateway,
+update only `VITE_API_BASE_URL` for local development; redeploy to refresh the
+hosted bundle. VITE variables are public browser configuration; do not put
+secrets in them.
+
+The access token stays in application memory. The refresh token is held in
+`sessionStorage` and rotated through `POST /auth/refresh` after a page reload,
+so the session survives refreshes in the same tab but not a new browser session.
+Logging out revokes the refresh token and clears it from tab storage. The
+refresh token is readable by same-origin JavaScript; an HttpOnly-cookie design
+remains a possible future improvement. The user-consented session-extension
+flow can renew the session before access-token expiry.
+
+Run `npm test`, `npm run build`, and `npm run lint` from `ui/` to verify the frontend.
+The common API's `cors_allowed_origins` Terraform variable defaults to the two
+local Vite origins; Terraform also adds the CloudFront UI origin automatically.
+The hosted UI uses a default CloudFront domain, so no custom domain or ACM
+certificate is required. CloudFront requests and S3 asset storage incur
+usage-based charges while the hosted stack is deployed.
+Deploy the current Identity, Quiz, and Submission service packages and apply
+Terraform before using roster, quiz-management, or student-assignment features
+against AWS. Apply the new role/email and student-assignment DynamoDB indexes
+before deploying the corresponding service code.
+
+## Planned roles and UI
+
+The planned 1.3 roles are:
+
+- `admin`: one product-wide administrator who creates organization admins.
+- `org_admin`: full access within one organization.
+- `org_manager`: CRUD access to teacher and student accounts in that
+  organization.
+- `teacher`: create/manage questions and quizzes.
+- `student`: take tests and view their own results.
+
+Public student signup is temporary and is planned to be disabled in 1.3;
+teachers and students will be provisioned by organization staff. The 1.3 login
+flow will resolve and enforce organization membership. The current UI still
+uses the Identity service's `admin`, `teacher`, and `student` roles, without
+organization context. Quiz assignment currently uses the deployment-wide
+student roster; groups, organization boundaries, and deadlines are not
+implemented yet.
+
+## Current and proposed service architecture
+
+The current backend consists of four domain services—identity, question, quiz,
+and submission—routed through one common API Gateway using distinct route
+prefixes. Future service decomposition should preserve that public entry point.
+Cognito remains a possible long-term identity provider, but is deferred while
+the first UI uses the existing Identity service. A common public gateway does
+not rule out separate protected internal service endpoints; current
+Question/Quiz/Submission calls remain protected by the internal API key through
+the common gateway. Review whether to retain that mechanism or move internal
+traffic to a private channel before further service decomposition. In the
+proposed cross-cloud flow, AWS Submission accepts and persists
+answers in S3 with processing metadata in DynamoDB, then sends an event through
+Kafka to Azure. An ingestion worker stores the still-encrypted payload in Blob
+Storage; Azure NestJS services decrypt submissions, validate/score, encrypt
+feedback, and transport it back through Kafka. AI generates feedback from
+deterministic evaluation results. AWS verifies/decrypts the feedback and stores
+it in DynamoDB; a separate AWS GET service behind the common gateway serves it
+to the authenticated student. This plan has four asymmetric key pairs (AWS
+signing and encryption; Azure signing and encryption), with private keys kept
+in their owning cloud. Key format, managed broker, AI runtime, and event
+contracts remain open. This is planning only; no service or gateway
+implementation has changed for the proposed cross-cloud flow. See the
+candidate boundaries and design gates in
+[docs/PROJECT_ROADMAP.md](./docs/PROJECT_ROADMAP.md).
+
+## Version history
+
+- **1.0 - Complete:** Four local services using MongoDB/Mongoose.
+- **1.1 - Core implementation complete:** DynamoDB, Lambda/API Gateway,
+  Terraform deployment, and data preservation/reseed workflows. Lifecycle
+  verification remains tracked in the roadmap; contribution guidance keeps
+  the README and roadmap synchronized.
+- **1.2 - Complete:** Built usable React UI slices for the currently
+  implemented backend, using the existing Identity service; Cognito,
+  organization-scoped groups, and Lambda container images are deferred. Teachers
+  can manage only their own quizzes, edit settings/questions, and assign to
+  registered students with server-side recipient verification; students can
+  discover and submit their assigned quizzes.
+  The student roster is deployment-wide until organization/group membership is
+  implemented. Lambda and CI are configured for Node.js 26;
+  all service test and lint suites pass on Node.js 26.15.0, and
+  Lambda handlers now use promise-based signatures required by Node.js 24+.
+  The initial callback-handler issue is resolved; the latest deployment and
+  common-gateway smoke tests passed, and all four live Lambdas run `nodejs26.x`.
+  Terraform 1.11.4 formatting/init/validation pass with the updated provider
+  lockfile. The modular responsive frontend now offers temporary student
+  signup, email/password sign-in, an assigned-quiz student dashboard, profile
+  details, and logout through the Identity API; organization signup remains a
+  placeholder. Student self-signup will be removed when organization signup is
+  implemented. The UI keeps tokens in memory pending the user-consented
+  session-extension flow. The identity API supports hashed, rotating refresh
+  credentials so the future UI can extend an active one-hour session without
+  asking for credentials again. The refresh-token table and updated Lambda are
+  deployed; live signup/login, authenticated identity lookup, refresh rotation,
+  replay rejection, logout, and refresh-session deletion have been verified.
+  The codebase is split into focused frontend components and backend
+  credential, presentation, validation, response, and scoring modules.
+  Redux Toolkit and React Redux now manage shared app state: authentication,
+  restored session, current page, and quiz drafts. Page-local loading and form
+  state remains in React components.
+  The frontend uses JavaScript/JSX with Vite; TypeScript sources and tooling
+  were removed, and the UI build and lint pass.
+  Teacher sign-in routes to a separate dashboard with quiz management,
+  question-bank tools, and a student roster selector; teacher profiles
+  support gender-based greetings with a neutral fallback. The access token
+  remains in memory while the rotating refresh token is kept in per-tab
+  `sessionStorage` to restore the session after reload. Student signup now
+  signs in automatically; API errors are mapped to safe, user-friendly messages.
+- **1.3 - Proposed:** Organization setup with one product `admin`,
+  organization-scoped `org_admin`/`org_manager` roles and login, plus
+  group-based quiz assignment; spreadsheet question import; question tags and
+  pattern search in the existing-question browser and quiz builder; and
+  Dockerized services. Supporting work includes secure onboarding/admin bootstrap,
+  service-to-service security, and stronger release checks. CSV versus native
+  Excel format and the identity-provider choice remain design decisions. The
+  roadmap records current 1.2 behavior and migration notes for existing
+  accounts, quizzes, and individual assignments.
+- **1.4 - Proposed:** Cross-cloud submission evaluation and student feedback
+  using four Azure NestJS services, Azure Blob, and Kafka; raw submissions and
+  feedback remain AWS-owned. A student-facing AWS GET service will sit behind
+  the common gateway. The design uses four distinct asymmetric key pairs.
+- **1.5+ - Optional learning tracks:** Python/RAG, AI-assisted question review
+  and feedback, and bounded ECS/Kubernetes experiments. Bulk account
+  provisioning and exceptional post-deadline attempts are deferred.
+  Browser-based AI proctoring remains a last-stage, consent-based experiment:
+  media stays in-browser, only disclosed minimal flags may leave the device,
+  and a teacher reviews flags before any action.
+- **Proposed architecture update:** Break down the current four services into
+  single-function capabilities. The common API Gateway is now implemented in
+  Terraform and replaces the four separate public gateways on the next
+  deployment. Review current service interactions, boundaries, and internal
+  communication before further service decomposition.
+
+Detailed progress is tracked in [docs/PROJECT_ROADMAP.md](./docs/PROJECT_ROADMAP.md).
+Repository Copilot instructions in
+[.github/copilot-instructions.md](./.github/copilot-instructions.md) require
+updating both this README and the roadmap in the same change set.
+
+The existing four services remain the core application. New application
+services will be added only when a distinct feature or scaling need justifies
+them; ECR, ECS, Kafka, and Azure are infrastructure or optional integration
+choices, not automatic additions to the service list.

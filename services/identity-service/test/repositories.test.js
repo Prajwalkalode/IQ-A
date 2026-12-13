@@ -4,6 +4,8 @@ const {
 	DynamoDBDocumentClient,
 	GetCommand,
 	PutCommand,
+	QueryCommand,
+	UpdateCommand,
 } = require('@aws-sdk/lib-dynamodb');
 const { mockClient } = require('aws-sdk-client-mock');
 
@@ -30,12 +32,15 @@ describe('user repository', () => {
 			passwordHash: 'hashed-password',
 			name: 'Teacher',
 			role: 'teacher',
+			gender: 'female',
 		});
 		const input = documentClientMock.commandCalls(PutCommand)[0].args[0].input;
 
 		assert.equal(user.email, 'teacher@example.com');
 		assert.equal(user.name, 'Teacher');
 		assert.equal(user.role, 'teacher');
+		assert.equal(user.gender, 'female');
+		assert.equal(input.Item.gender, 'female');
 		assert.equal(typeof user.createdAt, 'string');
 		assert.equal(user.createdAt, user.updatedAt);
 		assert.equal(input.TableName, 'users-test');
@@ -63,6 +68,29 @@ describe('user repository', () => {
 		assert.equal(documentClientMock.commandCalls(PutCommand).length, 1);
 	});
 
+	it('updates a password hash with an existing-account condition', async () => {
+		documentClientMock.on(UpdateCommand).resolves({
+			Attributes: {
+				email: 'student@example.com',
+				name: 'Student',
+				role: 'student',
+				passwordHash: 'new-hash',
+			},
+		});
+
+		const updated = await userRepository.updatePassword(
+			'STUDENT@example.com',
+			'new-hash',
+		);
+		const input = documentClientMock.commandCalls(UpdateCommand)[0].args[0].input;
+		assert.equal(updated.email, 'student@example.com');
+		assert.equal(updated.passwordHash, 'new-hash');
+		assert.equal(input.TableName, 'users-test');
+		assert.deepEqual(input.Key, { email: 'student@example.com' });
+		assert.equal(input.ConditionExpression, 'attribute_exists(#email)');
+		assert.equal(input.ExpressionAttributeValues[':passwordHash'], 'new-hash');
+	});
+
 	it('reads users by normalized email with a consistent read', async () => {
 		documentClientMock
 			.on(GetCommand)
@@ -84,5 +112,57 @@ describe('user repository', () => {
 			Key: { email: 'teacher@example.com' },
 			ConsistentRead: true,
 		});
+	});
+
+	it('verifies registered student emails without returning user credentials', async () => {
+		documentClientMock.on(GetCommand).callsFake(({ Key }) => ({
+			Item:
+				Key.email === 'student@example.com'
+					? {
+							email: 'student@example.com',
+							role: 'student',
+							passwordHash: 'secret',
+						}
+					: {
+							email: 'teacher@example.com',
+							role: 'teacher',
+						},
+		}));
+
+		assert.deepEqual(
+			await userRepository.findStudentsByEmails([
+				'STUDENT@example.com',
+				'teacher@example.com',
+			]),
+			[{ email: 'student@example.com' }],
+		);
+		const calls = documentClientMock.commandCalls(GetCommand);
+		assert.equal(calls.length, 2);
+		assert.ok(calls.every(({ args }) => args[0].input.ConsistentRead));
+	});
+
+	it('queries a projected student roster without returning credentials', async () => {
+		documentClientMock.on(QueryCommand).resolves({
+			Items: [
+				{ email: 'z@example.com', name: 'Zed', role: 'student', passwordHash: 'secret' },
+				{ email: 'a@example.com', name: 'Amy', role: 'student', passwordHash: 'secret' },
+			],
+		});
+
+		assert.deepEqual(await userRepository.listStudents(), [
+			{ email: 'a@example.com', name: 'Amy' },
+			{ email: 'z@example.com', name: 'Zed' },
+		]);
+		const input = documentClientMock.commandCalls(QueryCommand)[0].args[0].input;
+		assert.equal(input.IndexName, 'role-email-index');
+		assert.equal(input.KeyConditionExpression, '#role = :student');
+		assert.equal(input.ProjectionExpression, '#email, #name, #role');
+		assert.deepEqual(input.ExpressionAttributeNames, {
+			'#email': 'email',
+			'#name': 'name',
+			'#role': 'role',
+		});
+		assert.deepEqual(input.ExpressionAttributeValues, { ':student': 'student' });
+		assert.equal('ConsistentRead' in input, false);
 	});
 });

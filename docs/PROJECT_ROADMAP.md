@@ -1,0 +1,730 @@
+# IQ-A Project Roadmap
+
+This document tracks completed milestones and planned work by development
+version. Update the checkboxes as work is implemented and verified. It records
+the current plan, not a promise that every future item will ship in a specific
+release.
+
+## Version history
+
+The summaries below are based on the merged history of `developing/1.0` and
+`developing/1.1`:
+
+- `developing/1.0` snapshot: `c65f220` (2026-10-24)
+- `developing/1.1` snapshot: `74799f6` (2026-11-26)
+
+## Technology adoption principles
+
+- Add a technology to solve a project need or complete a bounded learning
+  exercise; do not rewrite working services just to use a new framework.
+- Keep AWS as the primary runtime. Treat Azure as an isolated integration
+  exercise unless a real multi-cloud requirement appears.
+- Prefer managed services and standard libraries. Use HTTPS/TLS for transport
+  encryption, managed key services for keys, and standard signing mechanisms
+  for integrity/authenticity. Do not invent cryptographic algorithms.
+- Check operating cost, security, and rollback before introducing managed
+  infrastructure such as ECR, ECS, EKS, MSK, or cross-cloud storage.
+- Add an application service only when a distinct responsibility or scaling
+  need justifies it.
+
+## Architecture update proposal
+
+**Status: Common gateway defined in Terraform; deployment pending.
+Service decomposition remains proposed.**
+
+The current deployment has four domain-oriented services and four public API
+Gateways. Terraform now defines one common public API Gateway, with distinct
+route prefixes mapping to the existing service Lambdas. The next deployment
+replaces the four existing gateways with this one; it does not retain legacy
+gateways. Splitting service responsibilities into smaller independently
+deployed services remains a later proposal, not an instruction to create them
+immediately.
+
+### Candidate capability boundaries
+
+Each capability below is a candidate for its own independently deployable
+service. Confirm the boundaries and names before implementation.
+
+- **Identity service capabilities**
+  - Authenticate credentials and issue identity/role claims.
+  - Read the authenticated user's identity.
+  - Wrap the planned Cognito authentication flow and map authenticated
+    identities to application roles and organization membership.
+  - Let the single product `admin` create organization-scoped `org_admin`
+    accounts; let `org_admin`s create `org_manager`s and manage their
+    organizations.
+- **Question service capabilities**
+  - Create questions.
+  - Read one question or list/search questions.
+  - Update questions.
+  - Delete questions.
+  - Select random questions for quiz assignment.
+  - Count questions available for a quiz.
+  - Retrieve answer keys for grading through a trusted internal interface.
+- **Quiz service capabilities**
+  - Create quiz definitions.
+  - Read one quiz or list quizzes.
+  - Update quiz settings, active state, and selected question IDs.
+  - Delete quizzes that have no attempts.
+  - Assign quizzes to selected students and let students discover assigned
+    quizzes on their dashboards.
+  - Start a quiz and create or resume a student's question assignment.
+  - Resume/read an existing assignment.
+  - Complete an assignment through a trusted internal interface.
+- **Submission service capabilities**
+  - Accept, structurally validate, and persist a student's submitted answers.
+  - Publish an accepted-submission event; do not score answers or create AI
+    feedback in this service.
+- **Proposed Azure evaluation service (NestJS)**
+  - Receive verified/decrypted submissions from the Azure decryption service.
+  - Validate/evaluate the submitted answers against trusted answer data and
+    produce a versioned per-student evaluation result.
+- **Proposed Azure AI feedback capability**
+  - Use the evaluation result to generate strengths and improvement feedback;
+    this is an AI integration, not the Azure feedback NestJS service.
+- **Proposed Azure encryption service (NestJS)**
+  - Sign the feedback with Azure's signing key and encrypt it for AWS before
+    sending it to the feedback transport service.
+- **Proposed Azure feedback transport service (NestJS)**
+  - Act as middleware between the encryption service and Kafka: publish the
+    protected feedback event and handle delivery/retry state.
+- **Proposed Azure decryption service (NestJS)**
+  - Read encrypted submission objects from Blob, verify the AWS signature,
+    decrypt using Azure's decryption key, and pass verified data to evaluation.
+- **Proposed AWS feedback read service**
+  - Provide a small authenticated GET API for students to retrieve feedback
+    from the AWS source of truth.
+  - Return only feedback belonging to the authenticated student and never
+    expose another student's data.
+
+### Common public API Gateway
+
+**Status: Deployed and smoke-tested in AWS**
+
+- [x] Add one common API Gateway HTTP API and route the existing `/auth`,
+  `/questions`, `/quiz`, and `/submissions` paths directly to their Lambdas.
+- [x] Keep the existing application route paths unchanged; add distinct
+  `/health/<service>` paths so the deployment can smoke-test each Lambda
+  through the common gateway.
+- [x] Extend deployment smoke checks to hit each service's mapped protected
+  route without credentials and require the expected 401 response.
+- [x] Point the existing SSM service URL parameters at the common gateway so
+  Question/Quiz/Submission service calls continue using their existing paths.
+- [x] Preserve current service-to-service behavior through the shared endpoint;
+  internal routes remain protected by the existing internal API key.
+- [x] Remove the per-service API Gateway resources and outputs from Terraform;
+  the deployment replaced the four existing gateways with the common gateway.
+- [x] Deploy the common gateway and verify all four routed health checks plus
+  unauthenticated rejection on each service route in AWS.
+- [ ] Trace and document the current Question, Quiz, and Submission service
+  interactions, including which service owns each operation and data.
+- [ ] Choose how backend services communicate after the gateway consolidation.
+  A common public gateway does not prevent separate, protected internal
+  service endpoints; compare private endpoints/service discovery, signed
+  service requests, and asynchronous events where appropriate.
+- [ ] Keep trusted internal service operations out of public routes; decide
+  whether they use private service endpoints or a separate protected channel.
+- [ ] Define how authentication, authorization, request validation, rate
+  limiting, errors, and API versioning work across routed services.
+- [ ] Specify service boundaries, data ownership, and request/response
+  contracts before splitting existing code or tables.
+- [ ] Document migration, rollback, observability, and deployment sequencing
+  for moving to one gateway and later decomposing the four domain services.
+- [ ] Compare the cost and operational complexity of fine-grained
+  operation-level services with grouping closely related operations before
+  choosing the final decomposition.
+
+Do not expose a service per HTTP verb mechanically without reviewing its data
+ownership, authorization, and deployment needs. The candidate list is a
+breakdown of current behavior; final service boundaries remain a design
+decision.
+
+## 1.0 - Local services with MongoDB
+
+**Status: Complete**
+
+- [x] Set up the project and separate identity, question, quiz, and submission
+  services.
+- [x] Implement the core identity, question, quiz, and submission APIs using
+  MongoDB/Mongoose for local development.
+- [x] Add authentication and role-based access for student, teacher, and admin
+  operations.
+- [x] Add service tests and automated validation for pushes and pull requests.
+
+## 1.1 - Serverless cloud deployment
+
+**Status: Core implementation complete; lifecycle verification remains**
+
+- [x] Migrate persistence from MongoDB/Mongoose to DynamoDB repositories and
+  application-level validation.
+- [x] Package all four services for AWS Lambda and expose them through API
+  Gateway HTTP APIs provisioned with Terraform.
+- [x] Configure service-to-service URL discovery through SSM.
+- [x] Add manual deploy and confirmed destroy workflows.
+- [x] Add data-preservation and reseed workflows for the five DynamoDB tables.
+- [x] Add service linting, tests, and the OpenAPI specification in
+  [openapi.yaml](./openapi.yaml).
+- [x] Add repository Copilot guidance to keep the README and roadmap updated
+  together for future changes.
+- [x] Manually verify the live student flow: create and read a question, create
+  a quiz, start it, submit an answer, and retrieve results.
+- [x] Verify a preserve -> destroy -> redeploy -> restore cycle, including
+  representative read checks after restore.
+- [x] Verify destroy removes the intended application resources while
+  preserving Terraform state and external backups.
+- [x] Repeat deploy/destroy using only committed workflows and remote state.
+
+See the detailed infrastructure checklist in
+[DEPLOYMENT_PIPELINES_PLAN.md](./DEPLOYMENT_PIPELINES_PLAN.md).
+
+## 1.2 - Current-backend UI and session continuity
+
+**Status: Complete**
+
+### Node.js runtime
+
+- [x] Set the Lambda runtime and GitHub Actions validation/deployment
+  environments to Node.js 26.
+- [x] Upgrade the AWS Terraform provider to a version that supports
+  `nodejs26.x`, and record Linux/Windows provider checksums for read-only CI
+  initialization.
+- [x] Run all four service test and lint suites under Node.js 26.15.0,
+  including identity tests that exercise bcrypt.
+- [x] Replace callback-arity serverless Express exports with two-argument
+  promise-based Lambda handlers; regression tests assert the supported handler
+  signature required by Node.js 24 and later.
+- The first Node.js 26 deployment failed its smoke test because the runtime
+  rejected the adapter's callback-arity handler. After switching to
+  promise-based handlers, the deployment and common-gateway smoke tests passed.
+- [x] Redeploy and verify all four Lambda services with the `nodejs26.x`
+  runtime; all functions are Active with successful updates.
+
+### Frontend
+
+- [x] Scaffold a React/JavaScript Vite project under `ui/`.
+- [x] Verify the starter with `npm run build` and `npm run lint`.
+- [x] Convert the UI and Vite configuration to JavaScript/JSX and remove
+  TypeScript tooling and configuration; `npm run build` and `npm run lint`
+  pass.
+- [x] Implement a responsive IQ-A landing page with Log in and Sign up entry
+  points.
+- [x] Verify the landing page build/lint and inspect desktop/mobile rendering.
+- [x] Split the landing page into focused page, section, and shared UI
+  components.
+- [x] Add an organization-signup placeholder and temporary student signup
+  backed by the existing Identity `POST /auth/signup` endpoint.
+- [x] Add email/password sign-in through `POST /auth/login`, route students to
+  their existing dashboard and teachers to a separate dashboard, and reject
+  unsupported account roles.
+- [x] Add the first teacher quiz-setup step with a unique quiz ID, question
+  count, database-backed subject selector, and score-visibility option.
+- [x] Add paginated question selection with a count limit and submit the
+  selected IDs to the quiz service; validate subject membership and use the
+  stored IDs for student assignments instead of random selection.
+- [x] Add an authenticated question-creation form with a subject picker backed
+  by existing question topics (`GET /questions/subjects`), new subject entry,
+  answer choices, and a correct-answer selection (`POST /questions`).
+- [x] Add a database-backed subject selector and paginated question table for
+  teachers to browse saved questions, answer details, creator names, and
+  creation dates.
+- [x] Include the verified account name in access-token claims and persist it
+  with newly created questions, ignoring any client-supplied creator identity.
+- [x] Collect one of `male`, `female`, `other`, or `prefer_not_to_say` when
+  creating a teacher account; return recorded teacher gender in
+  `GET /auth/profile` and use Sir/Ma'am greetings for male/female, with a
+  neutral greeting for other, undisclosed, or missing gender.
+- [x] Add full-page launch views with tabular records for Assigned tests and
+  Test history; keep the Results preview inline on the student dashboard. Add a
+  profile menu and refresh-token revocation on logout.
+- [x] Show only submissions from the last 24 hours in the dashboard Results
+  card and enforce the same score visibility window in the student API. Keep
+  all completed attempts in the Test history view. History permanently shows
+  revealed scores, Passed/Failed at a 60% threshold, and the assigning teacher;
+  older assignment records resolve the teacher from their quiz session. Recent
+  history entries use existing result score fields as a compatibility fallback.
+  Teacher names are resolved through Identity, with email addresses omitted from
+  the student-facing display.
+  hidden-score quizzes show Hidden. UI and submission-service tests pass; show
+  “No tests attempted recently” when no attempts are within the Results window.
+- [x] Display safe, user-friendly API errors and loading indicators during
+  sign-up, sign-in, and logout; do not show raw server error details.
+- [x] Add quiz-ID search to Manage quizzes and default the list to the five
+  most recently created quizzes owned by the signed-in teacher.
+- [x] Add teacher student-progress tracking from the teacher dashboard and
+  Manage quizzes cards. Progress panels show attempt count, average percentage,
+  student names, submission timestamps, scores, and Passed/Failed status.
+  The deployed frontend and services expose this progress tracking through AWS.
+- [x] Break large frontend and backend modules into focused components and
+  services. Student dashboard views, teacher quiz search/progress UI, submission
+  grading/validation/responses, quiz presentation, and identity credential
+  helpers are separate from monolithic page and route modules. UI tests, lint,
+  build, and all service suites pass.
+- [x] Adopt Redux Toolkit and React Redux for shared frontend session,
+  authentication, current-page, and quiz-draft state. Keep page-local loading,
+  form, and attempt state in React components.
+- [x] Sign students in automatically after successful signup and route them to
+  their dashboard.
+- [x] Add Terraform configuration for API Gateway CORS on local frontend
+  origins; centralize auth endpoint defaults in `ui/src/config.js`, allow
+  optional `ui/.env` overrides, and inject the Terraform API base URL into the
+  hosted frontend build.
+- [x] Keep the access token in memory and persist the rotating refresh token in
+  per-tab `sessionStorage`; restore the session after reload and clear/revoke it
+  on logout.
+- [x] Add a private S3 bucket and CloudFront distribution for the built UI;
+  include the hosted origin automatically in API Gateway CORS.
+- [x] Extend the manual deployment workflow to build, publish, invalidate, and
+  smoke-test the hosted UI, and show its URL in the run summary.
+- [x] Replace the generic Lambda deployment-placeholder description with a
+  service-specific description managed by Terraform.
+- [x] Disable CloudFront before destroying the distribution and hosted UI
+  bucket through the confirmed destroy workflow.
+- [x] Run the Deploy project workflow to provision and smoke-test the hosted
+  frontend in AWS.
+- [x] Redeploy and verify the frontend after centralizing its auth endpoint
+  configuration.
+- The access token remains in memory; the refresh token persists only for the
+  current tab session. Long-term browser persistence is not implemented.
+- `sessionStorage` is readable by same-origin JavaScript; an HttpOnly-cookie
+  approach remains a possible security improvement.
+- [x] Implement the user-consented session-extension flow documented below
+  before access-token expiry.
+- [x] Add a temporary Forgot password flow that checks an account email and
+  updates the password hash. This flow has no email/phone verification and is
+  not a production account-recovery security control.
+
+### Current 1.2 focus
+
+- [x] Build usable UI slices against the currently implemented Identity,
+  Question, Quiz, and Submission APIs.
+- [x] Keep the existing identity model; Cognito is explicitly deferred.
+- [x] Add teacher-owned quiz management, selected-question editing, score and
+  active-state controls, and roster-based assignment.
+- [x] Add student-authenticated assigned-quiz discovery and a start/resume,
+  answer, and submission flow.
+- Organization/group administration and unrelated backend expansion are not
+  prerequisites for the current-backend UI milestone.
+
+### Session renewal
+
+- [x] Preserve the existing one-hour JWT access-token behavior and add opaque,
+  single-use rotating refresh credentials with a 30-day absolute session
+  lifetime.
+- [x] Store only refresh-token hashes in a dedicated DynamoDB table; configure
+  TTL cleanup, least-privilege Lambda access, and local table configuration.
+- [x] Add refresh and logout endpoints. Refresh must reject expired, unknown,
+  and replayed credentials; logout must revoke the refresh credential.
+- [x] Return a replacement access/refresh-token pair when refresh succeeds.
+  The future UI should warn before access-token expiry, extend on user consent,
+  or clear/revoke credentials and require sign-in if the user declines or the
+  access token expires. The UI must serialize refresh attempts and replace the
+  access and refresh tokens together because refresh credentials are single-use.
+- [x] Test rotation, expiry, replay, logout, and existing login/authorization
+  behavior without AWS credentials; document the API contract.
+- [x] Apply the refresh-token table and deploy the updated identity Lambda;
+  verify the deployed identity health route and that an unknown refresh token
+  is rejected with 401 through the common API Gateway.
+- [x] Verify live signup/login, authenticated `/auth/me`, refresh rotation,
+  replay rejection, logout, and deletion of the refresh-session record through
+  the common API Gateway.
+- [x] Deploy and verify the new `/auth/profile` endpoint and API Gateway CORS
+  configuration for browser-based sign-in.
+- Refresh-token support is the narrowly scoped backend addition needed for the
+  planned frontend's "Extend session" flow. Cognito and other backend changes
+  remain out of scope for this session-renewal work.
+
+### Student quiz discovery and assignment
+
+- [x] Add a teacher/admin roster endpoint that returns registered student names
+  and emails without credentials; query the role/email DynamoDB index.
+- [x] Verify assignment recipients against registered student accounts in the
+  Identity service before creating quiz assignments; identity tests (16),
+  quiz tests (20), both service lint suites, Terraform validation, and OpenAPI
+  YAML parsing pass.
+- [x] Add a student-only assignment list that derives the student identity from
+  the JWT and returns safe metadata without question content.
+- [x] Let teachers assign owned active quizzes to selected roster students;
+  repeated assignment requests do not reset existing attempts.
+- [x] Let teachers update selected question IDs and synchronize all existing
+  assignment snapshots, including started and completed assignments.
+- [x] Add student dashboard discovery, start/resume, answer, and submission
+  behavior; retain the existing server-side one-attempt checks.
+- [x] Add a student-email GSI for assignment discovery and a role/email GSI for
+  the registered student roster.
+- [x] Verify ownership, role restrictions, assignment creation/listing,
+  snapshot updates, and client request/response validation in focused tests.
+- Class/organization boundaries are not modeled in this release; all teachers
+  can see the deployment-wide student roster. Group-level access, assignment
+  deadlines, and late-submission enforcement remain deferred.
+
+### Identity provider decision (supporting 1.3 design)
+
+- Cognito was previously identified as a possible long-term provider; it is
+  not required for the three primary 1.3 priorities. The existing Identity
+  service remains the application boundary for roles and organization
+  membership.
+- [ ] Decide whether to retain the current Identity implementation or adopt
+  Cognito; do not make provider migration a prerequisite for org-scoped login
+  unless the design demonstrates that need.
+- [ ] If Cognito is selected, design and test its UI redirect/callback flow,
+  sign-in/out, recovery, and token verification through the Identity service.
+- [ ] Define which identity data belongs in Cognito and which profile,
+  organization, and role data remains in the Identity service.
+- [ ] Preserve existing accounts and test `admin`, `org_admin`,
+  `org_manager`, `teacher`, and `student` authorization claims and organization
+  scope before migration.
+
+## 1.3 - Organizations, question imports, question tagging, and Docker
+
+**Status: Proposed; four primary focus areas**
+
+The 1.3 priorities are organization-scoped accounts and group assignments,
+spreadsheet question imports, reusable question tags and search, and Docker-based
+service packaging. The detailed implementation sequence and compatibility
+decisions remain to be finalized.
+
+### 1. Organization setup, org-scoped login, and group assignments
+
+- [ ] Define organizations and their lifecycle, including secure product-admin
+  creation and unique organization identifiers.
+- [ ] Add `org_admin` and `org_manager` roles. Keep one product-wide `admin`,
+  who creates organization admins. An `org_admin` has full authority within
+  one organization; an `org_manager` can create, read, update, and delete that
+  organization's teacher and student accounts.
+- [ ] Restrict teachers to creating/managing questions and quizzes; students
+  can take tests and view only their own results.
+- [ ] Define how the single product `admin` is bootstrapped and how any future
+  self-service organization signup leads to an `org_admin`; do not
+  automatically create additional product admins.
+- [ ] Disable public student signup. Provision both teacher and student
+  accounts through organization administration, with invitation/first-login
+  and account-recovery flows.
+- [ ] Design org-scoped login so authentication resolves a trusted organization
+  context (for example, organization code plus credentials); enforce membership
+  in the Identity service rather than trusting a client-supplied org ID.
+- [ ] Decide whether an email address can belong to multiple organizations.
+  Current identity lookup uses email as the DynamoDB partition key, so changing
+  that rule may require a key and login migration.
+- [ ] Add organization membership and role claims to identity/session handling;
+  enforce tenant scope in every API, repository query, and data access path.
+- [ ] Scope organization-owned questions, quizzes, assignments, submissions,
+  and feedback to the correct organization. Define whether subjects are
+  organization-specific.
+- [ ] Define migration/compatibility handling for current accounts and existing
+  questions, quizzes, and individual student assignments before enforcing
+  organization boundaries; decide whether quiz IDs remain globally unique or
+  become organization-scoped.
+- [ ] Build role-specific UI for product admins, `org_admin`s,
+  `org_manager`s, teachers, and students, including organization setup and
+  account provisioning.
+
+The initial quiz-assignment target is group-based: teachers assign quizzes to
+an organization-scoped student group (such as a class, grade, or year), and
+only group members can discover them.
+
+- [ ] Define group creation, membership changes, and what happens to existing
+  assignments when a student's group membership changes.
+- [ ] Replace or migrate direct student assignment with group assignment;
+  define how existing individual assignments remain accessible.
+- [ ] Enforce group membership, the existing one-attempt rule, and assignment
+  deadlines in backend APIs as well as in the UI.
+- [ ] Define due-date timezone, expired-quiz behavior, and whether late
+  submissions are rejected.
+- [ ] Preserve room to extend the model without adding exceptions to the
+  initial release.
+- [ ] Make existing quiz-question snapshot synchronization recoverable if
+  updating multiple assignments fails partway through. The current 1.2
+  implementation updates assignment records sequentially after updating the
+  quiz definition, so 1.3 must define repair/reconciliation and retry behavior.
+
+### 2. Spreadsheet question import
+
+- [ ] Decide whether the first release accepts CSV only, native `.xlsx`, or
+  both; provide an Excel-compatible downloadable template.
+- [ ] Define required columns and mapping for subject, question text, answer
+  choices, and correct answer; derive creator identity from the authenticated
+  teacher, never from uploaded cells.
+- [ ] Validate file type, size, row/column limits, required values, answer
+  choice rules, and subject membership before writing questions.
+- [ ] Provide an import preview and row-level validation feedback so teachers
+  can correct errors before saving.
+- [ ] Define duplicate detection and all-or-nothing versus partial-import
+  behavior; report created and rejected rows clearly without exposing raw
+  server errors.
+- [ ] Add focused tests for valid imports, malformed rows/files, duplicate
+  questions, limits, and authorization; keep database access in repositories.
+
+### 3. Question tagging and search
+
+- [ ] Add optional normalized tags to the question model and repositories,
+  preserving existing questions through an empty-tag migration default.
+- [ ] Let teachers add, edit, and remove reusable tags when creating or updating
+  questions; restrict tag changes to the question owner or an organization
+  authorized role in the 1.3 authorization model.
+- [ ] Define tag normalization, limits, allowed characters, duplicate handling,
+  maximum tags per question, and case-insensitive matching.
+- [ ] Add tag filtering and text search to the existing-question browser; search
+  should match question text by a configurable pattern and update results as
+  the teacher types.
+- [ ] Apply the same tag and text filters while teachers select questions for
+  quiz creation and editing, instead of requiring them to browse the full bank.
+- [ ] Add tag facets or counts where practical, plus pagination and clear/reset
+  controls; preserve the selected questions outside the filtered result set.
+- [ ] Resolve tag and organization scope in repository queries; do not implement
+  tag filtering only in the UI or expose questions outside the teacher's
+  organization.
+- [ ] Add repository, API, and UI tests for tag normalization, filtering,
+  search-pattern matching, pagination, empty results, and existing
+  organization-migration compatibility.
+
+### 4. Dockerized services
+
+- [ ] Implement and test Dockerfiles and local Compose for all four existing
+  services.
+- [ ] Keep Lambda-compatible container images as the default deployment target
+  so the existing API Gateway and Lambda architecture is preserved; document
+  an alternative before adopting ECS or another runtime.
+- [ ] Build, scan, publish, and deploy immutable images through CI with
+  least-privilege ECR permissions and runtime-only secret injection.
+- [ ] Verify image startup, service health, rollback, and end-to-end quiz
+  creation, group assignment, student attempt, and submission.
+
+These are packaging changes to the four existing services, not a plan to add
+another IQ-A microservice. ECS/Kubernetes remain future optional learning
+tracks.
+
+### Supporting 1.3 work already in the plan
+
+- [ ] Provide a controlled first-platform-admin bootstrap, then expire or
+  disable the bootstrap path.
+- [ ] Document service trust boundaries; require TLS and evaluate AWS IAM/SigV4
+  or standard signed requests to replace the shared internal API key where
+  beneficial. Include replay protection and key rotation if signing is adopted.
+- [ ] Use AWS KMS for managed key operations where required; do not add custom
+  payload encryption without a threat-model need.
+- [ ] Extend release checks beyond health routes to authenticated reads,
+  service-to-service connectivity, post-restore reads, and isolated test data.
+- [ ] Report deployment failures clearly without logging credentials or
+  sensitive records.
+- [x] Build the student history/results and teacher management screens included
+  in the 1.2 release scope.
+
+### 1.2 baseline and migration notes
+
+- The current Identity roles are `admin`, `teacher`, and `student`; the planned
+  `org_admin` and `org_manager` roles and organization membership do not exist
+  yet. Student self-signup is still enabled and must be removed as part of
+  organization provisioning.
+- Login currently uses email/password without organization context. The
+  existing JWT identifies a user and role, but is not sufficient for
+  tenant-scoped authorization until organization membership is added.
+- Teachers can manage their own quizzes, edit score visibility/active state and
+  selected question IDs, and assign to selected registered students. The quiz
+  API verifies recipients with Identity. Students can discover, start, resume,
+  answer, and submit assignments.
+- The student roster is deployment-wide; direct student assignments are keyed
+  by quiz and student, with saved question snapshots. Group membership,
+  organization boundaries, and deadlines are not implemented.
+- Current DynamoDB access patterns include the user `role-email-index`, quiz
+  ownership through `createdBy-createdAt-index`, assignments keyed by
+  `(quizId, studentEmail)`, and student discovery through
+  `studentEmail-createdAt-index`. Revisit these keys/indexes for organization-
+  scoped access patterns; do not rely on UI filtering for tenant isolation.
+- Updating quiz question IDs currently rewrites snapshots for existing
+  assignments, including started and completed attempts. The writes are
+  sequential and not atomic; recovery after a partial failure remains open.
+- Existing questions are created individually through the UI and include a
+  subject/topic, prompt, choices, correct answer, and creator metadata. Bulk
+  import and question tagging should preserve the same validation and trusted
+  creator behavior.
+- Service data currently resides in DynamoDB repositories behind the common
+  API Gateway and Lambda functions. Docker work should preserve this routing
+  and service behavior unless an architecture decision changes it.
+
+## 1.4 - Cross-cloud quiz evaluation and feedback
+
+**Status: Proposed; architecture and providers need design**
+
+The target flow moves answer evaluation and feedback generation out of the
+AWS Submission service. The existing implementation remains unchanged until
+the contracts, data ownership, security, and migration have been designed.
+
+### Decisions captured for planning
+
+These are the current direction, not implemented infrastructure:
+
+- Keep the original accepted submission and processing metadata in AWS:
+  payload in S3, status/idempotency metadata in DynamoDB.
+- Use Kafka as the cross-cloud event bridge. Prototype locally first; the
+  managed broker/provider is still to be selected.
+- Host the four Azure NestJS services on Azure Container Apps. Use Azure
+  Functions for event/Blob ingestion triggers rather than exposing the
+  evaluation service as a public HTTP API.
+- Use an AWS event-preparation worker to gather trusted assignment and answer
+  data and create a protected evaluation package. The Azure evaluator must not
+  call service-specific public gateway URLs.
+- Return generated feedback over Kafka and persist the source of truth in AWS
+  DynamoDB. Protect feedback in transit with the same application-level
+  encryption/signature controls used for submissions, then rely on AWS-managed
+  encryption at rest for the stored result.
+- Implement a small AWS feedback-read service with a student-authorized GET
+  route. The common public API Gateway routes the student's request to this
+  service; Azure processing services have no direct public gateway URLs.
+- Require TLS in transit, message signing, and payload encryption with distinct
+  key purposes. OpenPGP is a candidate, not yet the final format.
+
+The planned flow is AWS submission -> AWS signing/encryption worker -> Kafka ->
+Azure Blob -> Azure decryption service -> Azure validation service -> AI
+feedback generation -> Azure encryption service -> Azure feedback transport
+service -> Kafka -> AWS verification/decryption worker -> DynamoDB. The
+student-facing GET is a separate AWS service behind the common gateway.
+
+This requires **four asymmetric key pairs total**: one signing pair and one
+encryption/decryption pair owned by AWS, and one signing pair and one
+encryption/decryption pair owned by Azure. Each cloud keeps its private keys
+in its own managed key store (AWS KMS and Azure Key Vault); only public keys
+are shared. For AWS-to-Azure delivery, AWS signs with its signing private key
+and Azure verifies with AWS's public key; the payload is encrypted to Azure's
+public encryption key and decrypted with Azure's private key. For feedback,
+Azure signs with its signing private key and AWS verifies with Azure's public
+key; feedback is encrypted to AWS's public encryption key and decrypted with
+AWS's private key before persistence. Do not copy private keys across clouds
+or reuse a key for both encryption and signing.
+
+### Planning and implementation gates
+
+- [ ] Define who owns raw submissions in AWS S3 and their DynamoDB processing
+  state, retention, deletion, and retry lifecycle.
+- [ ] Select the managed Kafka-compatible broker/provider and configure
+  least-privilege AWS/Azure producer and consumer identities.
+- [ ] Define an idempotent transactional-outbox/event-relay design so a saved
+  submission cannot be silently lost between S3/DynamoDB and Kafka.
+- [ ] Define versioned event schemas, correlation/idempotency keys, ordering
+  expectations, retry policy, dead-letter handling, and replay procedures.
+- [ ] Specify the AWS event-preparation worker's trusted sources for assignment
+  and answer-key data; prevent keys from reaching students or the AI provider.
+- [ ] Choose OpenPGP versus managed-key envelope encryption and signing
+  formats; validate cross-language interoperability, rotation, revocation,
+  timestamp/expiry, replay resistance, and payload-size limits.
+- [ ] Keep TLS enabled in addition to application-level payload protection;
+  authenticate producers/consumers and keep all private keys in their owning
+  cloud's managed key store.
+- [ ] Define the Azure Functions ingestion flow: receive the protected event
+  from Kafka and write its still-encrypted payload to Blob. Leave signature
+  verification and decryption to the Azure decryption service; safely handle
+  duplicate delivery, partial writes, poison payloads, and processing state.
+- [ ] Define Blob-created event delivery to the Azure decryption service and
+  its authenticated handoff to the validator, including duplicate events and
+  idempotent processing.
+- [ ] Define the evaluated-result and feedback contracts, including model
+  version/provenance and safe handling of generated content. Keep scoring
+  deterministic; select/host the AI provider separately.
+- [ ] Define the encryption-service and feedback-transport contracts,
+  including Kafka publish acknowledgement, retries, and idempotency.
+- [ ] Define the AWS feedback read service's GET route, JWT/role checks,
+  student ownership check, not-ready/not-found behavior, and response shape.
+- [ ] Route the public feedback request through the common API Gateway to the
+  AWS read service; do not expose Azure worker/service-specific public URLs.
+- [ ] Build local integration tests for the full event flow, then test in
+ isolated AWS/Azure development environments with non-production data.
+- [ ] Compare latency, cost, operational burden, and rollback before enabling
+ the cross-cloud flow for real student submissions.
+
+The four Azure NestJS services are proposed for decryption, deterministic
+evaluation, encryption, and feedback transport, not as replacements for the
+existing AWS services. AI generates the feedback. The AWS feedback-read
+service is a separate, simple student-facing query API. Avoid a synchronous
+AWS-to-Azure call on the submission request path: durable acceptance should
+not fail merely because Azure or Kafka is temporarily unavailable.
+
+## 1.5+ - Optional learning tracks
+
+**Status: Exploratory; not required for the core application**
+
+### Deferred enterprise provisioning and exceptional attempts
+
+- [ ] Design a less tedious, auditable bulk provisioning workflow for
+  `org_admin`s and `org_manager`s when creating many student or teacher
+  accounts (for example, a class-sized import). Define validation, duplicate
+  handling, credential delivery, and partial-failure behavior.
+- [ ] Consider a post-deadline request-to-attempt workflow for genuine
+  exceptional circumstances, including student reason, teacher/admin review,
+  and an audit trail. This is not part of the initial one-attempt/no-late
+  submission behavior.
+
+### Additional Azure learning exercises
+
+- [ ] As an isolated exercise, copy an encrypted non-production backup from
+  S3 to Azure Blob Storage and verify that it can be restored.
+- [ ] Use Azure Key Vault with federated identity for cross-cloud workloads;
+  do not put cloud credentials in source code, container images, or workflow
+  logs.
+- [ ] Keep AWS as the source of truth and avoid cross-cloud dual writes.
+
+### Python, ML, GenAI, and RAG
+
+- [ ] Prototype a Python worker that ingests teacher-provided study material
+  from S3, chunks it, and retrieves relevant sources for question drafting.
+- [ ] Return source references with generated drafts and require teacher review
+  before anything is added to the question bank.
+- [ ] Prototype AI-assisted question-answer validation as a warning/review
+  gate. An AI warning may block publication pending teacher review, but AI
+  must not be treated as ground truth; allow a teacher to correct or explicitly
+  override a false positive with an audit trail.
+- [ ] Evaluate AI feedback generation from deterministic per-student results;
+  include evidence/score context, avoid unsupported claims, and keep model
+  version and prompt provenance for review.
+- [ ] Evaluate answer quality, data privacy, prompt-injection risks, and model
+  and storage costs before expanding the prototype.
+- [ ] Keep quiz grading deterministic; AI must not silently grade or publish
+  questions.
+
+### Browser-based exam integrity assistance
+
+- [ ] Treat this as the final feature milestone, after identity, exam flows,
+  and feedback are stable.
+- [ ] Disclose AI proctoring before the exam, request informed consent, and
+  provide a non-AI/accommodation alternative.
+- [ ] Keep any media processing entirely in the browser for that exam session;
+  never upload or retain captured images, audio, or video.
+- [ ] If the student agrees, send only the minimum integrity-event metadata
+  needed for review. Explain what metadata is collected, who can see it, and
+  its retention period; do not hide collection from students.
+- [ ] Treat model output as a review flag, not proof of misconduct. Require
+  teacher review, provide a student explanation/appeal path, and never apply
+  automatic penalties from AI output alone.
+- [ ] Evaluate false positives, bias, accessibility impacts, consent
+  withdrawal, browser-device feasibility, and legal requirements before use.
+- [ ] Avoid claiming that gaze, attention, background noise, or speech
+  classification reliably establishes misconduct; validate any proposed
+  signal and keep it non-determinative.
+
+### Optional container orchestration
+
+**Status: Learning milestone; proceed only with a bounded use case**
+
+- [ ] Run one existing service, such as question-service, on ECS Fargate as a
+  development pilot using Terraform and an ECS task role.
+- [ ] Compare its operations, scaling, and cost with the same service on Lambda;
+  keep Lambda as production until there is evidence to switch.
+- [ ] Run a containerized service locally on Kubernetes (kind or k3d) to learn
+  deployments, services, health checks, configuration, and ingress.
+- [ ] Do not create an EKS cluster unless the project has a concrete need and
+  its ongoing cost is approved.
+
+## Deferred frontend
+
+The initial Vite frontend is implemented for the current backend. Further
+organization-specific role screens and flows are tracked under 1.3 and depend
+on the organization and authorization model.
+
+## Progress conventions
+
+- `[x]` Implemented and verified.
+- `[ ]` Not complete.
+- Keep completed work checked only when it has been tested; note whether
+  verification was manual or automated when that distinction matters.
+- Move deferred work to a later version only after agreeing on its scope.
+- For every implementation change, update this roadmap and the README in the
+  same change set. Keep the README's version summary synchronized with this
+  tracker and document affected user-facing behavior or setup there.

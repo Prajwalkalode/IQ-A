@@ -3,6 +3,11 @@ variable "function_name" {
   type        = string
 }
 
+variable "description" {
+  description = "Description displayed for the Lambda function."
+  type        = string
+}
+
 variable "package_path" {
   description = "Path to the initial deployment package."
   type        = string
@@ -29,6 +34,15 @@ variable "dynamodb_actions" {
   description = "DynamoDB actions the function may use on its tables."
   type        = list(string)
   default     = []
+}
+
+variable "dynamodb_table_permissions" {
+  description = "Optional per-table DynamoDB permissions, used instead of shared actions."
+  type = list(object({
+    table_arn = string
+    actions   = list(string)
+  }))
+  default = []
 }
 
 variable "ssm_parameter_arns" {
