@@ -38,6 +38,14 @@ const teacherActions = [
     available: true,
     action: 'browse',
   },
+  {
+    number: '05',
+    eyebrow: 'STUDENT PROGRESS',
+    title: 'Track quiz progress',
+    description: 'Search quizzes and review submitted student scores.',
+    available: true,
+    action: 'progress',
+  },
 ]
 
 function TeacherDashboardPage({
@@ -47,18 +55,21 @@ function TeacherDashboardPage({
   onBrowseQuestions,
   onCreateQuiz,
   onManageQuizzes,
+  onTrackProgress,
 }) {
   const actionHandlers = {
     create: onCreateQuiz,
     manage: onManageQuizzes,
     add: onAddQuestion,
     browse: onBrowseQuestions,
+    progress: onTrackProgress,
   }
   const actionLabels = {
     create: 'Create a quiz',
     manage: 'Manage quizzes',
     add: 'Open question form',
     browse: 'Browse questions',
+    progress: 'Track quiz progress',
   }
 
   return (

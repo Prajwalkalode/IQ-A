@@ -113,6 +113,7 @@ function App() {
           onBrowseQuestions={() => setPage('teacher-questions')}
           onCreateQuiz={() => setPage('teacher-quiz-details')}
           onManageQuizzes={() => setPage('teacher-manage-quizzes')}
+          onTrackProgress={() => setPage('teacher-progress')}
         />
       )
     }
@@ -185,6 +186,17 @@ function App() {
         token={user.session.token}
         onLogout={handleLogout}
         onDashboard={() => setPage('dashboard')}
+      />
+    )
+  }
+  if (page === 'teacher-progress' && user?.profile.role === 'teacher') {
+    return (
+      <TeacherManageQuizPage
+        profile={user.profile}
+        token={user.session.token}
+        onLogout={handleLogout}
+        onDashboard={() => setPage('dashboard')}
+        initialProgressMode
       />
     )
   }

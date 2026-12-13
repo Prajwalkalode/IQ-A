@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { apiConfig } from '../src/config.js'
-import { getStudentSubmission, submitQuiz } from '../src/api/submissionApi.js'
+import {
+  getQuizSubmissions,
+  getStudentSubmission,
+  submitQuiz,
+} from '../src/api/submissionApi.js'
 import { UserFacingError } from '../src/api/userFacingErrors.js'
 
 function createResponse(status, body) {
@@ -118,6 +122,41 @@ describe('submission API', () => {
           assert.equal(error.message, "We couldn't load your test results right now. Please try again.")
           return true
         },
+      )
+    } finally {
+      globalThis.fetch = originalFetch
+      apiConfig.apiBaseUrl = originalBaseUrl
+    }
+  })
+
+  it('loads teacher quiz progress reports', async () => {
+    const originalFetch = globalThis.fetch
+    const originalBaseUrl = apiConfig.apiBaseUrl
+    apiConfig.apiBaseUrl = 'https://api.example.com'
+    const report = {
+      quizId: 'computer-test',
+      summary: {
+        submissions: 1,
+        averagePercentage: 80,
+      },
+      submissions: [{
+        studentEmail: 'student@example.com',
+        score: 8,
+        total: 10,
+        percentage: 80,
+        submittedAt: '2026-01-01T00:00:00.000Z',
+      }],
+    }
+    globalThis.fetch = async (url, options) => {
+      assert.equal(new URL(url).pathname, '/submissions/quiz/computer-test')
+      assert.equal(options.headers.Authorization, 'Bearer teacher-token')
+      return createResponse(200, report)
+    }
+
+    try {
+      assert.deepEqual(
+        await getQuizSubmissions('teacher-token', 'computer-test'),
+        report,
       )
     } finally {
       globalThis.fetch = originalFetch

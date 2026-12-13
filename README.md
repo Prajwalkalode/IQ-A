@@ -229,7 +229,11 @@ with a unique ID, question count, subject, and optional score visibility, then
 select questions from that subject. The **Manage quizzes** page lists only
 quizzes created by the signed-in teacher, supports changing score visibility,
 active state, and selected questions, and assigns quizzes to selected
-registered students. The quiz service verifies each recipient with Identity
+registered students. It also provides live quiz-ID search and shows the five
+most recently created quizzes when no search is entered. Teachers can open
+**Track quiz progress** from their dashboard or **View progress** on a quiz card
+to review attempts, scores, percentages, submission times, and passed/failed
+status for each student. The quiz service verifies each recipient with Identity
 before assignment. Updating selected questions also updates every existing
 assignment snapshot, including started and completed attempts. The roster
 currently includes all registered students in this deployment; class and
@@ -369,8 +373,9 @@ candidate boundaries and design gates in
   signs in automatically; API errors are mapped to safe, user-friendly messages.
 - **1.3 - Proposed:** Organization setup with one product `admin`,
   organization-scoped `org_admin`/`org_manager` roles and login, plus
-  group-based quiz assignment; spreadsheet question import; and Dockerized
-  services. Supporting work includes secure onboarding/admin bootstrap,
+  group-based quiz assignment; spreadsheet question import; question tags and
+  pattern search in the existing-question browser and quiz builder; and
+  Dockerized services. Supporting work includes secure onboarding/admin bootstrap,
   service-to-service security, and stronger release checks. CSV versus native
   Excel format and the identity-provider choice remain design decisions. The
   roadmap records current 1.2 behavior and migration notes for existing

@@ -248,6 +248,11 @@ See the detailed infrastructure checklist in
   “No tests attempted recently” when no attempts are within the Results window.
 - [x] Display safe, user-friendly API errors and loading indicators during
   sign-up, sign-in, and logout; do not show raw server error details.
+- [x] Add quiz-ID search to Manage quizzes and default the list to the five
+  most recently created quizzes owned by the signed-in teacher.
+- [x] Add teacher student-progress tracking from the teacher dashboard and
+  Manage quizzes cards. Progress panels show attempt count, average percentage,
+  student names, submission timestamps, scores, and Passed/Failed status.
 - [x] Sign students in automatically after successful signup and route them to
   their dashboard.
 - [x] Add Terraform configuration for API Gateway CORS on local frontend
@@ -362,13 +367,14 @@ See the detailed infrastructure checklist in
   `org_manager`, `teacher`, and `student` authorization claims and organization
   scope before migration.
 
-## 1.3 - Organizations, question imports, and Docker
+## 1.3 - Organizations, question imports, question tagging, and Docker
 
-**Status: Proposed; three primary focus areas**
+**Status: Proposed; four primary focus areas**
 
 The 1.3 priorities are organization-scoped accounts and group assignments,
-spreadsheet question imports, and Docker-based service packaging. The detailed
-implementation sequence and compatibility decisions remain to be finalized.
+spreadsheet question imports, reusable question tags and search, and Docker-based
+service packaging. The detailed implementation sequence and compatibility
+decisions remain to be finalized.
 
 ### 1. Organization setup, org-scoped login, and group assignments
 
@@ -437,7 +443,30 @@ only group members can discover them.
 - [ ] Add focused tests for valid imports, malformed rows/files, duplicate
   questions, limits, and authorization; keep database access in repositories.
 
-### 3. Dockerized services
+### 3. Question tagging and search
+
+- [ ] Add optional normalized tags to the question model and repositories,
+  preserving existing questions through an empty-tag migration default.
+- [ ] Let teachers add, edit, and remove reusable tags when creating or updating
+  questions; restrict tag changes to the question owner or an organization
+  authorized role in the 1.3 authorization model.
+- [ ] Define tag normalization, limits, allowed characters, duplicate handling,
+  maximum tags per question, and case-insensitive matching.
+- [ ] Add tag filtering and text search to the existing-question browser; search
+  should match question text by a configurable pattern and update results as
+  the teacher types.
+- [ ] Apply the same tag and text filters while teachers select questions for
+  quiz creation and editing, instead of requiring them to browse the full bank.
+- [ ] Add tag facets or counts where practical, plus pagination and clear/reset
+  controls; preserve the selected questions outside the filtered result set.
+- [ ] Resolve tag and organization scope in repository queries; do not implement
+  tag filtering only in the UI or expose questions outside the teacher's
+  organization.
+- [ ] Add repository, API, and UI tests for tag normalization, filtering,
+  search-pattern matching, pagination, empty results, and existing
+  organization-migration compatibility.
+
+### 4. Dockerized services
 
 - [ ] Implement and test Dockerfiles and local Compose for all four existing
   services.
@@ -495,7 +524,8 @@ tracks.
   sequential and not atomic; recovery after a partial failure remains open.
 - Existing questions are created individually through the UI and include a
   subject/topic, prompt, choices, correct answer, and creator metadata. Bulk
-  import should preserve the same validation and trusted creator behavior.
+  import and question tagging should preserve the same validation and trusted
+  creator behavior.
 - Service data currently resides in DynamoDB repositories behind the common
   API Gateway and Lambda functions. Docker work should preserve this routing
   and service behavior unless an architecture decision changes it.
