@@ -13,6 +13,8 @@ import Brand from '../components/Brand'
 import LoadingSpinner from '../components/LoadingSpinner'
 import SiteFooter from '../components/SiteFooter'
 import { toggleSelectedQuestion } from '../utils/quizDetails'
+import QuizSearchToolbar from '../components/QuizSearchToolbar'
+import QuizProgressPanel from '../components/QuizProgressPanel'
 import '../styles/dashboard.css'
 import '../styles/question-builder.css'
 import '../styles/quiz-management.css'
@@ -414,22 +416,11 @@ function TeacherManageQuizPage({
           ) : null}
 
           {!isLoadingQuizzes && !quizError && quizzes.length > 0 ? (
-            <div className="quiz-search">
-              <label>
-                <span>Search by quiz ID</span>
-                <input
-                  type="search"
-                  value={quizSearch}
-                  onChange={(event) => setQuizSearch(event.target.value)}
-                  placeholder="Example: computer"
-                />
-              </label>
-              <p>
-                {quizSearch.trim()
-                  ? `${visibleQuizzes.length} matching quiz${visibleQuizzes.length === 1 ? '' : 'zes'}`
-                  : 'Showing the 5 most recently created quizzes'}
-              </p>
-            </div>
+            <QuizSearchToolbar
+              quizSearch={quizSearch}
+              onSearchChange={setQuizSearch}
+              visibleCount={visibleQuizzes.length}
+            />
           ) : null}
 
           {!isLoadingQuizzes && !quizError && quizzes.length > 0 && visibleQuizzes.length === 0 ? (
@@ -735,79 +726,14 @@ function TeacherManageQuizPage({
                     </section>
                   ) : null}
                   {isPanelOpen && panel.type === 'progress' ? (
-                    <section className="quiz-management-panel" aria-label={`Student progress for ${quiz.quizId}`}>
-                      <h3>Student progress for {quiz.quizId}</h3>
-                      {progressLoadingQuizId === quiz.quizId ? (
-                        <div className="existing-questions-loading" role="status">
-                          <LoadingSpinner label="Loading student progress…" />
-                        </div>
-                      ) : null}
-                      {progressErrorByQuiz[quiz.quizId] ? (
-                        <div className="question-feedback question-feedback-error" role="alert">
-                          <span>{progressErrorByQuiz[quiz.quizId]}</span>
-                        </div>
-                      ) : null}
-                      {progressByQuiz[quiz.quizId] ? (
-                        <>
-                          <dl className="quiz-management-details">
-                            <div><dt>Attempts</dt><dd>{progressByQuiz[quiz.quizId].summary.submissions}</dd></div>
-                            <div>
-                              <dt>Average score</dt>
-                              <dd>
-                                {progressByQuiz[quiz.quizId].summary.averagePercentage === null
-                                  ? 'No submissions'
-                                  : `${progressByQuiz[quiz.quizId].summary.averagePercentage}%`}
-                              </dd>
-                            </div>
-                          </dl>
-                          {progressByQuiz[quiz.quizId].submissions.length ? (
-                            <div className="student-table-wrap">
-                              <table className="student-table" aria-label={`Student progress for ${quiz.quizId}`}>
-                                <thead>
-                                  <tr>
-                                    <th scope="col">Student</th>
-                                    <th scope="col">Submitted</th>
-                                    <th scope="col">Score</th>
-                                    <th scope="col">Result</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {progressByQuiz[quiz.quizId].submissions.map((submission) => {
-                                    const student = students.find(
-                                      (item) => item.email === submission.studentEmail,
-                                    )
-                                    return (
-                                      <tr key={submission.studentEmail}>
-                                        <th scope="row">
-                                          {student?.name || submission.studentEmail}
-                                        </th>
-                                        <td>{new Date(submission.submittedAt).toLocaleString()}</td>
-                                        <td>
-                                          {submission.score}/{submission.total}
-                                          {Number.isFinite(submission.percentage)
-                                            ? ` (${submission.percentage}%)`
-                                            : ''}
-                                        </td>
-                                        <td>{submission.percentage >= 60 ? 'Passed' : 'Failed'}</td>
-                                      </tr>
-                                    )
-                                  })}
-                                </tbody>
-                              </table>
-                            </div>
-                          ) : (
-                            <p className="existing-questions-empty" role="status">
-                              No students have submitted this quiz yet.
-                            </p>
-                          )}
-                        </>
-                      ) : null}
-                      <div className="quiz-management-actions">
-                        <button className="button button-secondary" type="button" onClick={closePanel}>
-                          Close
-                        </button>
-                      </div>
-                    </section>
+                    <QuizProgressPanel
+                      quiz={quiz}
+                      students={students}
+                      report={progressByQuiz[quiz.quizId]}
+                      isLoading={progressLoadingQuizId === quiz.quizId}
+                      error={progressErrorByQuiz[quiz.quizId]}
+                      onClose={closePanel}
+                    />
                   ) : null}
                 </article>
               )

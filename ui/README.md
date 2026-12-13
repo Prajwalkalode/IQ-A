@@ -50,4 +50,12 @@ created teacher quizzes. A Teacher dashboard **Track quiz progress** option,
 and each quiz card's **View progress** action, opens submission totals, average
 percentage, student names, submitted timestamps, scores, and Passed/Failed status.
 
+Redux Toolkit and React Redux manage shared authentication, restored-session,
+current-page, and quiz-draft state. Page-local loading, form, and quiz attempt
+state remains in React components.
+
+The temporary **Forgot password** flow checks whether an account email exists,
+then updates the password without email or phone verification. It is not a
+production account-recovery control and must be replaced by secure verification.
+
 Run `npm test`, `npm run build`, and `npm run lint` to validate the UI.

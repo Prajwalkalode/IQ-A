@@ -179,7 +179,7 @@ See the detailed infrastructure checklist in
 
 ## 1.2 - Current-backend UI and session continuity
 
-**Status: In progress**
+**Status: Complete**
 
 ### Node.js runtime
 
@@ -253,6 +253,15 @@ See the detailed infrastructure checklist in
 - [x] Add teacher student-progress tracking from the teacher dashboard and
   Manage quizzes cards. Progress panels show attempt count, average percentage,
   student names, submission timestamps, scores, and Passed/Failed status.
+  The deployed frontend and services expose this progress tracking through AWS.
+- [x] Break large frontend and backend modules into focused components and
+  services. Student dashboard views, teacher quiz search/progress UI, submission
+  grading/validation/responses, quiz presentation, and identity credential
+  helpers are separate from monolithic page and route modules. UI tests, lint,
+  build, and all service suites pass.
+- [x] Adopt Redux Toolkit and React Redux for shared frontend session,
+  authentication, current-page, and quiz-draft state. Keep page-local loading,
+  form, and attempt state in React components.
 - [x] Sign students in automatically after successful signup and route them to
   their dashboard.
 - [x] Add Terraform configuration for API Gateway CORS on local frontend
@@ -272,16 +281,17 @@ See the detailed infrastructure checklist in
   bucket through the confirmed destroy workflow.
 - [x] Run the Deploy project workflow to provision and smoke-test the hosted
   frontend in AWS.
-- [ ] Redeploy and verify the frontend after centralizing its auth endpoint
+- [x] Redeploy and verify the frontend after centralizing its auth endpoint
   configuration.
-- [ ] Remove student self-signup when organization signup is implemented; the
-  final public self-signup path must be organization-only.
 - The access token remains in memory; the refresh token persists only for the
   current tab session. Long-term browser persistence is not implemented.
 - `sessionStorage` is readable by same-origin JavaScript; an HttpOnly-cookie
   approach remains a possible security improvement.
-- [ ] Implement the user-consented session-extension flow documented below
+- [x] Implement the user-consented session-extension flow documented below
   before access-token expiry.
+- [x] Add a temporary Forgot password flow that checks an account email and
+  updates the password hash. This flow has no email/phone verification and is
+  not a production account-recovery security control.
 
 ### Current 1.2 focus
 
@@ -317,7 +327,7 @@ See the detailed infrastructure checklist in
 - [x] Verify live signup/login, authenticated `/auth/me`, refresh rotation,
   replay rejection, logout, and deletion of the refresh-session record through
   the common API Gateway.
-- [ ] Deploy and verify the new `/auth/profile` endpoint and API Gateway CORS
+- [x] Deploy and verify the new `/auth/profile` endpoint and API Gateway CORS
   configuration for browser-based sign-in.
 - Refresh-token support is the narrowly scoped backend addition needed for the
   planned frontend's "Extend session" flow. Cognito and other backend changes
@@ -343,9 +353,6 @@ See the detailed infrastructure checklist in
   the registered student roster.
 - [x] Verify ownership, role restrictions, assignment creation/listing,
   snapshot updates, and client request/response validation in focused tests.
-- [ ] Make question-snapshot synchronization recoverable if updating multiple
-  assignments fails partway through; it currently updates assignment records
-  sequentially after updating the quiz definition.
 - Class/organization boundaries are not modeled in this release; all teachers
   can see the deployment-wide student roster. Group-level access, assignment
   deadlines, and late-submission enforcement remain deferred.
@@ -425,6 +432,10 @@ only group members can discover them.
   submissions are rejected.
 - [ ] Preserve room to extend the model without adding exceptions to the
   initial release.
+- [ ] Make existing quiz-question snapshot synchronization recoverable if
+  updating multiple assignments fails partway through. The current 1.2
+  implementation updates assignment records sequentially after updating the
+  quiz definition, so 1.3 must define repair/reconciliation and retry behavior.
 
 ### 2. Spreadsheet question import
 
@@ -495,8 +506,8 @@ tracks.
   service-to-service connectivity, post-restore reads, and isolated test data.
 - [ ] Report deployment failures clearly without logging credentials or
   sensitive records.
-- [ ] Build the remaining student history/results and teacher/admin management
-  screens that are included in the release scope.
+- [x] Build the student history/results and teacher management screens included
+  in the 1.2 release scope.
 
 ### 1.2 baseline and migration notes
 

@@ -2,9 +2,11 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { apiConfig } from '../src/config.js'
 import {
+  checkRegisteredEmail,
   listStudents,
   registerAndAuthenticateStudent,
   registerStudent,
+  resetUserPassword,
 } from '../src/api/identityApi.js'
 import { UserFacingError } from '../src/api/userFacingErrors.js'
 
@@ -152,5 +154,32 @@ describe('identity API', () => {
         })
       },
     )
+  })
+
+  it('checks and resets a password through the temporary flow', async () => {
+    await withMockedApi(async (url, options) => {
+      assert.equal(new URL(url).pathname, '/auth/password/check')
+      assert.equal(JSON.parse(options.body).email, 'student@example.com')
+      return createResponse(200, { exists: true })
+    }, async () => {
+      assert.equal(
+        await checkRegisteredEmail('student@example.com'),
+        true,
+      )
+    })
+
+    await withMockedApi(async (url, options) => {
+      assert.equal(new URL(url).pathname, '/auth/password/reset')
+      assert.deepEqual(JSON.parse(options.body), {
+        email: 'student@example.com',
+        password: 'NewPassword123',
+      })
+      return createResponse(200, { message: 'Password updated' })
+    }, async () => {
+      assert.deepEqual(
+        await resetUserPassword('student@example.com', 'NewPassword123'),
+        { message: 'Password updated' },
+      )
+    })
   })
 })

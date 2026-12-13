@@ -42,6 +42,13 @@ userRepository.findByEmail = async (email) => {
 	}
 	return users.find((user) => user.email === email.toLowerCase()) || null;
 };
+userRepository.updatePassword = async (email, passwordHash) => {
+	const user = users.find((item) => item.email === email.toLowerCase());
+	if (!user) return null;
+	user.passwordHash = passwordHash;
+	user.updatedAt = new Date().toISOString();
+	return user;
+};
 userRepository.listStudents = async () =>
 	users
 		.filter((user) => user.role === 'student')
@@ -218,6 +225,41 @@ describe('identity-service HTTP routes', () => {
 			status: 500,
 			body: { error: 'Internal server error' },
 		});
+	});
+
+	it('checks an account email and updates a password temporarily without verification', async () => {
+		users.push({
+			email: 'student@example.com',
+			name: 'Student',
+			role: 'student',
+			passwordHash: await bcrypt.hash('OldPassword123', 10),
+		});
+
+		assert.deepEqual(await request(server.baseUrl, '/auth/password/check', {
+			method: 'POST',
+			body: { email: 'STUDENT@example.com' },
+		}), {
+			status: 200,
+			body: { exists: true },
+		});
+		assert.deepEqual(await request(server.baseUrl, '/auth/password/check', {
+			method: 'POST',
+			body: { email: 'missing@example.com' },
+		}), {
+			status: 200,
+			body: { exists: false },
+		});
+
+		const reset = await request(server.baseUrl, '/auth/password/reset', {
+			method: 'POST',
+			body: { email: 'STUDENT@example.com', password: 'NewPassword123' },
+		});
+		assert.equal(reset.status, 200);
+		assert.deepEqual(reset.body, { message: 'Password updated' });
+		assert.equal(
+			await bcrypt.compare('NewPassword123', users[0].passwordHash),
+			true,
+		);
 	});
 
 	it('limits the student roster to teachers and admins and returns no credential data', async () => {

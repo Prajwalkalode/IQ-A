@@ -1,5 +1,5 @@
 const { randomUUID } = require('node:crypto');
-const { GetCommand, PutCommand, QueryCommand } = require('@aws-sdk/lib-dynamodb');
+const { GetCommand, PutCommand, QueryCommand, UpdateCommand } = require('@aws-sdk/lib-dynamodb');
 const documentClient = require('./dynamoClient');
 const { userSchema } = require('../schemas/userSchema');
 
@@ -51,6 +51,36 @@ async function findByEmail(email) {
 		}),
 	);
 	return toUser(result.Item);
+}
+
+async function updatePassword(email, passwordHash) {
+	const now = new Date().toISOString();
+	try {
+	  const result = await documentClient.send(
+	    new UpdateCommand({
+	      TableName: tableName(),
+	      Key: { email: email.toLowerCase() },
+	      UpdateExpression: 'SET #passwordHash = :passwordHash, #updatedAt = :updatedAt',
+	      ConditionExpression: 'attribute_exists(#email)',
+	      ExpressionAttributeNames: {
+	        '#email': 'email',
+	        '#passwordHash': 'passwordHash',
+	        '#updatedAt': 'updatedAt',
+	      },
+	      ExpressionAttributeValues: {
+	        ':passwordHash': passwordHash,
+	        ':updatedAt': now,
+	      },
+	      ReturnValues: 'ALL_NEW',
+	    }),
+	  );
+	  return toUser(result.Attributes);
+	} catch (error) {
+	  if (error.name === 'ConditionalCheckFailedException') {
+	    return null;
+	  }
+	  throw error;
+	}
 }
 
 async function findStudentsByEmails(emails) {
@@ -110,4 +140,5 @@ module.exports = {
 	findByEmail,
 	findStudentsByEmails,
 	listStudents,
+	updatePassword,
 };
