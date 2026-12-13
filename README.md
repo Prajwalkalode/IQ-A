@@ -373,8 +373,9 @@ candidate boundaries and design gates in
   signs in automatically; API errors are mapped to safe, user-friendly messages.
 - **1.3 - Proposed:** Organization setup with one product `admin`,
   organization-scoped `org_admin`/`org_manager` roles and login, plus
-  group-based quiz assignment; spreadsheet question import; and Dockerized
-  services. Supporting work includes secure onboarding/admin bootstrap,
+  group-based quiz assignment; spreadsheet question import; question tags and
+  pattern search in the existing-question browser and quiz builder; and
+  Dockerized services. Supporting work includes secure onboarding/admin bootstrap,
   service-to-service security, and stronger release checks. CSV versus native
   Excel format and the identity-provider choice remain design decisions. The
   roadmap records current 1.2 behavior and migration notes for existing
