@@ -23,6 +23,13 @@ const studentVerificationSchema = z.object({
 		.refine((emails) => new Set(emails).size === emails.length),
 });
 
+const teacherResolutionSchema = z.object({
+	emails: z
+		.array(z.string().trim().email().toLowerCase())
+		.min(1)
+		.max(100),
+});
+
 function hashRefreshToken(refreshToken) {
 	return createHash('sha256').update(refreshToken).digest('hex');
 }
@@ -311,5 +318,28 @@ router.post(
 		}
 	},
 );
+
+router.post('/teachers/resolve', async (req, res) => {
+	if (req.get('x-internal-key') !== process.env.INTERNAL_API_KEY) {
+		return res.status(401).json({ error: 'Unauthorized' });
+	}
+	const parsed = teacherResolutionSchema.safeParse(req.body);
+	if (!parsed.success) {
+		return res.status(400).json({ error: 'Invalid teacher emails' });
+	}
+	try {
+		const users = await Promise.all(
+			parsed.data.emails.map((email) => userRepository.findByEmail(email)),
+		);
+		return res.status(200).json({
+			teachers: users
+				.filter((user) => user && ['admin', 'teacher'].includes(user.role))
+				.map(({ email, name }) => ({ email, name })),
+		});
+	} catch (error) {
+		console.error('Failed to resolve teacher names', error);
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
 
 module.exports = router;

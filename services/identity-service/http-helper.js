@@ -11,11 +11,12 @@ async function startServer(app) {
 	};
 }
 
-async function request(baseUrl, route, { method = 'GET', token, body } = {}) {
+async function request(baseUrl, route, { method = 'GET', token, internalKey, body } = {}) {
 	const response = await fetch(`${baseUrl}${route}`, {
 		method,
 		headers: {
 			...(token ? { authorization: `Bearer ${token}` } : {}),
+			...(internalKey ? { 'x-internal-key': internalKey } : {}),
 			...(body === undefined ? {} : { 'content-type': 'application/json' }),
 		},
 		...(body === undefined ? {} : { body: JSON.stringify(body) }),

@@ -242,6 +242,8 @@ See the detailed infrastructure checklist in
   revealed scores, Passed/Failed at a 60% threshold, and the assigning teacher;
   older assignment records resolve the teacher from their quiz session. Recent
   history entries use existing result score fields as a compatibility fallback.
+  Teacher names are resolved through Identity, with email addresses omitted from
+  the student-facing display.
   hidden-score quizzes show Hidden. UI and submission-service tests pass; show
   “No tests attempted recently” when no attempts are within the Results window.
 - [x] Display safe, user-friendly API errors and loading indicators during

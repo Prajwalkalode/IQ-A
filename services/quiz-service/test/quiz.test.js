@@ -75,6 +75,17 @@ identityApp.post('/auth/students/verify', (req, res) => {
 		),
 	});
 });
+identityApp.post('/auth/teachers/resolve', (req, res) => {
+	if (req.get('x-internal-key') !== process.env.INTERNAL_API_KEY) {
+		return res.status(401).json({ error: 'Unauthorized' });
+	}
+	return res.status(200).json({
+		teachers: req.body.emails.map((email) => ({
+			email: email.toLowerCase(),
+			name: 'Teacher',
+		})),
+	});
+});
 
 quizSessionRepository.findByQuizId = async (quizId) =>
 	sessions.find((session) => session.quizId === quizId) || null;
@@ -479,7 +490,7 @@ describe('quiz-service HTTP routes', () => {
 			questionCount: 1,
 			status: 'assigned',
 			createdAt: assignments[0].createdAt,
-			assignedByName: 'teacher@example.com',
+			assignedByName: 'Teacher',
 			assignedByEmail: 'teacher@example.com',
 		}]);
 		assert.equal((await request(server.baseUrl, '/quiz/assignments/mine', {
@@ -640,7 +651,7 @@ describe('quiz-service HTTP routes', () => {
 		assert.equal(internal.status, 200);
 		assert.deepEqual(internal.body.questionIds, started.body.questions.map((question) => question.questionId));
 		assert.equal(internal.body.revealScore, true);
-		assert.equal(internal.body.assignedByName, 'teacher@example.com');
+		assert.equal(internal.body.assignedByName, 'Teacher');
 		assert.equal(internal.body.assignedByEmail, 'teacher@example.com');
 		assert.equal((await request(server.baseUrl, '/quiz/internal/session?quizId=start-quiz', {
 			internalKey: process.env.INTERNAL_API_KEY,

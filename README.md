@@ -212,7 +212,7 @@ on the dashboard and shows submissions from the last 24 hours, with scores only
 when the teacher enables score visibility. If there are no recent attempts, it
 shows “No tests attempted recently.” Test history retains completed attempt
 records with submitted time, 60%-passing outcome, revealed score, and assigning
-teacher name. Login uses
+teacher name resolved from Identity; emails are not shown as a substitute. Login uses
 `POST /auth/login`; the authenticated `GET /auth/profile` endpoint supplies
 the role and display name. Teachers can also sign in and see a separate
 dashboard. Teachers can create questions by selecting an existing subject or

@@ -576,10 +576,14 @@ function StudentDashboardPage({ profile, token, onLogout }) {
                                   : 'Hidden'}
                               </td>
                               <td>
-                                {result?.assignedByName ||
-                                  result?.assignedByEmail ||
-                                  assignment.assignedByName ||
-                                  assignment.assignedByEmail ||
+                                {[
+                                  result?.assignedByName,
+                                  assignment.assignedByName,
+                                ].find((name) =>
+                                  typeof name === 'string' &&
+                                  name.trim() &&
+                                  !name.includes('@')
+                                ) ||
                                   'Unknown teacher'}
                               </td>
                             </tr>
