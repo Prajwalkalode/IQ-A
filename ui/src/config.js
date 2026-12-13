@@ -1,0 +1,77 @@
+const endpointSettings = {
+  authSignup: {
+    environmentVariable: 'VITE_AUTH_SIGNUP_ENDPOINT',
+    defaultPath: '/auth/signup',
+  },
+  authLogin: {
+    environmentVariable: 'VITE_AUTH_LOGIN_ENDPOINT',
+    defaultPath: '/auth/login',
+  },
+  authRefresh: {
+    environmentVariable: 'VITE_AUTH_REFRESH_ENDPOINT',
+    defaultPath: '/auth/refresh',
+  },
+  authProfile: {
+    environmentVariable: 'VITE_AUTH_PROFILE_ENDPOINT',
+    defaultPath: '/auth/profile',
+  },
+  authStudents: {
+    environmentVariable: 'VITE_AUTH_STUDENTS_ENDPOINT',
+    defaultPath: '/auth/students',
+  },
+  authLogout: {
+    environmentVariable: 'VITE_AUTH_LOGOUT_ENDPOINT',
+    defaultPath: '/auth/logout',
+  },
+  authPasswordCheck: {
+    environmentVariable: 'VITE_AUTH_PASSWORD_CHECK_ENDPOINT',
+    defaultPath: '/auth/password/check',
+  },
+  authPasswordReset: {
+    environmentVariable: 'VITE_AUTH_PASSWORD_RESET_ENDPOINT',
+    defaultPath: '/auth/password/reset',
+  },
+  questions: {
+    environmentVariable: 'VITE_QUESTIONS_ENDPOINT',
+    defaultPath: '/questions',
+  },
+  quiz: {
+    environmentVariable: 'VITE_QUIZ_ENDPOINT',
+    defaultPath: '/quiz',
+  },
+  submissions: {
+    environmentVariable: 'VITE_SUBMISSIONS_ENDPOINT',
+    defaultPath: '/submissions',
+  },
+}
+
+export function createApiConfig(environment = {}) {
+  const apiBaseUrl = environment.VITE_API_BASE_URL?.trim().replace(/\/+$/, '') ?? ''
+  const endpoints = Object.fromEntries(
+    Object.entries(endpointSettings).map(([name, setting]) => [
+      name,
+      environment[setting.environmentVariable]?.trim() || setting.defaultPath,
+    ]),
+  )
+
+  return { apiBaseUrl, endpoints }
+}
+
+export function resolveApiEndpoint(config, endpointName) {
+  const setting = endpointSettings[endpointName]
+  if (!setting) {
+    throw new Error(`Unknown API endpoint: ${endpointName}.`)
+  }
+
+  const endpointPath = config.endpoints[endpointName]
+  if (!endpointPath.startsWith('/') || endpointPath.startsWith('//')) {
+    throw new Error(`${setting.environmentVariable} must be a path starting with "/".`)
+  }
+  if (!config.apiBaseUrl) {
+    throw new Error('VITE_API_BASE_URL is not configured in ui/.env or the build environment.')
+  }
+
+  return `${config.apiBaseUrl}${endpointPath}`
+}
+
+export const apiConfig = createApiConfig(import.meta.env ?? {})

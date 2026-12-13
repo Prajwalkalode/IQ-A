@@ -65,6 +65,33 @@ router.get('/internal/count', internalOnly, async (req, res) => {
 	}
 });
 
+router.post('/internal/selected', internalOnly, async (req, res) => {
+	try {
+		const { ids } = req.body || {};
+		if (
+			!Array.isArray(ids) ||
+			ids.length === 0 ||
+			ids.length > 100 ||
+			ids.some((id) => !isQuestionId(id)) ||
+			new Set(ids.map((id) => id.toLowerCase())).size !== ids.length
+		) {
+			return res.status(400).json({
+				error: 'ids must contain 1 to 100 unique valid question IDs',
+			});
+		}
+
+		const questions = await questionRepository.findByIds(ids);
+		return res.status(200).json({
+			questions: questions
+				.filter(Boolean)
+				.map(({ _id, text, options, topic }) => ({ _id, text, options, topic })),
+		});
+	} catch (error) {
+		console.error('Failed to retrieve selected questions', error);
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
 router.post('/internal/answers', internalOnly, async (req, res) => {
 	try {
 		const { ids } = req.body || {};
@@ -80,6 +107,16 @@ router.post('/internal/answers', internalOnly, async (req, res) => {
 	}
 });
 
+router.get('/subjects', ...questionManager, async (req, res) => {
+	try {
+		const subjects = await questionRepository.listTopics();
+		return res.status(200).json({ subjects });
+	} catch (error) {
+		console.error('Failed to list question subjects', error);
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
 router.post('/', ...questionManager, async (req, res) => {
 	try {
 		const body = req.body || {};
@@ -89,6 +126,7 @@ router.post('/', ...questionManager, async (req, res) => {
 			correctIndex: body.correctIndex,
 			topic: body.topic,
 			createdBy: req.user.email,
+			createdByName: req.user.name,
 		});
 		const question = await questionRepository.create(questionInput);
 		return res.status(201).json(question);
@@ -179,6 +217,7 @@ router.put('/:id', ...questionManager, async (req, res) => {
 				: existingQuestion.correctIndex,
 			topic: Object.hasOwn(updates, 'topic') ? updates.topic : existingQuestion.topic,
 			createdBy: existingQuestion.createdBy,
+			createdByName: existingQuestion.createdByName,
 		});
 
 		const question = await questionRepository.update(req.params.id, validatedQuestion);

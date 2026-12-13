@@ -48,6 +48,18 @@ resource "aws_dynamodb_table" "quiz_assignments" {
     type = "S"
   }
 
+  attribute {
+    name = "createdAt"
+    type = "S"
+  }
+
+  global_secondary_index {
+    name            = "studentEmail-createdAt-index"
+    hash_key        = "studentEmail"
+    range_key       = "createdAt"
+    projection_type = "ALL"
+  }
+
   server_side_encryption {
     enabled = true
   }
