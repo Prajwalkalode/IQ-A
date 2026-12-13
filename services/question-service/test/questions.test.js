@@ -64,8 +64,12 @@ questionRepository.list = async ({ topic, page, limit }) => {
 		total: filtered.length,
 	};
 };
+questionRepository.listTopics = async () =>
+	[...new Set(questions.map((question) => question.topic).filter(Boolean))].sort();
 questionRepository.findById = async (id) =>
 	questions.find((question) => question._id === id.toLowerCase()) || null;
+questionRepository.findByIds = async (ids) =>
+	Promise.all(ids.map((id) => questionRepository.findById(id)));
 questionRepository.update = async (id, updates) => {
 	const existingQuestion = await questionRepository.findById(id);
 	if (!existingQuestion) {
@@ -89,7 +93,7 @@ questionRepository.deleteById = async (id) => {
 };
 
 const teacherToken = jwt.sign(
-	{ email: 'teacher@example.com', role: 'teacher' },
+	{ email: 'teacher@example.com', name: 'Question Teacher', role: 'teacher' },
 	process.env.JWT_SECRET,
 );
 const studentToken = jwt.sign(
@@ -114,6 +118,10 @@ describe('question-service HTTP routes', () => {
 
 	it('creates, filters, updates, and deletes questions with owner from token', async () => {
 		assert.deepEqual(await request(server.baseUrl, '/health'), {
+			status: 200,
+			body: { status: 'question-service ok' },
+		});
+		assert.deepEqual(await request(server.baseUrl, '/health/question'), {
 			status: 200,
 			body: { status: 'question-service ok' },
 		});
@@ -142,6 +150,7 @@ describe('question-service HTTP routes', () => {
 				correctIndex: 0,
 				topic: ' Geography ',
 				createdBy: 'attacker@example.com',
+				createdByName: 'Attacker',
 			},
 		});
 		assert.equal(created.status, 201);
@@ -149,7 +158,18 @@ describe('question-service HTTP routes', () => {
 		assert.equal(created.body.options[0], 'Paris');
 		assert.equal(created.body.topic, 'geography');
 		assert.equal(created.body.createdBy, 'teacher@example.com');
+		assert.equal(created.body.createdByName, 'Question Teacher');
 		const id = created.body._id;
+
+		assert.deepEqual(
+			await request(server.baseUrl, '/questions/subjects', { token: teacherToken }),
+			{ status: 200, body: { subjects: ['geography'] } },
+		);
+		assert.equal((await request(server.baseUrl, '/questions/subjects')).status, 401);
+		assert.equal(
+			(await request(server.baseUrl, '/questions/subjects', { token: studentToken })).status,
+			403,
+		);
 
 		const listed = await request(server.baseUrl, '/questions?topic=%20GEOGRAPHY%20', {
 			token: teacherToken,
@@ -168,11 +188,16 @@ describe('question-service HTTP routes', () => {
 		const updated = await request(server.baseUrl, `/questions/${id}`, {
 			method: 'PUT',
 			token: teacherToken,
-			body: { topic: ' History ', createdBy: 'attacker@example.com' },
+			body: {
+				topic: ' History ',
+				createdBy: 'attacker@example.com',
+				createdByName: 'Attacker',
+			},
 		});
 		assert.equal(updated.status, 200);
 		assert.equal(updated.body.topic, 'history');
 		assert.equal(updated.body.createdBy, 'teacher@example.com');
+		assert.equal(updated.body.createdByName, 'Question Teacher');
 		assert.equal((await request(server.baseUrl, '/questions/not-an-id', {
 			token: teacherToken,
 		})).status, 400);
@@ -213,6 +238,30 @@ describe('question-service HTTP routes', () => {
 		assert.equal(random.body.questions.length, 1);
 		assert.equal(random.body.available, 1);
 		assert.ok(!('correctIndex' in random.body.questions[0]));
+
+		const selected = await request(server.baseUrl, '/questions/internal/selected', {
+			method: 'POST',
+			internalKey: process.env.INTERNAL_API_KEY,
+			body: { ids: [random.body.questions[0]._id] },
+		});
+		assert.equal(selected.status, 200);
+		assert.deepEqual(selected.body.questions, [{
+			_id: random.body.questions[0]._id,
+			text: 'Two plus two?',
+			options: ['Four', 'Five'],
+			topic: 'math',
+		}]);
+		assert.ok(!('correctIndex' in selected.body.questions[0]));
+		assert.equal((await request(server.baseUrl, '/questions/internal/selected', {
+			method: 'POST',
+			body: { ids: [random.body.questions[0]._id] },
+		})).status, 401);
+
+		assert.equal((await request(server.baseUrl, '/questions/internal/selected', {
+			method: 'POST',
+			internalKey: process.env.INTERNAL_API_KEY,
+			body: { ids: ['invalid'] },
+		})).status, 400);
 
 		const count = await request(server.baseUrl, '/questions/internal/count?topic=%20MATH%20', {
 			internalKey: process.env.INTERNAL_API_KEY,

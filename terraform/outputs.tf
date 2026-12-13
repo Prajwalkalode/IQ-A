@@ -8,6 +8,16 @@ output "identity_users_table_arn" {
   value       = module.identity.users_table_arn
 }
 
+output "identity_refresh_tokens_table_name" {
+  description = "Name of the identity refresh tokens table."
+  value       = module.identity.refresh_tokens_table_name
+}
+
+output "identity_refresh_tokens_table_arn" {
+  description = "ARN of the identity refresh tokens table."
+  value       = module.identity.refresh_tokens_table_arn
+}
+
 output "question_questions_table_name" {
   description = "Name of the question questions table."
   value       = module.question.questions_table_name
@@ -58,9 +68,24 @@ output "identity_lambda_function_arn" {
   value       = module.identity_lambda.function_arn
 }
 
-output "identity_api_endpoint" {
-  description = "Invoke URL for the identity service API."
-  value       = module.identity_lambda.api_endpoint
+output "api_endpoint" {
+  description = "Invoke URL for the common public API Gateway."
+  value       = aws_apigatewayv2_api.common.api_endpoint
+}
+
+output "ui_bucket_name" {
+  description = "Private S3 bucket containing the built UI assets."
+  value       = aws_s3_bucket.ui.id
+}
+
+output "ui_cloudfront_distribution_id" {
+  description = "CloudFront distribution ID serving the UI."
+  value       = aws_cloudfront_distribution.ui.id
+}
+
+output "ui_url" {
+  description = "HTTPS URL for the hosted UI."
+  value       = "https://${aws_cloudfront_distribution.ui.domain_name}"
 }
 
 output "question_lambda_function_name" {
@@ -73,11 +98,6 @@ output "question_lambda_function_arn" {
   value       = module.question_lambda.function_arn
 }
 
-output "question_api_endpoint" {
-  description = "Invoke URL for the question service API."
-  value       = module.question_lambda.api_endpoint
-}
-
 output "quiz_lambda_function_name" {
   description = "Name of the quiz service Lambda function."
   value       = module.quiz_lambda.function_name
@@ -88,11 +108,6 @@ output "quiz_lambda_function_arn" {
   value       = module.quiz_lambda.function_arn
 }
 
-output "quiz_api_endpoint" {
-  description = "Invoke URL for the quiz service API."
-  value       = module.quiz_lambda.api_endpoint
-}
-
 output "submission_lambda_function_name" {
   description = "Name of the submission service Lambda function."
   value       = module.submission_lambda.function_name
@@ -101,9 +116,4 @@ output "submission_lambda_function_name" {
 output "submission_lambda_function_arn" {
   description = "ARN of the submission service Lambda function."
   value       = module.submission_lambda.function_arn
-}
-
-output "submission_api_endpoint" {
-  description = "Invoke URL for the submission service API."
-  value       = module.submission_lambda.api_endpoint
 }
