@@ -2,14 +2,18 @@ const assert = require('node:assert/strict');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const { after, before, beforeEach, describe, it } = require('node:test');
+const { createHash } = require('node:crypto');
 
 process.env.JWT_SECRET = 'identity-service-test-secret';
+process.env.INTERNAL_API_KEY = 'identity-service-test-internal-key';
 
 const userRepository = require('../src/repositories/userRepository');
+const refreshTokenRepository = require('../src/repositories/refreshTokenRepository');
 const app = require('../src/app');
 const { request, startServer } = require('../http-helper');
 
 const users = [];
+const refreshSessions = new Map();
 let server;
 let failFindOne = false;
 
@@ -38,6 +42,52 @@ userRepository.findByEmail = async (email) => {
 	}
 	return users.find((user) => user.email === email.toLowerCase()) || null;
 };
+userRepository.updatePassword = async (email, passwordHash) => {
+	const user = users.find((item) => item.email === email.toLowerCase());
+	if (!user) return null;
+	user.passwordHash = passwordHash;
+	user.updatedAt = new Date().toISOString();
+	return user;
+};
+userRepository.listStudents = async () =>
+	users
+		.filter((user) => user.role === 'student')
+		.map(({ name, email }) => ({ name, email }));
+userRepository.findStudentsByEmails = async (emails) =>
+	users
+		.filter((user) => user.role === 'student' && emails.includes(user.email))
+		.map(({ email }) => ({ email }));
+refreshTokenRepository.create = async (session) => {
+	refreshSessions.set(session.sessionId, { ...session });
+};
+refreshTokenRepository.findBySessionId = async (sessionId) => {
+	return refreshSessions.get(sessionId) || null;
+};
+refreshTokenRepository.rotate = async ({
+	sessionId,
+	currentTokenHash,
+	nextTokenHash,
+	now,
+	updatedAt,
+}) => {
+	const session = refreshSessions.get(sessionId);
+	if (!session || session.tokenHash !== currentTokenHash || session.expiresAt <= now) {
+		const error = new Error('Refresh token condition failed');
+		error.name = 'ConditionalCheckFailedException';
+		throw error;
+	}
+	session.tokenHash = nextTokenHash;
+	session.updatedAt = updatedAt;
+};
+refreshTokenRepository.revoke = async ({ sessionId, tokenHash }) => {
+	const session = refreshSessions.get(sessionId);
+	if (!session || session.tokenHash !== tokenHash) {
+		const error = new Error('Refresh token condition failed');
+		error.name = 'ConditionalCheckFailedException';
+		throw error;
+	}
+	refreshSessions.delete(sessionId);
+};
 
 describe('identity-service HTTP routes', () => {
 	before(async () => {
@@ -50,11 +100,16 @@ describe('identity-service HTTP routes', () => {
 
 	beforeEach(() => {
 		users.length = 0;
+		refreshSessions.clear();
 		failFindOne = false;
 	});
 
 	it('health check and student signup keep role server-controlled', async () => {
 		assert.deepEqual(await request(server.baseUrl, '/health'), {
+			status: 200,
+			body: { status: 'identity-service ok' },
+		});
+		assert.deepEqual(await request(server.baseUrl, '/health/identity'), {
 			status: 200,
 			body: { status: 'identity-service ok' },
 		});
@@ -80,6 +135,21 @@ describe('identity-service HTTP routes', () => {
 		assert.equal(users[0].email, 'student@example.com');
 		assert.ok(!('passwordHash' in signup.body));
 
+		const studentToken = jwt.sign(
+			{ email: 'student@example.com', role: 'student' },
+			process.env.JWT_SECRET,
+		);
+		assert.deepEqual(await request(server.baseUrl, '/auth/profile', {
+			token: studentToken,
+		}), {
+			status: 200,
+			body: {
+				name: 'Student',
+				email: 'student@example.com',
+				role: 'student',
+			},
+		});
+
 		const duplicate = await request(server.baseUrl, '/auth/signup', {
 			method: 'POST',
 			body: { email: 'student@example.com', password: 'Pass12345', name: 'Again' },
@@ -95,6 +165,7 @@ describe('identity-service HTTP routes', () => {
 			passwordHash,
 			name: 'Teacher',
 			role: 'teacher',
+			gender: 'female',
 			createdAt: new Date().toISOString(),
 			updatedAt: new Date().toISOString(),
 		});
@@ -115,14 +186,148 @@ describe('identity-service HTTP routes', () => {
 		assert.equal(login.status, 200);
 		const claims = jwt.verify(login.body.token, process.env.JWT_SECRET);
 		assert.equal(claims.email, 'teacher@example.com');
+		assert.equal(claims.name, 'Teacher');
 		assert.equal(claims.role, 'teacher');
 		assert.equal(typeof claims.exp, 'number');
+		assert.equal(login.body.expiresIn, 3600);
+		assert.match(login.body.refreshToken, /^[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/i);
+		const refreshHash = createHash('sha256')
+			.update(login.body.refreshToken)
+			.digest('hex');
+		assert.equal(
+			refreshSessions.get(login.body.refreshToken.split('.')[0]).tokenHash,
+			refreshHash,
+		);
 		assert.equal((await request(server.baseUrl, '/auth/me')).status, 401);
 		assert.deepEqual(await request(server.baseUrl, '/auth/me', { token: login.body.token }), {
 			status: 200,
 			body: { email: 'teacher@example.com', role: 'teacher' },
 		});
 		assert.equal((await request(server.baseUrl, '/auth/me', { token: 'invalid' })).status, 401);
+
+		assert.deepEqual(await request(server.baseUrl, '/auth/profile', {
+			token: login.body.token,
+		}), {
+			status: 200,
+			body: {
+				name: 'Teacher',
+				email: 'teacher@example.com',
+				role: 'teacher',
+				gender: 'female',
+			},
+		});
+		assert.equal((await request(server.baseUrl, '/auth/profile')).status, 401);
+
+		failFindOne = true;
+		assert.deepEqual(await request(server.baseUrl, '/auth/profile', {
+			token: login.body.token,
+		}), {
+			status: 500,
+			body: { error: 'Internal server error' },
+		});
+	});
+
+	it('checks an account email and updates a password temporarily without verification', async () => {
+		users.push({
+			email: 'student@example.com',
+			name: 'Student',
+			role: 'student',
+			passwordHash: await bcrypt.hash('OldPassword123', 10),
+		});
+
+		assert.deepEqual(await request(server.baseUrl, '/auth/password/check', {
+			method: 'POST',
+			body: { email: 'STUDENT@example.com' },
+		}), {
+			status: 200,
+			body: { exists: true },
+		});
+		assert.deepEqual(await request(server.baseUrl, '/auth/password/check', {
+			method: 'POST',
+			body: { email: 'missing@example.com' },
+		}), {
+			status: 200,
+			body: { exists: false },
+		});
+
+		const reset = await request(server.baseUrl, '/auth/password/reset', {
+			method: 'POST',
+			body: { email: 'STUDENT@example.com', password: 'NewPassword123' },
+		});
+		assert.equal(reset.status, 200);
+		assert.deepEqual(reset.body, { message: 'Password updated' });
+		assert.equal(
+			await bcrypt.compare('NewPassword123', users[0].passwordHash),
+			true,
+		);
+	});
+
+	it('limits the student roster to teachers and admins and returns no credential data', async () => {
+		users.push(
+			{
+				email: 'teacher@example.com',
+				name: 'Teacher',
+				role: 'teacher',
+				passwordHash: 'teacher-secret',
+			},
+			{
+				email: 'student@example.com',
+				name: 'Student',
+				role: 'student',
+				passwordHash: 'student-secret',
+			},
+		);
+		const teacherToken = jwt.sign(
+			{ email: 'teacher@example.com', role: 'teacher' },
+			process.env.JWT_SECRET,
+		);
+		const studentToken = jwt.sign(
+			{ email: 'student@example.com', role: 'student' },
+			process.env.JWT_SECRET,
+		);
+
+		assert.equal((await request(server.baseUrl, '/auth/students')).status, 401);
+		assert.equal((await request(server.baseUrl, '/auth/students', {
+			token: studentToken,
+		})).status, 403);
+		assert.deepEqual(await request(server.baseUrl, '/auth/students', {
+			token: teacherToken,
+		}), {
+			status: 200,
+			body: { students: [{ name: 'Student', email: 'student@example.com' }] },
+		});
+		assert.deepEqual(await request(server.baseUrl, '/auth/students/verify', {
+			method: 'POST',
+			token: teacherToken,
+			body: {
+				studentEmails: ['STUDENT@example.com', 'teacher@example.com'],
+			},
+		}), {
+			status: 200,
+			body: { registeredEmails: ['student@example.com'] },
+		});
+		assert.equal((await request(server.baseUrl, '/auth/students/verify', {
+			method: 'POST',
+			token: studentToken,
+			body: { studentEmails: ['student@example.com'] },
+		})).status, 403);
+		assert.equal((await request(server.baseUrl, '/auth/students/verify', {
+			method: 'POST',
+			token: teacherToken,
+			body: { studentEmails: ['STUDENT@example.com', 'student@example.com'] },
+		})).status, 400);
+		assert.deepEqual(await request(server.baseUrl, '/auth/teachers/resolve', {
+			method: 'POST',
+			internalKey: process.env.INTERNAL_API_KEY,
+			body: { emails: ['TEACHER@example.com', 'student@example.com'] },
+		}), {
+			status: 200,
+			body: { teachers: [{ email: 'teacher@example.com', name: 'Teacher' }] },
+		});
+		assert.equal((await request(server.baseUrl, '/auth/teachers/resolve', {
+			method: 'POST',
+			body: { emails: ['teacher@example.com'] },
+		})).status, 401);
 	});
 
 	it('admin alone can create teacher accounts and errors stay sanitized', async () => {
@@ -140,13 +345,35 @@ describe('identity-service HTTP routes', () => {
 			body: { email: 'teacher@example.com', password: 'Pass12345', name: 'Teacher' },
 		})).status, 403);
 
-		const created = await request(server.baseUrl, '/auth/teachers', {
+		assert.equal((await request(server.baseUrl, '/auth/teachers', {
 			method: 'POST',
 			token: adminToken,
 			body: { email: 'teacher@example.com', password: 'Pass12345', name: 'Teacher' },
+		})).status, 400);
+		assert.equal((await request(server.baseUrl, '/auth/teachers', {
+			method: 'POST',
+			token: adminToken,
+			body: {
+				email: 'teacher@example.com',
+				password: 'Pass12345',
+				name: 'Teacher',
+				gender: 'unspecified',
+			},
+		})).status, 400);
+
+		const created = await request(server.baseUrl, '/auth/teachers', {
+			method: 'POST',
+			token: adminToken,
+			body: {
+				email: 'teacher@example.com',
+				password: 'Pass12345',
+				name: 'Teacher',
+				gender: 'other',
+			},
 		});
 		assert.equal(created.status, 201);
 		assert.equal(users[0].role, 'teacher');
+		assert.equal(users[0].gender, 'other');
 
 		failFindOne = true;
 		const failedLogin = await request(server.baseUrl, '/auth/login', {
@@ -157,5 +384,87 @@ describe('identity-service HTTP routes', () => {
 			status: 500,
 			body: { error: 'Internal server error' },
 		});
+	});
+
+	it('rotates refresh tokens and rejects a previously used token', async () => {
+		users.push({
+			_id: '000000000000000000000003',
+			email: 'student@example.com',
+			passwordHash: await bcrypt.hash('StudentPass123', 10),
+			name: 'Student',
+			role: 'student',
+			createdAt: new Date().toISOString(),
+			updatedAt: new Date().toISOString(),
+		});
+		const login = await request(server.baseUrl, '/auth/login', {
+			method: 'POST',
+			body: { email: 'student@example.com', password: 'StudentPass123' },
+		});
+		const sessionId = login.body.refreshToken.split('.')[0];
+		const absoluteExpiry = refreshSessions.get(sessionId).expiresAt;
+		users[0].role = 'teacher';
+
+		const refreshed = await request(server.baseUrl, '/auth/refresh', {
+			method: 'POST',
+			body: { refreshToken: login.body.refreshToken },
+		});
+
+		assert.equal(refreshed.status, 200);
+		assert.equal(refreshed.body.expiresIn, 3600);
+		assert.notEqual(refreshed.body.token, login.body.token);
+		assert.notEqual(refreshed.body.refreshToken, login.body.refreshToken);
+		assert.equal(
+			jwt.verify(refreshed.body.token, process.env.JWT_SECRET).role,
+			'teacher',
+		);
+		assert.equal(
+			jwt.verify(refreshed.body.token, process.env.JWT_SECRET).name,
+			'Student',
+		);
+		assert.equal(refreshSessions.get(sessionId).expiresAt, absoluteExpiry);
+		assert.equal((await request(server.baseUrl, '/auth/refresh', {
+			method: 'POST',
+			body: { refreshToken: login.body.refreshToken },
+		})).status, 401);
+		assert.equal((await request(server.baseUrl, '/auth/refresh', {
+			method: 'POST',
+			body: { refreshToken: refreshed.body.refreshToken },
+		})).status, 200);
+	});
+
+	it('rejects expired refresh sessions and revokes refresh credentials on logout', async () => {
+		users.push({
+			_id: '000000000000000000000004',
+			email: 'student@example.com',
+			passwordHash: await bcrypt.hash('StudentPass123', 10),
+			name: 'Student',
+			role: 'student',
+			createdAt: new Date().toISOString(),
+			updatedAt: new Date().toISOString(),
+		});
+		const login = await request(server.baseUrl, '/auth/login', {
+			method: 'POST',
+			body: { email: 'student@example.com', password: 'StudentPass123' },
+		});
+		const sessionId = login.body.refreshToken.split('.')[0];
+		refreshSessions.get(sessionId).expiresAt = Math.floor(Date.now() / 1000) - 1;
+		assert.equal((await request(server.baseUrl, '/auth/refresh', {
+			method: 'POST',
+			body: { refreshToken: login.body.refreshToken },
+		})).status, 401);
+
+		refreshSessions.get(sessionId).expiresAt = Math.floor(Date.now() / 1000) + 60;
+		assert.deepEqual(await request(server.baseUrl, '/auth/logout', {
+			method: 'POST',
+			body: { refreshToken: login.body.refreshToken },
+		}), { status: 204, body: undefined });
+		assert.equal((await request(server.baseUrl, '/auth/refresh', {
+			method: 'POST',
+			body: { refreshToken: login.body.refreshToken },
+		})).status, 401);
+		assert.deepEqual(await request(server.baseUrl, '/auth/logout', {
+			method: 'POST',
+			body: { refreshToken: login.body.refreshToken },
+		}), { status: 204, body: undefined });
 	});
 });
