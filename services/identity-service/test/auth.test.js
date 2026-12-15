@@ -6,14 +6,17 @@ const { createHash } = require('node:crypto');
 
 process.env.JWT_SECRET = 'identity-service-test-secret';
 process.env.INTERNAL_API_KEY = 'identity-service-test-internal-key';
+process.env.ORGANIZATIONS_TABLE = 'organizations-test';
 
 const userRepository = require('../src/repositories/userRepository');
 const refreshTokenRepository = require('../src/repositories/refreshTokenRepository');
+const organizationRepository = require('../src/repositories/organizationRepository');
 const app = require('../src/app');
 const { request, startServer } = require('../http-helper');
 
 const users = [];
 const refreshSessions = new Map();
+const organizations = [];
 let server;
 let failFindOne = false;
 
@@ -48,6 +51,52 @@ userRepository.updatePassword = async (email, passwordHash) => {
 	user.passwordHash = passwordHash;
 	user.updatedAt = new Date().toISOString();
 	return user;
+};
+userRepository.updateAccount = async (email, updates) => {
+	const user = users.find((item) => item.email === email.toLowerCase());
+	if (!user) return null;
+	Object.assign(user, updates, { updatedAt: new Date().toISOString() });
+	return user;
+};
+userRepository.remove = async (email) => {
+	const index = users.findIndex((item) => item.email === email.toLowerCase());
+	if (index < 0) return null;
+	return users.splice(index, 1)[0];
+};
+userRepository.listByRole = async (role) =>
+	users.filter((user) => user.role === role);
+organizationRepository.create = async (organization) => {
+	if (organizations.some((item) => item.organizationId === organization.organizationId)) {
+		return null;
+	}
+	const now = new Date().toISOString();
+	const created = {
+		...organization,
+		status: organization.status || 'active',
+		createdAt: now,
+		updatedAt: now,
+	};
+	organizations.push(created);
+	return created;
+};
+organizationRepository.findById = async (organizationId) =>
+	organizations.find((item) => item.organizationId === organizationId.toLowerCase()) || null;
+organizationRepository.list = async () =>
+	organizations.slice();
+organizationRepository.update = async (organizationId, updates) => {
+	const organization = organizations.find(
+		(item) => item.organizationId === organizationId.toLowerCase(),
+	);
+	if (!organization) return null;
+	Object.assign(organization, updates, { updatedAt: new Date().toISOString() });
+	return organization;
+};
+organizationRepository.remove = async (organizationId) => {
+	const index = organizations.findIndex(
+		(item) => item.organizationId === organizationId.toLowerCase(),
+	);
+	if (index < 0) return null;
+	return organizations.splice(index, 1)[0];
 };
 userRepository.listStudents = async () =>
 	users
@@ -101,6 +150,7 @@ describe('identity-service HTTP routes', () => {
 	beforeEach(() => {
 		users.length = 0;
 		refreshSessions.clear();
+		organizations.length = 0;
 		failFindOne = false;
 	});
 
@@ -330,6 +380,86 @@ describe('identity-service HTTP routes', () => {
 		})).status, 401);
 	});
 
+	it('allows product admins to create, list, update, and delete organizations', async () => {
+		const adminToken = jwt.sign(
+			{ email: 'admin@example.com', role: 'admin' },
+			process.env.JWT_SECRET,
+		);
+		const created = await request(server.baseUrl, '/auth/organizations', {
+			method: 'POST',
+			token: adminToken,
+			body: { organizationId: 'org-one', name: 'Organization One' },
+		});
+		assert.equal(created.status, 201);
+		assert.equal(created.body.organizationId, 'org-one');
+
+		const listed = await request(server.baseUrl, '/auth/organizations', {
+			token: adminToken,
+		});
+		assert.equal(listed.status, 200);
+		assert.equal(listed.body.length, 1);
+
+		const updated = await request(server.baseUrl, '/auth/organizations/org-one', {
+			method: 'PATCH',
+			token: adminToken,
+			body: { name: 'Organization One Updated', status: 'inactive' },
+		});
+		assert.equal(updated.status, 200);
+		assert.equal(updated.body.name, 'Organization One Updated');
+		assert.equal(updated.body.status, 'inactive');
+
+		const removed = await request(server.baseUrl, '/auth/organizations/org-one', {
+			method: 'DELETE',
+			token: adminToken,
+		});
+		assert.equal(removed.status, 200);
+		assert.deepEqual(removed.body, { message: 'Organization deleted' });
+	});
+
+	it('allows product admins to list, update, and delete organization admins', async () => {
+		const adminToken = jwt.sign(
+			{ email: 'admin@example.com', role: 'admin' },
+			process.env.JWT_SECRET,
+		);
+		await organizationRepository.create({
+			organizationId: 'org-one',
+			name: 'Organization One',
+		});
+		const created = await request(server.baseUrl, '/auth/org-admins', {
+			method: 'POST',
+			token: adminToken,
+			body: {
+				email: 'org-admin@example.com',
+				password: 'Pass12345',
+				name: 'Organization Admin',
+				organizationId: 'org-one',
+			},
+		});
+		assert.equal(created.status, 201);
+
+		const listed = await request(server.baseUrl, '/auth/organizations/org-one/org-admins', {
+			token: adminToken,
+		});
+		assert.equal(listed.status, 200);
+		assert.equal(listed.body.orgAdmins.length, 1);
+		assert.equal(listed.body.orgAdmins[0].email, 'org-admin@example.com');
+
+		const updated = await request(server.baseUrl, '/auth/org-admins/org-admin@example.com', {
+			method: 'PATCH',
+			token: adminToken,
+			body: { name: 'Updated Organization Admin' },
+		});
+		assert.equal(updated.status, 200);
+		assert.equal(updated.body.name, 'Updated Organization Admin');
+
+		const removed = await request(server.baseUrl, '/auth/org-admins/org-admin@example.com', {
+			method: 'DELETE',
+			token: adminToken,
+		});
+		assert.equal(removed.status, 200);
+		assert.deepEqual(removed.body, { message: 'Organization admin deleted' });
+	});
+
 	it('creates organization-scoped roles with product and organization authority', async () => {
 		const adminToken = jwt.sign(
 			{ email: 'admin@example.com', role: 'admin' },
@@ -347,6 +477,10 @@ describe('identity-service HTTP routes', () => {
 			{ email: 'student@example.com', role: 'student' },
 			process.env.JWT_SECRET,
 		);
+		await organizationRepository.create({
+			organizationId: 'org-one',
+			name: 'Organization One',
+		});
 
 		assert.equal((await request(server.baseUrl, '/auth/org-admins', {
 			method: 'POST',

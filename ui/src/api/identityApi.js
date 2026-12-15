@@ -265,3 +265,155 @@ export async function resetUserPassword(email, password) {
   }
   return body
 }
+
+function isOrganization(value) {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof value.organizationId === 'string' &&
+    typeof value.name === 'string' &&
+    ['active', 'inactive'].includes(value.status)
+  )
+}
+
+function isOrganizationAdmin(value) {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof value.email === 'string' &&
+    typeof value.name === 'string' &&
+    typeof value.organizationId === 'string' &&
+    value.role === 'org_admin'
+  )
+}
+
+async function organizationRequest(token, url, operation, options = {}) {
+  let response
+  try {
+    response = await fetch(url, {
+      ...options,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...options.headers,
+      },
+    })
+  } catch {
+    throw new UserFacingError(getNetworkErrorMessage(operation))
+  }
+  const body = await readJsonBody(response, operation)
+  if (!response.ok) {
+    throwApiError(response, operation)
+  }
+  return body
+}
+
+export async function listOrganizations(token) {
+  const url = resolveApiEndpoint(apiConfig, 'authOrganizations')
+  const body = await organizationRequest(token, url, 'organizationAdmin')
+  if (
+    !Array.isArray(body) ||
+    body.some((organization) => !isOrganization(organization))
+  ) {
+    throw new UserFacingError(getUnexpectedResponseMessage('organizationAdmin'))
+  }
+  return body
+}
+
+export async function createOrganization(token, input) {
+  const url = resolveApiEndpoint(apiConfig, 'authOrganizations')
+  const body = await organizationRequest(token, url, 'organizationAdmin', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+  if (!isOrganization(body)) {
+    throw new UserFacingError(getUnexpectedResponseMessage('organizationAdmin'))
+  }
+  return body
+}
+
+export async function updateOrganization(token, organizationId, updates) {
+  const baseUrl = resolveApiEndpoint(apiConfig, 'authOrganizations')
+  const body = await organizationRequest(
+    token,
+    `${baseUrl}/${encodeURIComponent(organizationId)}`,
+    'organizationAdmin',
+    { method: 'PATCH', body: JSON.stringify(updates) },
+  )
+  if (!isOrganization(body)) {
+    throw new UserFacingError(getUnexpectedResponseMessage('organizationAdmin'))
+  }
+  return body
+}
+
+export async function deleteOrganization(token, organizationId) {
+  const baseUrl = resolveApiEndpoint(apiConfig, 'authOrganizations')
+  return organizationRequest(
+    token,
+    `${baseUrl}/${encodeURIComponent(organizationId)}`,
+    'organizationAdmin',
+    { method: 'DELETE' },
+  )
+}
+
+export async function listOrganizationAdmins(token, organizationId) {
+  const baseUrl = resolveApiEndpoint(apiConfig, 'authOrganizations')
+  const body = await organizationRequest(
+    token,
+    `${baseUrl}/${encodeURIComponent(organizationId)}/org-admins`,
+    'organizationAdmin',
+  )
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    !Array.isArray(body.orgAdmins) ||
+    body.orgAdmins.some((admin) => (
+      typeof admin.email !== 'string' ||
+      typeof admin.name !== 'string' ||
+      typeof admin.organizationId !== 'string'
+    ))
+  ) {
+    throw new UserFacingError(getUnexpectedResponseMessage('organizationAdmin'))
+  }
+  return body.orgAdmins
+}
+
+export async function createOrganizationAdmin(token, input) {
+  const url = resolveApiEndpoint(apiConfig, 'authOrgAdmins')
+  const body = await organizationRequest(token, url, 'organizationAdmin', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    body.message !== 'Organization admin created'
+  ) {
+    throw new UserFacingError(getUnexpectedResponseMessage('organizationAdmin'))
+  }
+  return body
+}
+
+export async function updateOrganizationAdmin(token, email, updates) {
+  const baseUrl = resolveApiEndpoint(apiConfig, 'authOrgAdmins')
+  const body = await organizationRequest(
+    token,
+    `${baseUrl}/${encodeURIComponent(email)}`,
+    'organizationAdmin',
+    { method: 'PATCH', body: JSON.stringify(updates) },
+  )
+  if (!isOrganizationAdmin(body)) {
+    throw new UserFacingError(getUnexpectedResponseMessage('organizationAdmin'))
+  }
+  return body
+}
+
+export async function deleteOrganizationAdmin(token, email) {
+  const baseUrl = resolveApiEndpoint(apiConfig, 'authOrgAdmins')
+  return organizationRequest(
+    token,
+    `${baseUrl}/${encodeURIComponent(email)}`,
+    'organizationAdmin',
+    { method: 'DELETE' },
+  )
+}

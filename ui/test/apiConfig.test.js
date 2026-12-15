@@ -12,6 +12,8 @@ describe('API configuration', () => {
     assert.equal(resolveApiEndpoint(config, 'authProfile'), 'https://api.example.com/auth/profile')
     assert.equal(resolveApiEndpoint(config, 'authStudents'), 'https://api.example.com/auth/students')
     assert.equal(resolveApiEndpoint(config, 'authLogout'), 'https://api.example.com/auth/logout')
+    assert.equal(resolveApiEndpoint(config, 'authOrganizations'), 'https://api.example.com/auth/organizations')
+    assert.equal(resolveApiEndpoint(config, 'authOrgAdmins'), 'https://api.example.com/auth/org-admins')
     assert.equal(resolveApiEndpoint(config, 'authPasswordCheck'), 'https://api.example.com/auth/password/check')
     assert.equal(resolveApiEndpoint(config, 'authPasswordReset'), 'https://api.example.com/auth/password/reset')
     assert.equal(resolveApiEndpoint(config, 'questions'), 'https://api.example.com/questions')

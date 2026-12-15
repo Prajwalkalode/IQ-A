@@ -104,6 +104,10 @@
   font-size: 22px;
 }
 
+.product-admin-panel {
+  margin-top: 18px;
+}
+
 .quiz-management-panel .quiz-selection-count {
   margin-top: -8px;
 }

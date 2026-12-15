@@ -6,14 +6,18 @@ const {
 	PutCommand,
 	QueryCommand,
 	UpdateCommand,
+	ScanCommand,
+	DeleteCommand,
 } = require('@aws-sdk/lib-dynamodb');
 const { mockClient } = require('aws-sdk-client-mock');
 
 process.env.AWS_REGION = 'ap-south-1';
 process.env.USERS_TABLE = 'users-test';
+process.env.ORGANIZATIONS_TABLE = 'organizations-test';
 
 const documentClientMock = mockClient(DynamoDBDocumentClient);
 const userRepository = require('../src/repositories/userRepository');
+const organizationRepository = require('../src/repositories/organizationRepository');
 
 beforeEach(() => {
 	documentClientMock.reset();
@@ -21,6 +25,42 @@ beforeEach(() => {
 
 after(() => {
 	documentClientMock.restore();
+});
+
+describe('organization repository', () => {
+	it('conditionally creates, lists, updates, and deletes organizations', async () => {
+		documentClientMock.on(PutCommand).resolves({});
+		const created = await organizationRepository.create({
+			organizationId: 'org-one',
+			name: 'Organization One',
+		});
+		assert.equal(created.organizationId, 'org-one');
+		assert.equal(created.status, 'active');
+		assert.equal(
+			documentClientMock.commandCalls(PutCommand)[0].args[0].input.ConditionExpression,
+			'attribute_not_exists(#organizationId)',
+		);
+
+		documentClientMock.on(ScanCommand).resolves({
+			Items: [created],
+		});
+		const listed = await organizationRepository.list();
+		assert.deepEqual(listed, [created]);
+
+		documentClientMock.on(UpdateCommand).resolves({
+			Attributes: { ...created, name: 'Updated Organization', status: 'inactive' },
+		});
+		const updated = await organizationRepository.update('org-one', {
+			name: 'Updated Organization',
+			status: 'inactive',
+		});
+		assert.equal(updated.name, 'Updated Organization');
+		assert.equal(updated.status, 'inactive');
+
+		documentClientMock.on(DeleteCommand).resolves({ Attributes: created });
+		const removed = await organizationRepository.remove('org-one');
+		assert.equal(removed.organizationId, 'org-one');
+	});
 });
 
 describe('user repository', () => {

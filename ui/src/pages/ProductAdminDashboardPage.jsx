@@ -1,31 +1,238 @@
+import { useEffect, useState } from 'react'
+import {
+  createOrganization,
+  createOrganizationAdmin,
+  deleteOrganization,
+  deleteOrganizationAdmin,
+  listOrganizationAdmins,
+  listOrganizations,
+  updateOrganization,
+  updateOrganizationAdmin,
+} from '../api/identityApi'
+import { getUserFacingMessage } from '../api/userFacingErrors'
 import AccountMenu from '../components/AccountMenu'
 import Brand from '../components/Brand'
+import LoadingSpinner from '../components/LoadingSpinner'
 import SiteFooter from '../components/SiteFooter'
 import '../styles/dashboard.css'
 import '../styles/landing.css'
+import '../styles/question-builder.css'
+import '../styles/quiz-management.css'
 
-const productAdminActions = [
-  {
-    number: '01',
-    eyebrow: 'ORGANIZATION SETUP',
-    title: 'Create organization',
-    description: 'Set up a new organization and its initial organization details.',
-  },
-  {
-    number: '02',
-    eyebrow: 'PLATFORM MANAGEMENT',
-    title: 'Manage organizations',
-    description: 'Review organization status, lifecycle, and organization-level settings.',
-  },
-  {
-    number: '03',
-    eyebrow: 'ACCOUNT PROVISIONING',
-    title: 'Create organization admin',
-    description: 'Create the org_admin account that will manage one organization.',
-  },
-]
+function ProductAdminDashboardPage({ profile, token, onLogout }) {
+  const [organizations, setOrganizations] = useState([])
+  const [selectedOrganizationId, setSelectedOrganizationId] = useState('')
+  const [orgAdmins, setOrgAdmins] = useState([])
+  const [activePanel, setActivePanel] = useState('')
+  const [isLoadingOrganizations, setIsLoadingOrganizations] = useState(true)
+  const [isLoadingOrgAdmins, setIsLoadingOrgAdmins] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
+  const [errorMessage, setErrorMessage] = useState('')
+  const [successMessage, setSuccessMessage] = useState('')
+  const [organizationForm, setOrganizationForm] = useState({
+    organizationId: '',
+    name: '',
+    status: 'active',
+  })
+  const [editOrganization, setEditOrganization] = useState(null)
+  const [orgAdminForm, setOrgAdminForm] = useState({
+    name: '',
+    email: '',
+    password: '',
+  })
+  const [editOrgAdmin, setEditOrgAdmin] = useState(null)
 
-function ProductAdminDashboardPage({ profile, onLogout }) {
+  useEffect(() => {
+    let active = true
+    listOrganizations(token)
+      .then((loaded) => {
+        if (!active) return
+        setOrganizations(loaded)
+        if (loaded.length > 0) {
+          setSelectedOrganizationId((current) => current || loaded[0].organizationId)
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setErrorMessage(getUserFacingMessage(error, "We couldn't load organizations right now."))
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingOrganizations(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [token])
+
+  useEffect(() => {
+    if (activePanel !== 'orgAdmins' || !selectedOrganizationId) {
+      return undefined
+    }
+    let active = true
+    listOrganizationAdmins(token, selectedOrganizationId)
+      .then((loaded) => {
+        if (active) setOrgAdmins(loaded)
+      })
+      .catch((error) => {
+        if (active) {
+          setOrgAdmins([])
+          setErrorMessage(getUserFacingMessage(error, "We couldn't load organization admins."))
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingOrgAdmins(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [activePanel, selectedOrganizationId, token])
+
+  const openPanel = (panel) => {
+    setActivePanel((current) => (current === panel ? '' : panel))
+    if (panel === 'orgAdmins' && selectedOrganizationId) {
+      setIsLoadingOrgAdmins(true)
+    }
+    setErrorMessage('')
+    setSuccessMessage('')
+  }
+
+  const createOrganizationRecord = async (event) => {
+    event.preventDefault()
+    setIsSaving(true)
+    setErrorMessage('')
+    setSuccessMessage('')
+    try {
+      const created = await createOrganization(token, organizationForm)
+      setOrganizations((current) => [created, ...current])
+      setSelectedOrganizationId(created.organizationId)
+      setOrganizationForm({ organizationId: '', name: '', status: 'active' })
+      setSuccessMessage(`Created ${created.name}.`)
+    } catch (error) {
+      setErrorMessage(getUserFacingMessage(error, "We couldn't create the organization."))
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const saveOrganizationEdit = async (event) => {
+    event.preventDefault()
+    if (!editOrganization) return
+    setIsSaving(true)
+    setErrorMessage('')
+    setSuccessMessage('')
+    try {
+      const updated = await updateOrganization(
+        token,
+        editOrganization.organizationId,
+        { name: editOrganization.name, status: editOrganization.status },
+      )
+      setOrganizations((current) =>
+        current.map((organization) =>
+          organization.organizationId === updated.organizationId ? updated : organization,
+        ),
+      )
+      setEditOrganization(null)
+      setSuccessMessage(`Updated ${updated.name}.`)
+    } catch (error) {
+      setErrorMessage(getUserFacingMessage(error, "We couldn't update the organization."))
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const removeOrganization = async (organization) => {
+    setIsSaving(true)
+    setErrorMessage('')
+    setSuccessMessage('')
+    try {
+      await deleteOrganization(token, organization.organizationId)
+      setOrganizations((current) =>
+        current.filter((item) => item.organizationId !== organization.organizationId),
+      )
+      if (selectedOrganizationId === organization.organizationId) {
+        setSelectedOrganizationId('')
+      }
+      setSuccessMessage(`Deleted ${organization.name}.`)
+    } catch (error) {
+      setErrorMessage(getUserFacingMessage(error, "We couldn't delete the organization."))
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const loadOrgAdmins = async (organizationId = selectedOrganizationId) => {
+    if (!organizationId) return
+    setIsLoadingOrgAdmins(true)
+    setErrorMessage('')
+    try {
+      setOrgAdmins(await listOrganizationAdmins(token, organizationId))
+    } catch (error) {
+      setOrgAdmins([])
+      setErrorMessage(getUserFacingMessage(error, "We couldn't load organization admins."))
+    } finally {
+      setIsLoadingOrgAdmins(false)
+    }
+  }
+
+  const createOrgAdmin = async (event) => {
+    event.preventDefault()
+    if (!selectedOrganizationId) return
+    setIsSaving(true)
+    setErrorMessage('')
+    setSuccessMessage('')
+    try {
+      await createOrganizationAdmin(token, {
+        ...orgAdminForm,
+        organizationId: selectedOrganizationId,
+      })
+      setOrgAdminForm({ name: '', email: '', password: '' })
+      await loadOrgAdmins(selectedOrganizationId)
+      setSuccessMessage('Organization admin created.')
+    } catch (error) {
+      setErrorMessage(getUserFacingMessage(error, "We couldn't create the organization admin."))
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const saveOrgAdminEdit = async (event) => {
+    event.preventDefault()
+    if (!editOrgAdmin) return
+    setIsSaving(true)
+    setErrorMessage('')
+    setSuccessMessage('')
+    try {
+      const updates = { name: editOrgAdmin.name }
+      if (editOrgAdmin.password) updates.password = editOrgAdmin.password
+      const updated = await updateOrganizationAdmin(token, editOrgAdmin.email, updates)
+      setOrgAdmins((current) =>
+        current.map((admin) => (admin.email === updated.email ? updated : admin)),
+      )
+      setEditOrgAdmin(null)
+      setSuccessMessage('Organization admin updated.')
+    } catch (error) {
+      setErrorMessage(getUserFacingMessage(error, "We couldn't update the organization admin."))
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const removeOrgAdmin = async (admin) => {
+    setIsSaving(true)
+    setErrorMessage('')
+    setSuccessMessage('')
+    try {
+      await deleteOrganizationAdmin(token, admin.email)
+      setOrgAdmins((current) => current.filter((item) => item.email !== admin.email))
+      setSuccessMessage(`Deleted ${admin.name}.`)
+    } catch (error) {
+      setErrorMessage(getUserFacingMessage(error, "We couldn't delete the organization admin."))
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
   return (
     <div className="page-shell dashboard-shell">
       <header className="dashboard-header">
@@ -49,19 +256,337 @@ function ProductAdminDashboardPage({ profile, onLogout }) {
           <span className="dashboard-welcome-mark" aria-hidden="true">IQ-A</span>
         </section>
 
+        {errorMessage ? <p className="question-error" role="alert">{errorMessage}</p> : null}
+        {successMessage ? <p className="question-feedback question-feedback-success" role="status">{successMessage}</p> : null}
+
         <section className="dashboard-grid" aria-label="Product admin tools">
-          {productAdminActions.map((action) => (
-            <article className="dashboard-card" key={action.number}>
-              <div className="dashboard-card-topline">
-                <span className="dashboard-card-number">{action.number}</span>
-                <span className="dashboard-placeholder-tag">Coming soon</span>
-              </div>
-              <p className="dashboard-card-eyebrow">{action.eyebrow}</p>
-              <h2>{action.title}</h2>
-              <p>{action.description}</p>
-            </article>
-          ))}
+          <article className="dashboard-card">
+            <div className="dashboard-card-topline">
+              <span className="dashboard-card-number">01</span>
+              <span className="dashboard-placeholder-tag">Available</span>
+            </div>
+            <p className="dashboard-card-eyebrow">ORGANIZATION SETUP</p>
+            <h2>Create organization</h2>
+            <p>Set up a new organization and its initial organization details.</p>
+            <button className="button button-primary" type="button" onClick={() => openPanel('create')}>
+              {activePanel === 'create' ? 'Close' : 'Create'}
+            </button>
+          </article>
+
+          <article className="dashboard-card">
+            <div className="dashboard-card-topline">
+              <span className="dashboard-card-number">02</span>
+              <span className="dashboard-placeholder-tag">Available</span>
+            </div>
+            <p className="dashboard-card-eyebrow">PLATFORM MANAGEMENT</p>
+            <h2>Manage organizations</h2>
+            <p>Review organization status, lifecycle, and organization-level settings.</p>
+            <button className="button button-primary" type="button" onClick={() => openPanel('organizations')}>
+              {activePanel === 'organizations' ? 'Close' : 'Manage'}
+            </button>
+          </article>
+
+          <article className="dashboard-card">
+            <div className="dashboard-card-topline">
+              <span className="dashboard-card-number">03</span>
+              <span className="dashboard-placeholder-tag">Available</span>
+            </div>
+            <p className="dashboard-card-eyebrow">ACCOUNT PROVISIONING</p>
+            <h2>Create organization admin</h2>
+            <p>Create and manage the org_admin accounts for organizations.</p>
+            <button className="button button-primary" type="button" onClick={() => {
+              openPanel('orgAdmins')
+            }}>
+              {activePanel === 'orgAdmins' ? 'Close' : 'Manage'}
+            </button>
+          </article>
         </section>
+
+        {activePanel === 'create' ? (
+          <section className="quiz-management-panel product-admin-panel" aria-label="Create organization">
+            <h3>Create organization</h3>
+            <form className="signup-form" onSubmit={createOrganizationRecord}>
+              <label className="form-field">
+                <span>Organization ID</span>
+                <input
+                  value={organizationForm.organizationId}
+                  onChange={(event) => setOrganizationForm((current) => ({
+                    ...current,
+                    organizationId: event.target.value,
+                  }))}
+                  pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
+                  minLength={3}
+                  maxLength={40}
+                  required
+                />
+              </label>
+              <label className="form-field">
+                <span>Organization name</span>
+                <input
+                  value={organizationForm.name}
+                  onChange={(event) => setOrganizationForm((current) => ({
+                    ...current,
+                    name: event.target.value,
+                  }))}
+                  required
+                />
+              </label>
+              <button className="button button-primary" type="submit" disabled={isSaving}>
+                {isSaving ? 'Creating…' : 'Create organization'}
+              </button>
+            </form>
+          </section>
+        ) : null}
+
+        {activePanel === 'organizations' ? (
+          <section className="quiz-management-panel product-admin-panel" aria-label="Manage organizations">
+            <h3>Organizations</h3>
+            {isLoadingOrganizations ? (
+              <LoadingSpinner label="Loading organizations…" />
+            ) : null}
+            {!isLoadingOrganizations && organizations.length === 0 ? (
+              <p className="existing-questions-empty">No organizations have been created.</p>
+            ) : null}
+            <div className="student-table-wrap">
+              {organizations.length > 0 ? (
+                <table className="student-table" aria-label="Organizations">
+                  <thead>
+                    <tr>
+                      <th scope="col">Organization</th>
+                      <th scope="col">ID</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {organizations.map((organization) => (
+                      <tr key={organization.organizationId}>
+                        <th scope="row">{organization.name}</th>
+                        <td>{organization.organizationId}</td>
+                        <td>{organization.status}</td>
+                        <td>
+                          <div className="quiz-management-actions">
+                            <button
+                              className="button button-secondary"
+                              type="button"
+                              disabled={isSaving}
+                              onClick={() => setEditOrganization({
+                                organizationId: organization.organizationId,
+                                name: organization.name,
+                                status: organization.status,
+                              })}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              className="button button-secondary"
+                              type="button"
+                              disabled={isSaving}
+                              onClick={() => removeOrganization(organization)}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : null}
+            </div>
+            {editOrganization ? (
+              <form className="signup-form" onSubmit={saveOrganizationEdit}>
+                <h4>Edit {editOrganization.organizationId}</h4>
+                <label className="form-field">
+                  <span>Organization name</span>
+                  <input
+                    value={editOrganization.name}
+                    onChange={(event) => setEditOrganization((current) => ({
+                      ...current,
+                      name: event.target.value,
+                    }))}
+                    required
+                  />
+                </label>
+                <label className="form-field">
+                  <span>Status</span>
+                  <select
+                    value={editOrganization.status}
+                    onChange={(event) => setEditOrganization((current) => ({
+                      ...current,
+                      status: event.target.value,
+                    }))}
+                  >
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                  </select>
+                </label>
+                <div className="quiz-management-actions">
+                  <button className="button button-primary" type="submit" disabled={isSaving}>
+                    Save
+                  </button>
+                  <button className="button button-secondary" type="button" onClick={() => setEditOrganization(null)}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            ) : null}
+          </section>
+        ) : null}
+
+        {activePanel === 'orgAdmins' ? (
+          <section className="quiz-management-panel product-admin-panel" aria-label="Organization admin accounts">
+            <h3>Organization admins</h3>
+            <label className="form-field">
+              <span>Organization</span>
+              <select
+                value={selectedOrganizationId}
+                onChange={(event) => {
+                  setSelectedOrganizationId(event.target.value)
+                  setOrgAdmins([])
+                  setIsLoadingOrgAdmins(Boolean(event.target.value))
+                }}
+              >
+                <option value="">Select organization</option>
+                {organizations.map((organization) => (
+                  <option key={organization.organizationId} value={organization.organizationId}>
+                    {organization.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {selectedOrganizationId ? (
+              <>
+                <form className="signup-form" onSubmit={createOrgAdmin}>
+                  <h4>Create organization admin</h4>
+                  <label className="form-field">
+                    <span>Name</span>
+                    <input
+                      value={orgAdminForm.name}
+                      onChange={(event) => setOrgAdminForm((current) => ({
+                        ...current,
+                        name: event.target.value,
+                      }))}
+                      required
+                    />
+                  </label>
+                  <label className="form-field">
+                    <span>Email</span>
+                    <input
+                      type="email"
+                      value={orgAdminForm.email}
+                      onChange={(event) => setOrgAdminForm((current) => ({
+                        ...current,
+                        email: event.target.value,
+                      }))}
+                      required
+                    />
+                  </label>
+                  <label className="form-field">
+                    <span>Password</span>
+                    <input
+                      type="password"
+                      value={orgAdminForm.password}
+                      minLength={8}
+                      onChange={(event) => setOrgAdminForm((current) => ({
+                        ...current,
+                        password: event.target.value,
+                      }))}
+                      required
+                    />
+                  </label>
+                  <button className="button button-primary" type="submit" disabled={isSaving}>
+                    Create organization admin
+                  </button>
+                </form>
+
+                {isLoadingOrgAdmins ? (
+                  <LoadingSpinner label="Loading organization admins…" />
+                ) : null}
+                {!isLoadingOrgAdmins && orgAdmins.length === 0 ? (
+                  <p className="existing-questions-empty">No organization admins are linked to this organization.</p>
+                ) : null}
+                {orgAdmins.length > 0 ? (
+                  <div className="student-table-wrap">
+                    <table className="student-table" aria-label="Organization admins">
+                      <thead>
+                        <tr>
+                          <th scope="col">Name</th>
+                          <th scope="col">Email</th>
+                          <th scope="col">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {orgAdmins.map((admin) => (
+                          <tr key={admin.email}>
+                            <th scope="row">{admin.name}</th>
+                            <td>{admin.email}</td>
+                            <td>
+                              <div className="quiz-management-actions">
+                                <button
+                                  className="button button-secondary"
+                                  type="button"
+                                  onClick={() => setEditOrgAdmin({
+                                    email: admin.email,
+                                    name: admin.name,
+                                    password: '',
+                                  })}
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  className="button button-secondary"
+                                  type="button"
+                                  onClick={() => removeOrgAdmin(admin)}
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : null}
+
+                {editOrgAdmin ? (
+                  <form className="signup-form" onSubmit={saveOrgAdminEdit}>
+                    <h4>Edit {editOrgAdmin.email}</h4>
+                    <label className="form-field">
+                      <span>Name</span>
+                      <input
+                        value={editOrgAdmin.name}
+                        onChange={(event) => setEditOrgAdmin((current) => ({
+                          ...current,
+                          name: event.target.value,
+                        }))}
+                        required
+                      />
+                    </label>
+                    <label className="form-field">
+                      <span>New password (optional)</span>
+                      <input
+                        type="password"
+                        value={editOrgAdmin.password}
+                        minLength={8}
+                        onChange={(event) => setEditOrgAdmin((current) => ({
+                          ...current,
+                          password: event.target.value,
+                        }))}
+                      />
+                    </label>
+                    <div className="quiz-management-actions">
+                      <button className="button button-primary" type="submit" disabled={isSaving}>Save</button>
+                      <button className="button button-secondary" type="button" onClick={() => setEditOrgAdmin(null)}>Cancel</button>
+                    </div>
+                  </form>
+                ) : null}
+              </>
+            ) : null}
+          </section>
+        ) : null}
       </main>
 
       <SiteFooter />

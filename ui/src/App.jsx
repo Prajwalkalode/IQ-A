@@ -67,6 +67,7 @@ function App() {
       return (
         <ProductAdminDashboardPage
           profile={user.profile}
+          token={user.session.token}
           onLogout={handleLogout}
         />
       )

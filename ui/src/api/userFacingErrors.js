@@ -67,6 +67,10 @@ const messages = {
     network: "We couldn't load your test results right now. Please try again.",
     unexpected: "We couldn't load your test results right now. Please try again.",
   },
+  organizationAdmin: {
+    network: "We couldn't connect to organization administration. Please try again.",
+    unexpected: "We couldn't complete organization administration. Please try again.",
+  },
 }
 
 export class UserFacingError extends Error {
@@ -78,6 +82,15 @@ export class UserFacingError extends Error {
 }
 
 export function getHttpErrorMessage(operation, status) {
+  if (operation === 'organizationAdmin' && status === 401) {
+    return 'Your session has expired. Please sign in again.'
+  }
+  if (operation === 'organizationAdmin' && status === 403) {
+    return 'Only product admins can manage organizations and organization admins.'
+  }
+  if (operation === 'organizationAdmin' && status === 409) {
+    return 'This organization or account already exists, or the organization cannot be deleted while linked accounts remain.'
+  }
   if (operation === 'signup') {
     if (status === 400) {
       return 'Please check your name, email, and password and try again.'

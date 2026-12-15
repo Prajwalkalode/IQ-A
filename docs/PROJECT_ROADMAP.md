@@ -406,6 +406,15 @@ decisions remain to be finalized.
   scope from the signed-in context.
 - [ ] Add organization and account CRUD APIs/UI. Account management must remain
   tenant-scoped and must not expose one organization to another.
+- [x] Backend: add product-admin organization create/list/read/update/delete
+  APIs backed by a DynamoDB organizations table. Deletion is blocked while
+  organization accounts remain linked.
+- [x] Backend: add product-admin organization-admin create/list/update/delete
+  APIs; organization admins must be linked to an existing active organization.
+- [x] Connect the product-admin frontend to organization and organization-admin
+  APIs through inline create/manage panels. The UI lists, creates, updates,
+  and deletes organizations and organization admins using the authenticated
+  product-admin token.
 - [ ] Backend: product admins need organization-admin CRUD APIs for creating,
   listing, updating, deactivating, or removing org_admin accounts and linking
   them to organizations.

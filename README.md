@@ -393,8 +393,10 @@ candidate boundaries and design gates in
   student account management, `teacher` question/quiz management, and `student`
   test-taking/result access.
   The product-admin frontend dashboard is now scaffolded with organization setup,
-  organization management, and organization-admin provisioning cards; it does not
-  call account or organization APIs until the corresponding backend slice is built.
+  organization management, and organization-admin provisioning cards. The
+  backend now supports product-admin organization CRUD and organization-admin
+  create/list/update/delete operations. The frontend connects these APIs through
+  inline organization and organization-admin panels.
   Dedicated organization-admin and organization-manager dashboards are also
   scaffolded. Organization admins can manage organization settings, organization
   managers, teachers, and students. Organization managers can manage only

@@ -3,10 +3,16 @@ import { describe, it } from 'node:test'
 import { apiConfig } from '../src/config.js'
 import {
   checkRegisteredEmail,
+  createOrganization,
+  createOrganizationAdmin,
+  deleteOrganization,
+  listOrganizationAdmins,
+  listOrganizations,
   listStudents,
   registerAndAuthenticateStudent,
   registerStudent,
   resetUserPassword,
+  updateOrganization,
 } from '../src/api/identityApi.js'
 import { UserFacingError } from '../src/api/userFacingErrors.js'
 
@@ -179,6 +185,115 @@ describe('identity API', () => {
       assert.deepEqual(
         await resetUserPassword('student@example.com', 'NewPassword123'),
         { message: 'Password updated' },
+      )
+    })
+  })
+
+  it('creates, lists, updates, and deletes product-admin organizations', async () => {
+    await withMockedApi(async (url, options) => {
+      assert.equal(new URL(url).pathname, '/auth/organizations')
+      assert.equal(options.method, 'POST')
+      assert.equal(options.headers.Authorization, 'Bearer admin-token')
+      assert.deepEqual(JSON.parse(options.body), {
+        organizationId: 'org-one',
+        name: 'Organization One',
+        status: 'active',
+      })
+      return createResponse(201, {
+        organizationId: 'org-one',
+        name: 'Organization One',
+        status: 'active',
+        createdAt: '2026-12-15T00:00:00.000Z',
+        updatedAt: '2026-12-15T00:00:00.000Z',
+      })
+    }, async () => {
+      assert.equal(
+        (await createOrganization('admin-token', {
+          organizationId: 'org-one',
+          name: 'Organization One',
+          status: 'active',
+        })).organizationId,
+        'org-one',
+      )
+    })
+
+    await withMockedApi(async (url, options) => {
+      assert.equal(new URL(url).pathname, '/auth/organizations')
+      assert.equal(options.headers.Authorization, 'Bearer admin-token')
+      return createResponse(200, [{
+        organizationId: 'org-one',
+        name: 'Organization One',
+        status: 'active',
+        createdAt: '2026-12-15T00:00:00.000Z',
+        updatedAt: '2026-12-15T00:00:00.000Z',
+      }])
+    }, async () => {
+      assert.equal((await listOrganizations('admin-token')).length, 1)
+    })
+
+    await withMockedApi(async (url, options) => {
+      assert.equal(new URL(url).pathname, '/auth/organizations/org-one')
+      assert.equal(options.method, 'PATCH')
+      return createResponse(200, {
+        organizationId: 'org-one',
+        name: 'Updated Organization',
+        status: 'inactive',
+        createdAt: '2026-12-15T00:00:00.000Z',
+        updatedAt: '2026-12-15T00:00:00.000Z',
+      })
+    }, async () => {
+      assert.equal(
+        (await updateOrganization('admin-token', 'org-one', {
+          name: 'Updated Organization',
+          status: 'inactive',
+        })).status,
+        'inactive',
+      )
+    })
+
+    await withMockedApi(async (url, options) => {
+      assert.equal(new URL(url).pathname, '/auth/organizations/org-one')
+      assert.equal(options.method, 'DELETE')
+      return createResponse(200, { message: 'Organization deleted' })
+    }, async () => {
+      assert.deepEqual(
+        await deleteOrganization('admin-token', 'org-one'),
+        { message: 'Organization deleted' },
+      )
+    })
+  })
+
+  it('manages organization admins for a selected organization', async () => {
+    await withMockedApi(async (url, options) => {
+      assert.equal(new URL(url).pathname, '/auth/organizations/org-one/org-admins')
+      assert.equal(options.headers.Authorization, 'Bearer admin-token')
+      return createResponse(200, {
+        orgAdmins: [{
+          email: 'org-admin@example.com',
+          name: 'Organization Admin',
+          organizationId: 'org-one',
+        }],
+      })
+    }, async () => {
+      assert.equal(
+        (await listOrganizationAdmins('admin-token', 'org-one')).length,
+        1,
+      )
+    })
+
+    await withMockedApi(async (url, options) => {
+      assert.equal(new URL(url).pathname, '/auth/org-admins')
+      assert.equal(options.method, 'POST')
+      return createResponse(201, { message: 'Organization admin created' })
+    }, async () => {
+      assert.deepEqual(
+        await createOrganizationAdmin('admin-token', {
+          email: 'org-admin@example.com',
+          password: 'Pass12345',
+          name: 'Organization Admin',
+          organizationId: 'org-one',
+        }),
+        { message: 'Organization admin created' },
       )
     })
   })
