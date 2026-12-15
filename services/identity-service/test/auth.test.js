@@ -330,7 +330,63 @@ describe('identity-service HTTP routes', () => {
 		})).status, 401);
 	});
 
-	it('admin alone can create teacher accounts and errors stay sanitized', async () => {
+	it('creates organization-scoped roles with product and organization authority', async () => {
+		const adminToken = jwt.sign(
+			{ email: 'admin@example.com', role: 'admin' },
+			process.env.JWT_SECRET,
+		);
+		const orgAdminToken = jwt.sign(
+			{
+				email: 'org-admin@example.com',
+				role: 'org_admin',
+				organizationId: 'org-one',
+			},
+			process.env.JWT_SECRET,
+		);
+		const studentToken = jwt.sign(
+			{ email: 'student@example.com', role: 'student' },
+			process.env.JWT_SECRET,
+		);
+
+		assert.equal((await request(server.baseUrl, '/auth/org-admins', {
+			method: 'POST',
+			token: studentToken,
+			body: {
+				email: 'denied@example.com',
+				password: 'Pass12345',
+				name: 'Denied',
+				organizationId: 'org-one',
+			},
+		})).status, 403);
+
+		const orgAdmin = await request(server.baseUrl, '/auth/org-admins', {
+			method: 'POST',
+			token: adminToken,
+			body: {
+				email: 'org-admin@example.com',
+				password: 'Pass12345',
+				name: 'Organization Admin',
+				organizationId: 'org-one',
+			},
+		});
+		assert.equal(orgAdmin.status, 201);
+
+		const orgManager = await request(server.baseUrl, '/auth/org-managers', {
+			method: 'POST',
+			token: orgAdminToken,
+			body: {
+				email: 'org-manager@example.com',
+				password: 'Pass12345',
+				name: 'Organization Manager',
+			},
+		});
+		assert.equal(orgManager.status, 201);
+		assert.equal(users.find((user) => user.email === 'org-admin@example.com').organizationId, 'org-one');
+		assert.equal(users.find((user) => user.email === 'org-manager@example.com').organizationId, 'org-one');
+		assert.equal(users.find((user) => user.email === 'org-manager@example.com').role, 'org_manager');
+	});
+
+	it('admin and organization account roles can create teacher accounts', async () => {
 		const studentToken = jwt.sign(
 			{ email: 'student@example.com', role: 'student' },
 			process.env.JWT_SECRET,

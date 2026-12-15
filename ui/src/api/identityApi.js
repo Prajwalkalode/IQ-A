@@ -55,7 +55,7 @@ function isUserProfile(value) {
     'email' in value &&
     typeof value.email === 'string' &&
     'role' in value &&
-    (value.role === 'teacher' || value.role === 'student')
+    ['admin', 'org_admin', 'org_manager', 'teacher', 'student'].includes(value.role)
   )
 }
 function throwApiError(response, operation) {

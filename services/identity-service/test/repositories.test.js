@@ -48,6 +48,21 @@ describe('user repository', () => {
 		assert.deepEqual(input.ExpressionAttributeNames, { '#email': 'email' });
 	});
 
+	it('stores organization role and organization scope', async () => {
+		documentClientMock.on(PutCommand).resolves({});
+		const user = await userRepository.create({
+			email: 'org-admin@example.com',
+			passwordHash: 'hashed-password',
+			name: 'Organization Admin',
+			role: 'org_admin',
+			organizationId: 'org-one',
+		});
+		const input = documentClientMock.commandCalls(PutCommand)[0].args[0].input;
+		assert.equal(user.role, 'org_admin');
+		assert.equal(user.organizationId, 'org-one');
+		assert.equal(input.Item.organizationId, 'org-one');
+	});
+
 	it('defaults users to student and rejects unsupported roles', async () => {
 		documentClientMock.on(PutCommand).resolves({});
 		const user = await userRepository.create({

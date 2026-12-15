@@ -100,6 +100,10 @@ const studentToken = jwt.sign(
 	{ email: 'student@example.com', role: 'student' },
 	process.env.JWT_SECRET,
 );
+const orgManagerToken = jwt.sign(
+	{ email: 'manager@example.com', role: 'org_manager' },
+	process.env.JWT_SECRET,
+);
 
 describe('question-service HTTP routes', () => {
 	before(async () => {
@@ -132,6 +136,10 @@ describe('question-service HTTP routes', () => {
 		assert.equal((await request(server.baseUrl, '/questions', {
 			method: 'GET',
 			token: studentToken,
+		})).status, 403);
+		assert.equal((await request(server.baseUrl, '/questions', {
+			method: 'GET',
+			token: orgManagerToken,
 		})).status, 403);
 
 		const invalid = await request(server.baseUrl, '/questions', {

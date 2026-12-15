@@ -293,6 +293,80 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /auth/org-admins:
+    post:
+      tags: [Identity]
+      summary: Create an organization admin account
+      description: Requires the product admin role.
+      servers:
+        - url: https://replace-with-identity-api-id.execute-api.ap-south-1.amazonaws.com
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationAccountRequest'
+      responses:
+        '201':
+          description: Organization admin created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The email is already registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/org-managers:
+    post:
+      tags: [Identity]
+      summary: Create an organization manager account
+      description: Requires product admin or organization admin role.
+      servers:
+        - url: https://replace-with-identity-api-id.execute-api.ap-south-1.amazonaws.com
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationAccountRequest'
+      responses:
+        '201':
+          description: Organization manager created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The email is already registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /auth/me:
     get:
       tags: [Identity]
@@ -1501,6 +1575,9 @@ components:
           format: email
         role:
           $ref: '#/components/schemas/UserRole'
+        organizationId:
+          type: string
+          description: Organization scope for org_admin, org_manager, teacher, and student accounts.
         gender:
           allOf:
             - $ref: '#/components/schemas/TeacherGender'
@@ -1545,7 +1622,25 @@ components:
             format: email
     UserRole:
       type: string
-      enum: [admin, teacher, student]
+      enum: [admin, org_admin, org_manager, teacher, student]
+    OrganizationAccountRequest:
+      type: object
+      required: [email, password, name]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+        name:
+          type: string
+          minLength: 1
+        organizationId:
+          type: string
+          minLength: 1
     TeacherGender:
       type: string
       enum: [male, female, other, prefer_not_to_say]

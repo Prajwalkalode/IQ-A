@@ -385,6 +385,48 @@ decisions remain to be finalized.
 
 ### 1. Organization setup, org-scoped login, and group assignments
 
+- [x] Extend the Identity role contract to recognize `admin`, `org_admin`,
+  `org_manager`, `teacher`, and `student`; include organization scope in user
+  records, access-token claims, and profile responses.
+- [x] Add role-aware login routing and role labels in the frontend. Product
+  admin, organization admin, and organization manager receive management
+  dashboard shells; teacher/student dashboards remain unchanged.
+- [x] Create the frontend-only product-admin dashboard for organization setup,
+  organization lifecycle management, and organization-admin provisioning.
+  The dashboard is separate from organization-admin and organization-manager
+  dashboards and does not create or call backend APIs yet.
+- [x] Create dedicated frontend-only organization-admin and organization-manager
+  dashboards. The org_admin dashboard exposes organization settings and CRUD
+  entry points for org managers, teachers, and students. The org_manager
+  dashboard exposes CRUD entry points only for teachers and students; it does
+  not expose org-admin or org-manager account creation.
+- [x] Add authenticated organization account creation endpoints:
+  product admins create `org_admin`s, while product admins or organization
+  admins create `org_manager`s. Organization managers derive their organization
+  scope from the signed-in context.
+- [ ] Add organization and account CRUD APIs/UI. Account management must remain
+  tenant-scoped and must not expose one organization to another.
+- [ ] Backend: product admins need organization-admin CRUD APIs for creating,
+  listing, updating, deactivating, or removing org_admin accounts and linking
+  them to organizations.
+- [ ] Backend: organization admins need full CRUD APIs for org_manager, teacher,
+  and student accounts within their organization.
+- [ ] Backend: organization managers need CRUD APIs only for teacher and student
+  accounts within their organization; explicitly deny org_admin and org_manager
+  account creation.
+- [ ] Replace the remaining public/student signup assumptions with organization
+  provisioning and verified recovery.
+
+#### Role responsibility matrix
+
+| Role | Scope | Responsibilities |
+| --- | --- | --- |
+| `admin` | Product-wide | Single product administrator; creates organization admins and manages platform lifecycle. |
+| `org_admin` | One organization | Full authority within its organization, including organization managers, teachers, students, questions, quizzes, and reporting. |
+| `org_manager` | One organization | Creates and manages teacher/student accounts and organization membership; cannot manage organizations, org-admin/org-manager accounts, questions, quizzes, or submissions. |
+| `teacher` | One organization | Creates/manages questions and quizzes, assigns within allowed groups, and reviews own/student progress. |
+| `student` | One organization | Takes assigned quizzes and views only the student's own results/history. |
+
 - [ ] Define organizations and their lifecycle, including secure product-admin
   creation and unique organization identifiers.
 - [ ] Add `org_admin` and `org_manager` roles. Keep one product-wide `admin`,

@@ -13,6 +13,9 @@ import StudentDashboardPage from './pages/StudentDashboardPage'
 import StudentLoginPage from './pages/StudentLoginPage'
 import StudentSignupPage from './pages/StudentSignupPage'
 import ForgotPasswordPage from './pages/ForgotPasswordPage'
+import ProductAdminDashboardPage from './pages/ProductAdminDashboardPage'
+import OrganizationAdminDashboardPage from './pages/OrganizationAdminDashboardPage'
+import OrganizationManagerDashboardPage from './pages/OrganizationManagerDashboardPage'
 import TeacherAddQuestionPage from './pages/TeacherAddQuestionPage'
 import TeacherQuestionsPage from './pages/TeacherQuestionsPage'
 import TeacherDashboardPage from './pages/TeacherDashboardPage'
@@ -60,6 +63,30 @@ function App() {
   }
 
   if (page === 'dashboard' && user) {
+    if (user.profile.role === 'admin') {
+      return (
+        <ProductAdminDashboardPage
+          profile={user.profile}
+          onLogout={handleLogout}
+        />
+      )
+    }
+    if (user.profile.role === 'org_admin') {
+      return (
+        <OrganizationAdminDashboardPage
+          profile={user.profile}
+          onLogout={handleLogout}
+        />
+      )
+    }
+    if (user.profile.role === 'org_manager') {
+      return (
+        <OrganizationManagerDashboardPage
+          profile={user.profile}
+          onLogout={handleLogout}
+        />
+      )
+    }
     if (user.profile.role === 'teacher') {
       return (
         <TeacherDashboardPage

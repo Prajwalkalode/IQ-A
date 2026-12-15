@@ -41,14 +41,22 @@ const passwordResetSchema = z.object({
 	password: z.string().min(8).max(128),
 });
 
+const organizationAccountSchema = z.object({
+	email: z.string().trim().email().toLowerCase(),
+	password: z.string().min(8).max(128),
+	name: z.string().trim().min(1),
+	organizationId: z.string().trim().min(1).optional(),
+	gender: teacherGenderSchema.optional(),
+});
+
 
 function isConditionalCheckFailed(error) {
 	return error && error.name === 'ConditionalCheckFailedException';
 }
 
-async function createUser({ email, password, name, role, gender }) {
+async function createUser({ email, password, name, role, gender, organizationId }) {
 	const passwordHash = await bcrypt.hash(password, 10);
-	return userRepository.create({ email, passwordHash, name, role, gender });
+	return userRepository.create({ email, passwordHash, name, role, gender, organizationId });
 }
 
 function isDuplicateEmailError(error) {
@@ -211,7 +219,7 @@ router.post('/logout', async (req, res) => {
 	}
 });
 
-router.post('/teachers', verifyToken, requireRole('admin'), async (req, res) => {
+router.post('/teachers', verifyToken, requireRole('admin', 'org_admin', 'org_manager'), async (req, res) => {
 	const { email, password, name, gender } = req.body;
 
 	if (!email || !password || !name) {
@@ -226,12 +234,19 @@ router.post('/teachers', verifyToken, requireRole('admin'), async (req, res) => 
 	}
 
 	try {
+		const organizationId =
+			req.user.role === 'admin'
+				? typeof req.body.organizationId === 'string'
+					? req.body.organizationId.trim()
+					: undefined
+				: req.user.organizationId;
 		await createUser({
 			email,
 			password,
 			name,
 			role: 'teacher',
 			gender: parsedGender.data,
+			organizationId,
 		});
 		return res.status(201).json({ message: 'Teacher account created' });
 	} catch (error) {
@@ -239,6 +254,60 @@ router.post('/teachers', verifyToken, requireRole('admin'), async (req, res) => 
 			return res.status(409).json({ error: 'Email already exists' });
 		}
 
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
+router.post('/org-admins', verifyToken, requireRole('admin'), async (req, res) => {
+	const parsed = organizationAccountSchema.safeParse(req.body);
+	if (!parsed.success) {
+		return res.status(400).json({ error: 'Valid organization admin details are required' });
+	}
+	if (!parsed.data.organizationId) {
+		return res.status(400).json({ error: 'organizationId is required' });
+	}
+	try {
+		await createUser({
+			email: parsed.data.email,
+			password: parsed.data.password,
+			name: parsed.data.name,
+			role: 'org_admin',
+			organizationId: parsed.data.organizationId,
+		});
+		return res.status(201).json({ message: 'Organization admin created' });
+	} catch (error) {
+		if (isDuplicateEmailError(error)) {
+			return res.status(409).json({ error: 'Email already exists' });
+		}
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
+router.post('/org-managers', verifyToken, requireRole('admin', 'org_admin'), async (req, res) => {
+	const parsed = organizationAccountSchema.safeParse(req.body);
+	if (!parsed.success) {
+		return res.status(400).json({ error: 'Valid organization manager details are required' });
+	}
+	const organizationId =
+		req.user.role === 'admin'
+			? parsed.data.organizationId
+			: req.user.organizationId;
+	if (!organizationId) {
+		return res.status(400).json({ error: 'organizationId is required' });
+	}
+	try {
+		await createUser({
+			email: parsed.data.email,
+			password: parsed.data.password,
+			name: parsed.data.name,
+			role: 'org_manager',
+			organizationId,
+		});
+		return res.status(201).json({ message: 'Organization manager created' });
+	} catch (error) {
+		if (isDuplicateEmailError(error)) {
+			return res.status(409).json({ error: 'Email already exists' });
+		}
 		return res.status(500).json({ error: 'Internal server error' });
 	}
 });
@@ -259,6 +328,9 @@ router.get('/profile', verifyToken, async (req, res) => {
 			email: user.email,
 			role: user.role,
 		};
+		if (user.organizationId) {
+			profile.organizationId = user.organizationId;
+		}
 		if (user.role === 'teacher' && user.gender) {
 			profile.gender = user.gender;
 		}
@@ -268,7 +340,7 @@ router.get('/profile', verifyToken, async (req, res) => {
 	}
 });
 
-router.get('/students', verifyToken, requireRole('admin', 'teacher'), async (_req, res) => {
+router.get('/students', verifyToken, requireRole('admin', 'org_admin', 'org_manager', 'teacher'), async (_req, res) => {
 	try {
 		return res.status(200).json({ students: await userRepository.listStudents() });
 	} catch (error) {
@@ -280,7 +352,7 @@ router.get('/students', verifyToken, requireRole('admin', 'teacher'), async (_re
 router.post(
 	'/students/verify',
 	verifyToken,
-	requireRole('admin', 'teacher'),
+	requireRole('admin', 'org_admin', 'org_manager', 'teacher'),
 	async (req, res) => {
 		const parsed = studentVerificationSchema.safeParse(req.body);
 		if (!parsed.success) {

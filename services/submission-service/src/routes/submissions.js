@@ -14,7 +14,7 @@ const {
 
 const router = express.Router();
 const studentOnly = [verifyToken, requireRole('student')];
-const quizManager = [verifyToken, requireRole('admin', 'teacher')];
+const quizManager = [verifyToken, requireRole('admin', 'org_admin', 'teacher')];
 
 function sendError(res, error, context) {
 	if (error && error.upstream) {

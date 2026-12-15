@@ -298,7 +298,7 @@ The planned 1.3 roles are:
 - `admin`: one product-wide administrator who creates organization admins.
 - `org_admin`: full access within one organization.
 - `org_manager`: CRUD access to teacher and student accounts in that
-  organization.
+  organization only; no question, quiz, submission, or organization-admin authority.
 - `teacher`: create/manage questions and quizzes.
 - `student`: take tests and view their own results.
 
@@ -388,6 +388,17 @@ candidate boundaries and design gates in
   Excel format and the identity-provider choice remain design decisions. The
   roadmap records current 1.2 behavior and migration notes for existing
   accounts, quizzes, and individual assignments.
+  The 1.3 role model gives the product `admin` platform-wide setup authority,
+  `org_admin` full authority inside one organization, `org_manager` teacher/
+  student account management, `teacher` question/quiz management, and `student`
+  test-taking/result access.
+  The product-admin frontend dashboard is now scaffolded with organization setup,
+  organization management, and organization-admin provisioning cards; it does not
+  call account or organization APIs until the corresponding backend slice is built.
+  Dedicated organization-admin and organization-manager dashboards are also
+  scaffolded. Organization admins can manage organization settings, organization
+  managers, teachers, and students. Organization managers can manage only
+  teachers and students; they cannot create organization admins or managers.
 - **1.4 - Proposed:** Cross-cloud submission evaluation and student feedback
   using four Azure NestJS services, Azure Blob, and Kafka; raw submissions and
   feedback remain AWS-owned. A student-facing AWS GET service will sit behind

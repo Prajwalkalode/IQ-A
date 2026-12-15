@@ -7,7 +7,7 @@ const requireRole = require('../middleware/requireRole');
 const verifyToken = require('../middleware/verifyToken');
 
 const router = express.Router();
-const questionManager = [verifyToken, requireRole('admin', 'teacher')];
+const questionManager = [verifyToken, requireRole('admin', 'org_admin', 'teacher')];
 const questionIdPattern = /^[a-f\d]{24}$/i;
 
 function isQuestionId(value) {

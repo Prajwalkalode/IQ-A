@@ -27,7 +27,7 @@ const {
 } = require('../services/quizPresentation');
 
 const router = express.Router();
-const quizManager = [verifyToken, requireRole('admin', 'teacher')];
+const quizManager = [verifyToken, requireRole('admin', 'org_admin', 'teacher')];
 const studentOnly = [verifyToken, requireRole('student')];
 
 
