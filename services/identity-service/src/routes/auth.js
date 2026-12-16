@@ -28,6 +28,8 @@ const studentVerificationSchema = z.object({
 		.min(1)
 		.max(100)
 		.refine((emails) => new Set(emails).size === emails.length),
+	organizationId: z.string().trim().toLowerCase().min(1).optional(),
+	scope: z.literal('global').optional(),
 });
 
 const teacherResolutionSchema = z.object({
@@ -35,6 +37,7 @@ const teacherResolutionSchema = z.object({
 		.array(z.string().trim().email().toLowerCase())
 		.min(1)
 		.max(100),
+	organizationId: z.string().trim().toLowerCase().min(1).optional(),
 });
 
 const passwordCheckSchema = z.object({
@@ -50,8 +53,15 @@ const organizationAccountSchema = z.object({
 	email: z.string().trim().email().toLowerCase(),
 	password: z.string().min(8).max(128),
 	name: z.string().trim().min(1),
-	organizationId: z.string().trim().min(1).optional(),
+	organizationId: z.string().trim().toLowerCase().min(1).optional(),
 	gender: teacherGenderSchema.optional(),
+});
+
+const organizationStudentSchema = z.object({
+	email: z.string().trim().email().toLowerCase(),
+	password: z.string().min(8).max(128),
+	name: z.string().trim().min(1),
+	organizationId: z.string().trim().toLowerCase().min(1),
 });
 
 const orgAdminUpdateSchema = z.object({
@@ -78,6 +88,31 @@ function isDuplicateEmailError(error) {
 		error &&
 		(error.name === 'ConditionalCheckFailedException' || error.code === 11000)
 	);
+}
+
+function emailMatchesOrganization(email, organization) {
+	return email.toLowerCase().endsWith(`@${organization.emailDomain}`);
+}
+
+async function findAccountOrganization(res, organizationId) {
+	if (!organizationId) {
+		res.status(400).json({ error: 'organizationId is required' });
+		return null;
+	}
+	const organization = await organizationRepository.findById(organizationId);
+	if (!organization) {
+		res.status(404).json({ error: 'Organization not found' });
+		return null;
+	}
+	if (organization.status !== 'active') {
+		res.status(409).json({ error: 'Organization is inactive' });
+		return null;
+	}
+	if (!organization.emailDomain) {
+		res.status(409).json({ error: 'Organization email domain is not configured' });
+		return null;
+	}
+	return organization;
 }
 
 router.post('/signup', async (req, res) => {
@@ -241,10 +276,15 @@ router.post('/organizations', verifyToken, requireRole('admin'), async (req, res
 	try {
 		const organization = await organizationRepository.create(parsed.data);
 		if (!organization) {
-			return res.status(409).json({ error: 'Organization already exists' });
+			return res.status(409).json({
+				error: 'Organization ID or email domain is already assigned',
+			});
 		}
 		return res.status(201).json(organization);
-	} catch {
+	} catch (error) {
+		if (error.code === 'ORGANIZATION_DOMAIN_TAKEN') {
+			return res.status(409).json({ error: error.message });
+		}
 		return res.status(500).json({ error: 'Internal server error' });
 	}
 });
@@ -283,7 +323,13 @@ router.patch('/organizations/:organizationId', verifyToken, requireRole('admin')
 			return res.status(404).json({ error: 'Organization not found' });
 		}
 		return res.status(200).json(organization);
-	} catch {
+	} catch (error) {
+		if (
+			error.code === 'ORGANIZATION_DOMAIN_LOCKED' ||
+			error.code === 'ORGANIZATION_DOMAIN_TAKEN'
+		) {
+			return res.status(409).json({ error: error.message });
+		}
 		return res.status(500).json({ error: 'Internal server error' });
 	}
 });
@@ -314,14 +360,11 @@ router.delete('/organizations/:organizationId', verifyToken, requireRole('admin'
 });
 
 router.post('/teachers', verifyToken, requireRole('admin', 'org_admin', 'org_manager'), async (req, res) => {
-	const { email, password, name, gender } = req.body;
-
-	if (!email || !password || !name) {
-		return res.status(400).json({ error: 'Email, password, and name are required' });
+	const parsed = organizationAccountSchema.safeParse(req.body);
+	if (!parsed.success) {
+		return res.status(400).json({ error: 'Valid teacher details are required' });
 	}
-
-	const parsedGender = teacherGenderSchema.safeParse(gender);
-	if (!parsedGender.success) {
+	if (!parsed.data.gender) {
 		return res.status(400).json({
 			error: 'Gender must be male, female, other, or prefer_not_to_say',
 		});
@@ -330,16 +373,24 @@ router.post('/teachers', verifyToken, requireRole('admin', 'org_admin', 'org_man
 	try {
 		const organizationId =
 			req.user.role === 'admin'
-				? typeof req.body.organizationId === 'string'
-					? req.body.organizationId.trim()
-					: undefined
+				? parsed.data.organizationId
 				: req.user.organizationId;
+		if (req.user.role !== 'admin' && !organizationId) {
+			return res.status(403).json({ error: 'Organization scope is required' });
+		}
+		if (organizationId) {
+			const organization = await findAccountOrganization(res, organizationId);
+			if (!organization) return;
+			if (!emailMatchesOrganization(parsed.data.email, organization)) {
+				return res.status(400).json({ error: 'Email must use the organization domain' });
+			}
+		}
 		await createUser({
-			email,
-			password,
-			name,
+			email: parsed.data.email,
+			password: parsed.data.password,
+			name: parsed.data.name,
 			role: 'teacher',
-			gender: parsedGender.data,
+			gender: parsed.data.gender,
 			organizationId,
 		});
 		return res.status(201).json({ message: 'Teacher account created' });
@@ -361,12 +412,10 @@ router.post('/org-admins', verifyToken, requireRole('admin'), async (req, res) =
 		return res.status(400).json({ error: 'organizationId is required' });
 	}
 	try {
-		const organization = await organizationRepository.findById(parsed.data.organizationId);
-		if (!organization) {
-			return res.status(404).json({ error: 'Organization not found' });
-		}
-		if (organization.status !== 'active') {
-			return res.status(409).json({ error: 'Organization is inactive' });
+		const organization = await findAccountOrganization(res, parsed.data.organizationId);
+		if (!organization) return;
+		if (!emailMatchesOrganization(parsed.data.email, organization)) {
+			return res.status(400).json({ error: 'Email must use the organization domain' });
 		}
 		await createUser({
 			email: parsed.data.email,
@@ -413,9 +462,16 @@ router.patch('/org-admins/:email', verifyToken, requireRole('admin'), async (req
 			return res.status(404).json({ error: 'Organization admin not found' });
 		}
 		if (parsed.data.organizationId) {
-			const organization = await organizationRepository.findById(parsed.data.organizationId);
-			if (!organization) {
-				return res.status(404).json({ error: 'Organization not found' });
+			const organization = await findAccountOrganization(
+				res,
+				parsed.data.organizationId,
+			);
+			if (!organization) return;
+			if (
+				parsed.data.organizationId !== existing.organizationId &&
+				!emailMatchesOrganization(email, organization)
+			) {
+				return res.status(400).json({ error: 'Email must use the organization domain' });
 			}
 		}
 		const updates = {};
@@ -467,9 +523,14 @@ router.post('/org-managers', verifyToken, requireRole('admin', 'org_admin'), asy
 			? parsed.data.organizationId
 			: req.user.organizationId;
 	if (!organizationId) {
-		return res.status(400).json({ error: 'organizationId is required' });
+		return res.status(403).json({ error: 'Organization scope is required' });
 	}
 	try {
+		const organization = await findAccountOrganization(res, organizationId);
+		if (!organization) return;
+		if (!emailMatchesOrganization(parsed.data.email, organization)) {
+			return res.status(400).json({ error: 'Email must use the organization domain' });
+		}
 		await createUser({
 			email: parsed.data.email,
 			password: parsed.data.password,
@@ -478,6 +539,40 @@ router.post('/org-managers', verifyToken, requireRole('admin', 'org_admin'), asy
 			organizationId,
 		});
 		return res.status(201).json({ message: 'Organization manager created' });
+	} catch (error) {
+		if (isDuplicateEmailError(error)) {
+			return res.status(409).json({ error: 'Email already exists' });
+		}
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
+router.post('/students', verifyToken, requireRole('admin', 'org_admin', 'org_manager'), async (req, res) => {
+	const parsed = organizationStudentSchema.safeParse(req.body);
+	if (!parsed.success) {
+		return res.status(400).json({ error: 'Valid student details are required' });
+	}
+	const organizationId =
+		req.user.role === 'admin'
+			? parsed.data.organizationId
+			: req.user.organizationId;
+	if (!organizationId) {
+		return res.status(403).json({ error: 'Organization scope is required' });
+	}
+	try {
+		const organization = await findAccountOrganization(res, organizationId);
+		if (!organization) return;
+		if (!emailMatchesOrganization(parsed.data.email, organization)) {
+			return res.status(400).json({ error: 'Email must use the organization domain' });
+		}
+		await createUser({
+			email: parsed.data.email,
+			password: parsed.data.password,
+			name: parsed.data.name,
+			role: 'student',
+			organizationId,
+		});
+		return res.status(201).json({ message: 'Student account created' });
 	} catch (error) {
 		if (isDuplicateEmailError(error)) {
 			return res.status(409).json({ error: 'Email already exists' });
@@ -504,6 +599,10 @@ router.get('/profile', verifyToken, async (req, res) => {
 		};
 		if (user.organizationId) {
 			profile.organizationId = user.organizationId;
+			const organization = await organizationRepository.findById(user.organizationId);
+			if (organization?.emailDomain) {
+				profile.emailDomain = organization.emailDomain;
+			}
 		}
 		if (user.role === 'teacher' && user.gender) {
 			profile.gender = user.gender;
@@ -514,9 +613,20 @@ router.get('/profile', verifyToken, async (req, res) => {
 	}
 });
 
-router.get('/students', verifyToken, requireRole('admin', 'org_admin', 'org_manager', 'teacher'), async (_req, res) => {
+router.get('/students', verifyToken, requireRole('admin', 'org_admin', 'org_manager', 'teacher'), async (req, res) => {
 	try {
-		return res.status(200).json({ students: await userRepository.listStudents() });
+		if (
+			['org_admin', 'org_manager'].includes(req.user.role) &&
+			!req.user.organizationId
+		) {
+			return res.status(403).json({ error: 'Organization scope is required' });
+		}
+		return res.status(200).json({
+			students:
+				req.user.role === 'admin'
+					? await userRepository.listStudents()
+					: await userRepository.listStudents(req.user.organizationId || null),
+		});
 	} catch (error) {
 		console.error('Failed to list students', error);
 		return res.status(500).json({ error: 'Internal server error' });
@@ -534,8 +644,18 @@ router.post(
 		}
 
 		try {
+			if (
+				req.user.role !== 'admin' &&
+				!req.user.organizationId &&
+				parsed.data.scope !== 'global'
+			) {
+				return res.status(403).json({ error: 'Organization scope is required' });
+			}
 			const students = await userRepository.findStudentsByEmails(
 				parsed.data.studentEmails,
+				req.user.role === 'admin'
+					? parsed.data.organizationId
+					: req.user.organizationId,
 			);
 			return res.status(200).json({
 				registeredEmails: students.map(({ email }) => email),
@@ -561,7 +681,12 @@ router.post('/teachers/resolve', async (req, res) => {
 		);
 		return res.status(200).json({
 			teachers: users
-				.filter((user) => user && ['admin', 'teacher'].includes(user.role))
+				.filter(
+					(user) =>
+						user &&
+						['admin', 'teacher'].includes(user.role) &&
+						user.organizationId === parsed.data.organizationId,
+				)
 				.map(({ email, name }) => ({ email, name })),
 		});
 	} catch (error) {

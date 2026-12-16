@@ -97,6 +97,12 @@ async function listByCreator(createdBy) {
 	return sessions;
 }
 
+async function listByOrganization(organizationId) {
+	return (await scanAll()).filter(
+		(session) => session.organizationId === organizationId,
+	);
+}
+
 async function update(quizId, updates) {
 	const now = new Date().toISOString();
 	const updateEntries = Object.entries({ ...updates, updatedAt: now });
@@ -149,5 +155,6 @@ module.exports = {
 	findByQuizId,
 	listAll: scanAll,
 	listByCreator,
+	listByOrganization,
 	update,
 };

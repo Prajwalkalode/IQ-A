@@ -66,7 +66,13 @@ userRepository.remove = async (email) => {
 userRepository.listByRole = async (role) =>
 	users.filter((user) => user.role === role);
 organizationRepository.create = async (organization) => {
-	if (organizations.some((item) => item.organizationId === organization.organizationId)) {
+	if (
+		organizations.some(
+			(item) =>
+				item.organizationId === organization.organizationId ||
+				item.emailDomain === organization.emailDomain,
+		)
+	) {
 		return null;
 	}
 	const now = new Date().toISOString();
@@ -88,6 +94,17 @@ organizationRepository.update = async (organizationId, updates) => {
 		(item) => item.organizationId === organizationId.toLowerCase(),
 	);
 	if (!organization) return null;
+	if (
+		organization.emailDomain &&
+		updates.emailDomain &&
+		updates.emailDomain !== organization.emailDomain
+	) {
+		const error = new Error(
+			'Organization email domain cannot be changed after it has been set',
+		);
+		error.code = 'ORGANIZATION_DOMAIN_LOCKED';
+		throw error;
+	}
 	Object.assign(organization, updates, { updatedAt: new Date().toISOString() });
 	return organization;
 };
@@ -98,13 +115,26 @@ organizationRepository.remove = async (organizationId) => {
 	if (index < 0) return null;
 	return organizations.splice(index, 1)[0];
 };
-userRepository.listStudents = async () =>
+userRepository.listStudents = async (organizationId) =>
 	users
-		.filter((user) => user.role === 'student')
+		.filter(
+			(user) =>
+				user.role === 'student' &&
+				(organizationId === undefined
+					? true
+					: organizationId === null
+						? !user.organizationId
+						: user.organizationId === organizationId),
+		)
 		.map(({ name, email }) => ({ name, email }));
-userRepository.findStudentsByEmails = async (emails) =>
+userRepository.findStudentsByEmails = async (emails, organizationId) =>
 	users
-		.filter((user) => user.role === 'student' && emails.includes(user.email))
+		.filter(
+			(user) =>
+				user.role === 'student' &&
+				user.organizationId === organizationId &&
+				emails.includes(user.email),
+		)
 		.map(({ email }) => ({ email }));
 refreshTokenRepository.create = async (session) => {
 	refreshSessions.set(session.sessionId, { ...session });
@@ -351,6 +381,7 @@ describe('identity-service HTTP routes', () => {
 			token: teacherToken,
 			body: {
 				studentEmails: ['STUDENT@example.com', 'teacher@example.com'],
+				scope: 'global',
 			},
 		}), {
 			status: 200,
@@ -364,7 +395,10 @@ describe('identity-service HTTP routes', () => {
 		assert.equal((await request(server.baseUrl, '/auth/students/verify', {
 			method: 'POST',
 			token: teacherToken,
-			body: { studentEmails: ['STUDENT@example.com', 'student@example.com'] },
+			body: {
+				studentEmails: ['STUDENT@example.com', 'student@example.com'],
+				scope: 'global',
+			},
 		})).status, 400);
 		assert.deepEqual(await request(server.baseUrl, '/auth/teachers/resolve', {
 			method: 'POST',
@@ -388,10 +422,24 @@ describe('identity-service HTTP routes', () => {
 		const created = await request(server.baseUrl, '/auth/organizations', {
 			method: 'POST',
 			token: adminToken,
-			body: { organizationId: 'org-one', name: 'Organization One' },
+			body: {
+				organizationId: 'org-one',
+				name: 'Organization One',
+				emailDomain: 'nims.com',
+			},
 		});
 		assert.equal(created.status, 201);
 		assert.equal(created.body.organizationId, 'org-one');
+		assert.equal(created.body.emailDomain, 'nims.com');
+		assert.equal((await request(server.baseUrl, '/auth/organizations', {
+			method: 'POST',
+			token: adminToken,
+			body: {
+				organizationId: 'org-two',
+				name: 'Another Organization',
+				emailDomain: '@NIMS.com',
+			},
+		})).status, 409);
 
 		const listed = await request(server.baseUrl, '/auth/organizations', {
 			token: adminToken,
@@ -407,6 +455,11 @@ describe('identity-service HTTP routes', () => {
 		assert.equal(updated.status, 200);
 		assert.equal(updated.body.name, 'Organization One Updated');
 		assert.equal(updated.body.status, 'inactive');
+		assert.equal((await request(server.baseUrl, '/auth/organizations/org-one', {
+			method: 'PATCH',
+			token: adminToken,
+			body: { emailDomain: 'other.com' },
+		})).status, 409);
 
 		const removed = await request(server.baseUrl, '/auth/organizations/org-one', {
 			method: 'DELETE',
@@ -424,12 +477,13 @@ describe('identity-service HTTP routes', () => {
 		await organizationRepository.create({
 			organizationId: 'org-one',
 			name: 'Organization One',
+			emailDomain: 'nims.com',
 		});
 		const created = await request(server.baseUrl, '/auth/org-admins', {
 			method: 'POST',
 			token: adminToken,
 			body: {
-				email: 'org-admin@example.com',
+				email: 'org-admin@nims.com',
 				password: 'Pass12345',
 				name: 'Organization Admin',
 				organizationId: 'org-one',
@@ -442,9 +496,9 @@ describe('identity-service HTTP routes', () => {
 		});
 		assert.equal(listed.status, 200);
 		assert.equal(listed.body.orgAdmins.length, 1);
-		assert.equal(listed.body.orgAdmins[0].email, 'org-admin@example.com');
+		assert.equal(listed.body.orgAdmins[0].email, 'org-admin@nims.com');
 
-		const updated = await request(server.baseUrl, '/auth/org-admins/org-admin@example.com', {
+		const updated = await request(server.baseUrl, '/auth/org-admins/org-admin@nims.com', {
 			method: 'PATCH',
 			token: adminToken,
 			body: { name: 'Updated Organization Admin' },
@@ -452,7 +506,7 @@ describe('identity-service HTTP routes', () => {
 		assert.equal(updated.status, 200);
 		assert.equal(updated.body.name, 'Updated Organization Admin');
 
-		const removed = await request(server.baseUrl, '/auth/org-admins/org-admin@example.com', {
+		const removed = await request(server.baseUrl, '/auth/org-admins/org-admin@nims.com', {
 			method: 'DELETE',
 			token: adminToken,
 		});
@@ -480,6 +534,7 @@ describe('identity-service HTTP routes', () => {
 		await organizationRepository.create({
 			organizationId: 'org-one',
 			name: 'Organization One',
+			emailDomain: 'nims.com',
 		});
 
 		assert.equal((await request(server.baseUrl, '/auth/org-admins', {
@@ -497,27 +552,47 @@ describe('identity-service HTTP routes', () => {
 			method: 'POST',
 			token: adminToken,
 			body: {
-				email: 'org-admin@example.com',
+				email: 'org-admin@other.com',
 				password: 'Pass12345',
 				name: 'Organization Admin',
 				organizationId: 'org-one',
 			},
 		});
-		assert.equal(orgAdmin.status, 201);
+		assert.equal(orgAdmin.status, 400);
+		const validOrgAdmin = await request(server.baseUrl, '/auth/org-admins', {
+			method: 'POST',
+			token: adminToken,
+			body: {
+				email: 'org-admin@nims.com',
+				password: 'Pass12345',
+				name: 'Organization Admin',
+				organizationId: 'org-one',
+			},
+		});
+		assert.equal(validOrgAdmin.status, 201);
 
+		assert.equal((await request(server.baseUrl, '/auth/org-managers', {
+			method: 'POST',
+			token: orgAdminToken,
+			body: {
+				email: 'org-manager@other.com',
+				password: 'Pass12345',
+				name: 'Organization Manager',
+			},
+		})).status, 400);
 		const orgManager = await request(server.baseUrl, '/auth/org-managers', {
 			method: 'POST',
 			token: orgAdminToken,
 			body: {
-				email: 'org-manager@example.com',
+				email: 'org-manager@nims.com',
 				password: 'Pass12345',
 				name: 'Organization Manager',
 			},
 		});
 		assert.equal(orgManager.status, 201);
-		assert.equal(users.find((user) => user.email === 'org-admin@example.com').organizationId, 'org-one');
-		assert.equal(users.find((user) => user.email === 'org-manager@example.com').organizationId, 'org-one');
-		assert.equal(users.find((user) => user.email === 'org-manager@example.com').role, 'org_manager');
+		assert.equal(users.find((user) => user.email === 'org-admin@nims.com').organizationId, 'org-one');
+		assert.equal(users.find((user) => user.email === 'org-manager@nims.com').organizationId, 'org-one');
+		assert.equal(users.find((user) => user.email === 'org-manager@nims.com').role, 'org_manager');
 	});
 
 	it('admin and organization account roles can create teacher accounts', async () => {

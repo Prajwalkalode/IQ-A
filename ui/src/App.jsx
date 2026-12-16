@@ -76,6 +76,7 @@ function App() {
       return (
         <OrganizationAdminDashboardPage
           profile={user.profile}
+          token={user.session.token}
           onLogout={handleLogout}
         />
       )
@@ -84,6 +85,7 @@ function App() {
       return (
         <OrganizationManagerDashboardPage
           profile={user.profile}
+          token={user.session.token}
           onLogout={handleLogout}
         />
       )

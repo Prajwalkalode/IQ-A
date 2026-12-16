@@ -19,6 +19,14 @@ const endpointSettings = {
     environmentVariable: 'VITE_AUTH_STUDENTS_ENDPOINT',
     defaultPath: '/auth/students',
   },
+  authTeachers: {
+    environmentVariable: 'VITE_AUTH_TEACHERS_ENDPOINT',
+    defaultPath: '/auth/teachers',
+  },
+  authOrgManagers: {
+    environmentVariable: 'VITE_AUTH_ORG_MANAGERS_ENDPOINT',
+    defaultPath: '/auth/org-managers',
+  },
   authLogout: {
     environmentVariable: 'VITE_AUTH_LOGOUT_ENDPOINT',
     defaultPath: '/auth/logout',

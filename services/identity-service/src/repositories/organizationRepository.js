@@ -1,9 +1,8 @@
 const { randomUUID } = require('node:crypto');
 const {
-	DeleteCommand,
 	GetCommand,
-	PutCommand,
 	ScanCommand,
+	TransactWriteCommand,
 	UpdateCommand,
 } = require('@aws-sdk/lib-dynamodb');
 const documentClient = require('./dynamoClient');
@@ -20,8 +19,16 @@ const tableName = () => {
 	return name;
 };
 
+const domainReservationKey = (emailDomain) => `__domain__${emailDomain}`;
+
 function nowIso() {
 	return new Date().toISOString();
+}
+
+function domainError(message, code) {
+	const error = new Error(message);
+	error.code = code;
+	return error;
 }
 
 async function create(input) {
@@ -35,20 +42,55 @@ async function create(input) {
 	};
 	try {
 		await documentClient.send(
-			new PutCommand({
-				TableName: tableName(),
-				Item: organization,
-				ConditionExpression: 'attribute_not_exists(#organizationId)',
-				ExpressionAttributeNames: { '#organizationId': 'organizationId' },
+			new TransactWriteCommand({
+				TransactItems: [
+					{
+						Put: {
+							TableName: tableName(),
+							Item: organization,
+							ConditionExpression: 'attribute_not_exists(#organizationId)',
+							ExpressionAttributeNames: { '#organizationId': 'organizationId' },
+						},
+					},
+					{
+						Put: {
+							TableName: tableName(),
+							Item: {
+								organizationId: domainReservationKey(data.emailDomain),
+								recordType: 'email-domain',
+								emailDomain: data.emailDomain,
+								ownerOrganizationId: data.organizationId,
+							},
+							ConditionExpression: 'attribute_not_exists(#organizationId)',
+							ExpressionAttributeNames: { '#organizationId': 'organizationId' },
+						},
+					},
+				],
 			}),
 		);
 		return organization;
 	} catch (error) {
-		if (error.name === 'ConditionalCheckFailedException') {
+		if (
+			error.name === 'TransactionCanceledException' &&
+			error.CancellationReasons?.some(
+				(reason) => reason.Code === 'ConditionalCheckFailed',
+			)
+		) {
 			return null;
 		}
 		throw error;
 	}
+}
+
+async function findByDomain(emailDomain) {
+	const result = await documentClient.send(
+		new GetCommand({
+			TableName: tableName(),
+			Key: { organizationId: domainReservationKey(emailDomain) },
+			ConsistentRead: true,
+		}),
+	);
+	return result.Item?.ownerOrganizationId || null;
 }
 
 async function findById(organizationId) {
@@ -59,7 +101,7 @@ async function findById(organizationId) {
 			ConsistentRead: true,
 		}),
 	);
-	return result.Item || null;
+	return result.Item?.recordType === 'email-domain' ? null : result.Item || null;
 }
 
 async function list() {
@@ -74,7 +116,9 @@ async function list() {
 				Select: 'ALL_ATTRIBUTES',
 			}),
 		);
-		organizations.push(...(result.Items || []));
+		organizations.push(
+			...(result.Items || []).filter((item) => item.recordType !== 'email-domain'),
+		);
 		ExclusiveStartKey = result.LastEvaluatedKey;
 	} while (ExclusiveStartKey);
 	return organizations.sort((left, right) =>
@@ -84,6 +128,18 @@ async function list() {
 
 async function update(organizationId, input) {
 	const updates = organizationUpdateSchema.parse(input);
+	const existing = await findById(organizationId);
+	if (!existing) return null;
+
+	const requestedDomain = updates.emailDomain;
+	if (requestedDomain && existing.emailDomain && requestedDomain !== existing.emailDomain) {
+		throw domainError(
+			'Organization email domain cannot be changed after it has been set',
+			'ORGANIZATION_DOMAIN_LOCKED',
+		);
+	}
+	delete updates.emailDomain;
+
 	const names = {};
 	const values = {};
 	const sets = [];
@@ -101,6 +157,61 @@ async function update(organizationId, input) {
 	values[':updatedAt'] = nowIso();
 	sets.push('#updatedAt = :updatedAt');
 	names['#organizationId'] = 'organizationId';
+
+	if (requestedDomain && !existing.emailDomain) {
+		names['#emailDomain'] = 'emailDomain';
+		values[':emailDomain'] = requestedDomain;
+		try {
+			await documentClient.send(
+				new TransactWriteCommand({
+					TransactItems: [
+						{
+							Update: {
+								TableName: tableName(),
+								Key: { organizationId: organizationId.toLowerCase() },
+								UpdateExpression: `SET ${sets.join(', ')}, #emailDomain = :emailDomain`,
+								ConditionExpression:
+									'attribute_exists(#organizationId) AND attribute_not_exists(#emailDomain)',
+								ExpressionAttributeNames: names,
+								ExpressionAttributeValues: values,
+							},
+						},
+						{
+							Put: {
+								TableName: tableName(),
+								Item: {
+									organizationId: domainReservationKey(requestedDomain),
+									recordType: 'email-domain',
+									emailDomain: requestedDomain,
+									ownerOrganizationId: organizationId.toLowerCase(),
+								},
+								ConditionExpression: 'attribute_not_exists(#organizationId)',
+								ExpressionAttributeNames: { '#organizationId': 'organizationId' },
+							},
+						},
+					],
+				}),
+			);
+			return {
+				...existing,
+				...updates,
+				emailDomain: requestedDomain,
+				updatedAt: values[':updatedAt'],
+			};
+		} catch (error) {
+			const reasons = error.CancellationReasons || [];
+			if (error.name === 'TransactionCanceledException') {
+				if (reasons[1]?.Code === 'ConditionalCheckFailed') {
+					throw domainError(
+						'Email domain is already assigned to another organization',
+						'ORGANIZATION_DOMAIN_TAKEN',
+					);
+				}
+				if (reasons[0]?.Code === 'ConditionalCheckFailed') return null;
+			}
+			throw error;
+		}
+	}
 
 	try {
 		const result = await documentClient.send(
@@ -124,19 +235,42 @@ async function update(organizationId, input) {
 }
 
 async function remove(organizationId) {
+	const existing = await findById(organizationId);
+	if (!existing) return null;
 	try {
-		const result = await documentClient.send(
-			new DeleteCommand({
-				TableName: tableName(),
-				Key: { organizationId: organizationId.toLowerCase() },
-				ConditionExpression: 'attribute_exists(#organizationId)',
-				ReturnValues: 'ALL_OLD',
-				ExpressionAttributeNames: { '#organizationId': 'organizationId' },
+		await documentClient.send(
+			new TransactWriteCommand({
+				TransactItems: [
+					{
+						Delete: {
+							TableName: tableName(),
+							Key: { organizationId: organizationId.toLowerCase() },
+							ConditionExpression: 'attribute_exists(#organizationId)',
+							ExpressionAttributeNames: { '#organizationId': 'organizationId' },
+						},
+					},
+					...(existing.emailDomain
+						? [{
+							Delete: {
+								TableName: tableName(),
+								Key: {
+									organizationId: domainReservationKey(existing.emailDomain),
+								},
+							},
+						}]
+						: []),
+				],
 			}),
 		);
-		return result.Attributes || null;
+		return existing;
 	} catch (error) {
-		if (error.name === 'ConditionalCheckFailedException') {
+		if (
+			error.name === 'ConditionalCheckFailedException' ||
+			(error.name === 'TransactionCanceledException' &&
+				error.CancellationReasons?.some(
+					(reason) => reason.Code === 'ConditionalCheckFailed',
+				))
+		) {
 			return null;
 		}
 		throw error;
@@ -145,6 +279,7 @@ async function remove(organizationId) {
 
 module.exports = {
 	create,
+	findByDomain,
 	findById,
 	list,
 	remove,

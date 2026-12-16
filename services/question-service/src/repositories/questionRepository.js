@@ -25,7 +25,7 @@ function toQuestion(item) {
 	return { ...question, _id: item._id || questionId };
 }
 
-async function scanQuestions(topic) {
+async function scanQuestions(topic, organizationId) {
 	const questions = [];
 	let ExclusiveStartKey;
 	do {
@@ -34,10 +34,28 @@ async function scanQuestions(topic) {
 			ConsistentRead: true,
 			ExclusiveStartKey,
 		};
+		const filters = [];
+		const names = {};
+		const values = {};
 		if (topic) {
-			input.FilterExpression = '#topic = :topic';
-			input.ExpressionAttributeNames = { '#topic': 'topic' };
-			input.ExpressionAttributeValues = { ':topic': topic };
+			filters.push('#topic = :topic');
+			names['#topic'] = 'topic';
+			values[':topic'] = topic;
+		}
+		if (organizationId === null) {
+			filters.push('attribute_not_exists(#organizationId)');
+			names['#organizationId'] = 'organizationId';
+		} else if (organizationId) {
+			filters.push('#organizationId = :organizationId');
+			names['#organizationId'] = 'organizationId';
+			values[':organizationId'] = organizationId;
+		}
+		if (filters.length) {
+			input.FilterExpression = filters.join(' AND ');
+			input.ExpressionAttributeNames = names;
+			if (Object.keys(values).length) {
+				input.ExpressionAttributeValues = values;
+			}
 		}
 		const result = await documentClient.send(new ScanCommand(input));
 		questions.push(...(result.Items || []).map(toQuestion));
@@ -69,12 +87,12 @@ async function create(input) {
 	return toQuestion(question);
 }
 
-async function countByTopic(topic) {
-	return (await scanQuestions(topic)).length;
+async function countByTopic(topic, organizationId) {
+	return (await scanQuestions(topic, organizationId)).length;
 }
 
-async function findRandomByTopic(topic, count) {
-	const questions = await scanQuestions(topic);
+async function findRandomByTopic(topic, count, organizationId) {
+	const questions = await scanQuestions(topic, organizationId);
 	const sampleSize = Math.min(count, questions.length);
 	for (let index = 0; index < sampleSize; index += 1) {
 		const swapIndex = index + randomInt(questions.length - index);
@@ -90,19 +108,19 @@ async function findRandomByTopic(topic, count) {
 	};
 }
 
-async function findAnswersByIds(ids) {
+async function findAnswersByIds(ids, organizationId) {
 	if (ids.length === 0) {
 		return [];
 	}
-	const questions = await scanQuestions();
+	const questions = await scanQuestions(undefined, organizationId);
 	const idSet = new Set(ids.map((id) => id.toLowerCase()));
 	return questions
 		.filter((question) => idSet.has(question._id.toLowerCase()))
 		.map(({ _id, correctIndex }) => ({ _id, correctIndex }));
 }
 
-async function list({ topic, page, limit }) {
-	const questions = await scanQuestions(topic);
+async function list({ topic, page, limit, organizationId }) {
+	const questions = await scanQuestions(topic, organizationId);
 	questions.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
 	return {
 		questions: questions.slice((page - 1) * limit, page * limit),
@@ -110,8 +128,8 @@ async function list({ topic, page, limit }) {
 	};
 }
 
-async function listTopics() {
-	const questions = await scanQuestions();
+async function listTopics(organizationId) {
+	const questions = await scanQuestions(undefined, organizationId);
 	return [
 		...new Set(
 			questions
@@ -121,7 +139,7 @@ async function listTopics() {
 	].sort((left, right) => left.localeCompare(right));
 }
 
-async function findById(id) {
+async function findById(id, organizationId) {
 	const result = await documentClient.send(
 		new GetCommand({
 			TableName: tableName(),
@@ -129,15 +147,23 @@ async function findById(id) {
 			ConsistentRead: true,
 		}),
 	);
-	return toQuestion(result.Item);
+	const question = toQuestion(result.Item);
+	if (
+		!question ||
+		(organizationId === null && question.organizationId) ||
+		(organizationId && question.organizationId !== organizationId)
+	) {
+		return null;
+	}
+	return question;
 }
 
-async function findByIds(ids) {
-	return Promise.all(ids.map((id) => findById(id)));
+async function findByIds(ids, organizationId) {
+	return Promise.all(ids.map((id) => findById(id, organizationId)));
 }
 
-async function update(id, updates) {
-	const existing = await findById(id);
+async function update(id, updates, organizationId) {
+	const existing = await findById(id, organizationId);
 	if (!existing) {
 		return null;
 	}
@@ -150,10 +176,14 @@ async function update(id, updates) {
 		topic: Object.hasOwn(updates, 'topic') ? updates.topic : existing.topic,
 		createdBy: existing.createdBy,
 		createdByName: existing.createdByName,
+		organizationId: existing.organizationId,
 	});
 	const entries = Object.entries(validated).filter(
 		([key, value]) =>
-			key !== 'createdBy' && key !== 'createdByName' && value !== undefined,
+			key !== 'createdBy' &&
+			key !== 'createdByName' &&
+			key !== 'organizationId' &&
+			value !== undefined,
 	);
 	const ExpressionAttributeNames = { '#questionId': 'questionId' };
 	const ExpressionAttributeValues = { ':updatedAt': new Date().toISOString(), ':one': 1 };
@@ -164,6 +194,15 @@ async function update(id, updates) {
 	});
 	ExpressionAttributeNames['#updatedAt'] = 'updatedAt';
 	ExpressionAttributeNames['#version'] = '__v';
+	let ConditionExpression = 'attribute_exists(#questionId)';
+	if (organizationId === null) {
+		ExpressionAttributeNames['#organizationId'] = 'organizationId';
+		ConditionExpression += ' AND attribute_not_exists(#organizationId)';
+	} else if (organizationId) {
+		ExpressionAttributeNames['#organizationId'] = 'organizationId';
+		ExpressionAttributeValues[':organizationId'] = organizationId;
+		ConditionExpression += ' AND #organizationId = :organizationId';
+	}
 
 	try {
 		const result = await documentClient.send(
@@ -171,7 +210,7 @@ async function update(id, updates) {
 				TableName: tableName(),
 				Key: { questionId: id.toLowerCase() },
 				UpdateExpression: `SET ${assignments.join(', ')}, #updatedAt = :updatedAt, #version = #version + :one`,
-				ConditionExpression: 'attribute_exists(#questionId)',
+				ConditionExpression,
 				ExpressionAttributeNames,
 				ExpressionAttributeValues,
 				ReturnValues: 'ALL_NEW',
@@ -186,14 +225,28 @@ async function update(id, updates) {
 	}
 }
 
-async function deleteById(id) {
+async function deleteById(id, organizationId) {
+	const names = { '#questionId': 'questionId' };
+	let ConditionExpression = 'attribute_exists(#questionId)';
+	const values = {};
+	if (organizationId === null) {
+		names['#organizationId'] = 'organizationId';
+		ConditionExpression += ' AND attribute_not_exists(#organizationId)';
+	} else if (organizationId) {
+		names['#organizationId'] = 'organizationId';
+		values[':organizationId'] = organizationId;
+		ConditionExpression += ' AND #organizationId = :organizationId';
+	}
 	try {
 		const result = await documentClient.send(
 			new DeleteCommand({
 				TableName: tableName(),
 				Key: { questionId: id.toLowerCase() },
-				ConditionExpression: 'attribute_exists(#questionId)',
-				ExpressionAttributeNames: { '#questionId': 'questionId' },
+				ConditionExpression,
+				ExpressionAttributeNames: names,
+				...(Object.keys(values).length
+					? { ExpressionAttributeValues: values }
+					: {}),
 				ReturnValues: 'ALL_OLD',
 			}),
 		);

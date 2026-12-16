@@ -196,8 +196,12 @@ describe('quiz assignment repository', () => {
 			{ quizId: 'math-quiz', status: 'completed' },
 		);
 		const input = documentClientMock.commandCalls(UpdateCommand)[0].args[0].input;
-		assert.equal(input.ConditionExpression, '#status = :assigned');
+		assert.equal(
+			input.ConditionExpression,
+			'#status = :assigned AND attribute_not_exists(#organizationId)',
+		);
 		assert.equal(input.ExpressionAttributeNames['#status'], 'status');
+		assert.equal(input.ExpressionAttributeNames['#organizationId'], 'organizationId');
 		assert.equal(input.ExpressionAttributeNames['#completedAt'], 'completedAt');
 		assert.equal(input.ExpressionAttributeNames['#updatedAt'], 'updatedAt');
 		assert.equal(input.ReturnValues, 'ALL_NEW');

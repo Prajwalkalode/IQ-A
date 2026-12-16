@@ -18,6 +18,12 @@ function matchesTopic(question, topic) {
 	return !topic || question.topic === topic;
 }
 
+function matchesOrganization(question, organizationId) {
+	if (organizationId === undefined) return true;
+	if (organizationId === null) return !question.organizationId;
+	return question.organizationId === organizationId;
+}
+
 questionRepository.create = async (data) => {
 	const id = String(nextId++).padStart(24, '0');
 	const now = new Date().toISOString();
@@ -32,14 +38,22 @@ questionRepository.create = async (data) => {
 	return question;
 };
 
-questionRepository.countByTopic = async (topic) => {
+questionRepository.countByTopic = async (topic, organizationId) => {
 	if (failCount) {
 		throw new Error('Database unavailable');
 	}
-	return questions.filter((question) => matchesTopic(question, topic)).length;
+	return questions.filter(
+		(question) =>
+			matchesTopic(question, topic) &&
+			matchesOrganization(question, organizationId),
+	).length;
 };
-questionRepository.findRandomByTopic = async (topic, count) => {
-	const availableQuestions = questions.filter((question) => matchesTopic(question, topic));
+questionRepository.findRandomByTopic = async (topic, count, organizationId) => {
+	const availableQuestions = questions.filter(
+		(question) =>
+			matchesTopic(question, topic) &&
+			matchesOrganization(question, organizationId),
+	);
 	return {
 		available: availableQuestions.length,
 		questions: availableQuestions.slice(0, count).map(({ _id, text, options }) => ({
@@ -49,29 +63,46 @@ questionRepository.findRandomByTopic = async (topic, count) => {
 		})),
 	};
 };
-questionRepository.findAnswersByIds = async (ids) => {
+questionRepository.findAnswersByIds = async (ids, organizationId) => {
 	const idSet = new Set(ids.map((id) => id.toLowerCase()));
 	return questions
-		.filter((question) => idSet.has(question._id.toLowerCase()))
+		.filter(
+			(question) =>
+				idSet.has(question._id.toLowerCase()) &&
+				matchesOrganization(question, organizationId),
+		)
 		.map(({ _id, correctIndex }) => ({ _id, correctIndex }));
 };
-questionRepository.list = async ({ topic, page, limit }) => {
+questionRepository.list = async ({ topic, page, limit, organizationId }) => {
 	const filtered = questions
-		.filter((question) => matchesTopic(question, topic))
+		.filter(
+			(question) =>
+				matchesTopic(question, topic) &&
+				matchesOrganization(question, organizationId),
+		)
 		.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
 	return {
 		questions: filtered.slice((page - 1) * limit, page * limit),
 		total: filtered.length,
 	};
 };
-questionRepository.listTopics = async () =>
-	[...new Set(questions.map((question) => question.topic).filter(Boolean))].sort();
-questionRepository.findById = async (id) =>
-	questions.find((question) => question._id === id.toLowerCase()) || null;
-questionRepository.findByIds = async (ids) =>
-	Promise.all(ids.map((id) => questionRepository.findById(id)));
-questionRepository.update = async (id, updates) => {
-	const existingQuestion = await questionRepository.findById(id);
+questionRepository.listTopics = async (organizationId) =>
+	[...new Set(
+		questions
+			.filter((question) => matchesOrganization(question, organizationId))
+			.map((question) => question.topic)
+			.filter(Boolean),
+	)].sort();
+questionRepository.findById = async (id, organizationId) => {
+	const question = questions.find((item) => item._id === id.toLowerCase());
+	return question && matchesOrganization(question, organizationId)
+		? question
+		: null;
+};
+questionRepository.findByIds = async (ids, organizationId) =>
+	Promise.all(ids.map((id) => questionRepository.findById(id, organizationId)));
+questionRepository.update = async (id, updates, organizationId) => {
+	const existingQuestion = await questionRepository.findById(id, organizationId);
 	if (!existingQuestion) {
 		return null;
 	}
@@ -84,8 +115,12 @@ questionRepository.update = async (id, updates) => {
 	questions[index] = question;
 	return question;
 };
-questionRepository.deleteById = async (id) => {
-	const index = questions.findIndex((question) => question._id === id.toLowerCase());
+questionRepository.deleteById = async (id, organizationId) => {
+	const index = questions.findIndex(
+		(question) =>
+			question._id === id.toLowerCase() &&
+			matchesOrganization(question, organizationId),
+	);
 	if (index < 0) {
 		return null;
 	}
@@ -102,6 +137,14 @@ const studentToken = jwt.sign(
 );
 const orgManagerToken = jwt.sign(
 	{ email: 'manager@example.com', role: 'org_manager' },
+	process.env.JWT_SECRET,
+);
+const orgOneTeacherToken = jwt.sign(
+	{ email: 'teacher@nims.com', name: 'NIMS Teacher', role: 'teacher', organizationId: 'nims' },
+	process.env.JWT_SECRET,
+);
+const orgTwoTeacherToken = jwt.sign(
+	{ email: 'teacher@ghrce.org', role: 'teacher', organizationId: 'ghrce' },
 	process.env.JWT_SECRET,
 );
 
@@ -220,6 +263,57 @@ describe('question-service HTTP routes', () => {
 			method: 'DELETE',
 			token: teacherToken,
 		})).status, 404);
+	});
+
+	it('isolates question reads and writes by organization', async () => {
+		const createQuestion = async (token, text) =>
+			request(server.baseUrl, '/questions', {
+				method: 'POST',
+				token,
+				body: { text, options: ['A', 'B'], correctIndex: 0, topic: 'math' },
+			});
+		const nimsQuestion = await createQuestion(orgOneTeacherToken, 'NIMS question');
+		const ghrceQuestion = await createQuestion(orgTwoTeacherToken, 'GHRCE question');
+		assert.equal(nimsQuestion.body.organizationId, 'nims');
+		assert.equal(ghrceQuestion.body.organizationId, 'ghrce');
+
+		assert.deepEqual(
+			(await request(server.baseUrl, '/questions', {
+				token: orgOneTeacherToken,
+			})).body.questions.map(({ text }) => text),
+			['NIMS question'],
+		);
+		assert.equal((await request(
+			server.baseUrl,
+			`/questions/${nimsQuestion.body._id}`,
+			{ token: orgTwoTeacherToken },
+		)).status, 404);
+		assert.equal((await request(
+			server.baseUrl,
+			`/questions/${nimsQuestion.body._id}`,
+			{
+				method: 'PUT',
+				token: orgTwoTeacherToken,
+				body: { text: 'Changed by another organization' },
+			},
+		)).status, 404);
+		assert.equal((await request(
+			server.baseUrl,
+			`/questions/${nimsQuestion.body._id}`,
+			{ method: 'DELETE', token: orgTwoTeacherToken },
+		)).status, 404);
+
+		const internalAnswers = await request(server.baseUrl, '/questions/internal/answers', {
+			method: 'POST',
+			internalKey: process.env.INTERNAL_API_KEY,
+			body: {
+				ids: [nimsQuestion.body._id, ghrceQuestion.body._id],
+				organizationId: 'nims',
+			},
+		});
+		assert.deepEqual(internalAnswers.body.map(({ _id }) => _id), [
+			nimsQuestion.body._id,
+		]);
 	});
 
 	it('protects internal APIs and never exposes correct answers in random questions', async () => {

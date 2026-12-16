@@ -8,7 +8,7 @@ class IdentityServiceError extends Error {
 	}
 }
 
-async function verifyStudentEmails(emails, authorization) {
+async function verifyStudentEmails(emails, authorization, organizationId) {
 	if (!authorization) {
 		throw new IdentityServiceError('Authorization header is missing');
 	}
@@ -27,7 +27,12 @@ async function verifyStudentEmails(emails, authorization) {
 				authorization,
 				'content-type': 'application/json',
 			},
-			body: JSON.stringify({ studentEmails: emails }),
+			body: JSON.stringify({
+				studentEmails: emails,
+				...(organizationId
+					? { organizationId }
+					: { scope: 'global' }),
+			}),
 			signal: AbortSignal.timeout(5000),
 		});
 	} catch (error) {
@@ -55,7 +60,7 @@ async function verifyStudentEmails(emails, authorization) {
 	return result.registeredEmails;
 }
 
-async function resolveTeacherNames(emails) {
+async function resolveTeacherNames(emails, organizationId) {
 	if (!emails.length) {
 		return [];
 	}
@@ -72,7 +77,10 @@ async function resolveTeacherNames(emails) {
 				'x-internal-key': process.env.INTERNAL_API_KEY,
 				'content-type': 'application/json',
 			},
-			body: JSON.stringify({ emails }),
+			body: JSON.stringify({
+				emails,
+				...(organizationId ? { organizationId } : {}),
+			}),
 			signal: AbortSignal.timeout(5000),
 		});
 	} catch (error) {

@@ -7,7 +7,7 @@ const {
 	QueryCommand,
 	UpdateCommand,
 	ScanCommand,
-	DeleteCommand,
+	TransactWriteCommand,
 } = require('@aws-sdk/lib-dynamodb');
 const { mockClient } = require('aws-sdk-client-mock');
 
@@ -29,24 +29,39 @@ after(() => {
 
 describe('organization repository', () => {
 	it('conditionally creates, lists, updates, and deletes organizations', async () => {
-		documentClientMock.on(PutCommand).resolves({});
+		documentClientMock.on(TransactWriteCommand).resolves({});
 		const created = await organizationRepository.create({
 			organizationId: 'org-one',
 			name: 'Organization One',
+			emailDomain: 'NIMS.com',
 		});
 		assert.equal(created.organizationId, 'org-one');
+		assert.equal(created.emailDomain, 'nims.com');
 		assert.equal(created.status, 'active');
+		const createInput = documentClientMock.commandCalls(TransactWriteCommand)[0].args[0].input;
 		assert.equal(
-			documentClientMock.commandCalls(PutCommand)[0].args[0].input.ConditionExpression,
-			'attribute_not_exists(#organizationId)',
+			createInput.TransactItems.length,
+			2,
+		);
+		assert.equal(
+			createInput.TransactItems[1].Put.Item.organizationId,
+			'__domain__nims.com',
 		);
 
 		documentClientMock.on(ScanCommand).resolves({
-			Items: [created],
+			Items: [
+				created,
+				{
+					organizationId: '__domain__nims.com',
+					recordType: 'email-domain',
+					emailDomain: 'nims.com',
+				},
+			],
 		});
 		const listed = await organizationRepository.list();
 		assert.deepEqual(listed, [created]);
 
+		documentClientMock.on(GetCommand).resolves({ Item: created });
 		documentClientMock.on(UpdateCommand).resolves({
 			Attributes: { ...created, name: 'Updated Organization', status: 'inactive' },
 		});
@@ -56,8 +71,12 @@ describe('organization repository', () => {
 		});
 		assert.equal(updated.name, 'Updated Organization');
 		assert.equal(updated.status, 'inactive');
+		await assert.rejects(
+			organizationRepository.update('org-one', { emailDomain: 'other.com' }),
+			{ code: 'ORGANIZATION_DOMAIN_LOCKED' },
+		);
 
-		documentClientMock.on(DeleteCommand).resolves({ Attributes: created });
+		documentClientMock.on(TransactWriteCommand).resolves({});
 		const removed = await organizationRepository.remove('org-one');
 		assert.equal(removed.organizationId, 'org-one');
 	});
@@ -211,13 +230,27 @@ describe('user repository', () => {
 		const input = documentClientMock.commandCalls(QueryCommand)[0].args[0].input;
 		assert.equal(input.IndexName, 'role-email-index');
 		assert.equal(input.KeyConditionExpression, '#role = :student');
-		assert.equal(input.ProjectionExpression, '#email, #name, #role');
+		assert.equal(input.ProjectionExpression, '#email, #name, #role, #organizationId');
 		assert.deepEqual(input.ExpressionAttributeNames, {
 			'#email': 'email',
 			'#name': 'name',
 			'#role': 'role',
+			'#organizationId': 'organizationId',
 		});
 		assert.deepEqual(input.ExpressionAttributeValues, { ':student': 'student' });
 		assert.equal('ConsistentRead' in input, false);
+	});
+
+	it('filters student rosters to the exact organization scope', async () => {
+		documentClientMock.on(QueryCommand).resolves({
+			Items: [
+				{ email: 'one@nims.com', name: 'One', role: 'student', organizationId: 'nims' },
+				{ email: 'two@ghrce.org', name: 'Two', role: 'student', organizationId: 'ghrce' },
+			],
+		});
+
+		assert.deepEqual(await userRepository.listStudents('nims'), [
+			{ email: 'one@nims.com', name: 'One' },
+		]);
 	});
 });

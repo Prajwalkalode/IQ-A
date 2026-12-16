@@ -181,7 +181,7 @@ async function listByRole(role) {
 	return users;
 }
 
-async function findStudentsByEmails(emails) {
+async function findStudentsByEmails(emails, organizationId) {
 	const users = await Promise.all(
 		emails.map(async (email) => {
 			const result = await documentClient.send(
@@ -191,7 +191,11 @@ async function findStudentsByEmails(emails) {
 					ConsistentRead: true,
 				}),
 			);
-			return result.Item && result.Item.role === 'student'
+			return (
+				result.Item &&
+				result.Item.role === 'student' &&
+				result.Item.organizationId === organizationId
+			)
 				? { email: result.Item.email }
 				: null;
 		}),
@@ -199,7 +203,7 @@ async function findStudentsByEmails(emails) {
 	return users.filter(Boolean);
 }
 
-async function listStudents() {
+async function listStudents(organizationId) {
 	const students = [];
 	let ExclusiveStartKey;
 	do {
@@ -208,12 +212,13 @@ async function listStudents() {
 				TableName: tableName(),
 				IndexName: 'role-email-index',
 				KeyConditionExpression: '#role = :student',
-				ProjectionExpression: '#email, #name, #role',
+				ProjectionExpression: '#email, #name, #role, #organizationId',
 				ScanIndexForward: true,
 				ExpressionAttributeNames: {
 					'#email': 'email',
 					'#name': 'name',
 					'#role': 'role',
+					'#organizationId': 'organizationId',
 				},
 				ExpressionAttributeValues: {
 					':student': 'student',
@@ -226,6 +231,13 @@ async function listStudents() {
 	} while (ExclusiveStartKey);
 
 	return students
+		.filter((student) =>
+			organizationId === undefined
+				? true
+				: organizationId === null
+					? !student.organizationId
+					: student.organizationId === organizationId,
+		)
 		.map(({ email, name }) => ({ email, name }))
 		.sort(
 			(left, right) =>

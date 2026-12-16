@@ -1,8 +1,12 @@
+import { useState } from 'react'
 import AccountMenu from '../components/AccountMenu'
 import Brand from '../components/Brand'
+import OrganizationAccountProvisioningPanel from '../components/OrganizationAccountProvisioningPanel'
 import SiteFooter from '../components/SiteFooter'
 import '../styles/dashboard.css'
 import '../styles/landing.css'
+import '../styles/quiz-management.css'
+import '../styles/signup.css'
 
 const organizationAdminActions = [
   {
@@ -31,7 +35,14 @@ const organizationAdminActions = [
   },
 ]
 
-function OrganizationAdminDashboardPage({ profile, onLogout }) {
+function OrganizationAdminDashboardPage({ profile, token, onLogout }) {
+  const [accountRole, setAccountRole] = useState('')
+  const accountRoleByAction = {
+    '02': 'org_manager',
+    '03': 'teacher',
+    '04': 'student',
+  }
+
   return (
     <div className="page-shell dashboard-shell">
       <header className="dashboard-header">
@@ -60,19 +71,47 @@ function OrganizationAdminDashboardPage({ profile, onLogout }) {
             <article className="dashboard-card" key={action.number}>
               <div className="dashboard-card-topline">
                 <span className="dashboard-card-number">{action.number}</span>
-                <span className="dashboard-placeholder-tag">Coming soon</span>
+                <span className="dashboard-placeholder-tag">
+                  {action.number === '01' ? 'Coming soon' : 'Account provisioning'}
+                </span>
               </div>
               <p className="dashboard-card-eyebrow">{action.eyebrow}</p>
               <h2>{action.title}</h2>
               <p>{action.description}</p>
+              {accountRoleByAction[action.number] ? (
+                <button
+                  className="button button-primary"
+                  type="button"
+                  onClick={() => setAccountRole((current) =>
+                    current === accountRoleByAction[action.number]
+                      ? ''
+                      : accountRoleByAction[action.number],
+                  )}
+                >
+                  {accountRole === accountRoleByAction[action.number]
+                    ? 'Close'
+                    : `Create ${roleLabel(accountRoleByAction[action.number])}`}
+                </button>
+              ) : null}
             </article>
           ))}
         </section>
+        {accountRole ? (
+          <OrganizationAccountProvisioningPanel
+            role={accountRole}
+            token={token}
+            emailDomain={profile.emailDomain}
+          />
+        ) : null}
       </main>
 
       <SiteFooter />
     </div>
   )
+}
+
+function roleLabel(role) {
+  return role === 'org_manager' ? 'organization manager' : role
 }
 
 export default OrganizationAdminDashboardPage

@@ -13,16 +13,19 @@ import { getUserFacingMessage } from '../api/userFacingErrors'
 import AccountMenu from '../components/AccountMenu'
 import Brand from '../components/Brand'
 import LoadingSpinner from '../components/LoadingSpinner'
+import OrganizationEmailField from '../components/OrganizationEmailField'
 import SiteFooter from '../components/SiteFooter'
 import {
   filterOrganizations,
   getOrganizationPage,
   getOrganizationPageCount,
 } from '../utils/organizations'
+import { composeOrganizationEmail } from '../utils/organizationEmail'
 import '../styles/dashboard.css'
 import '../styles/landing.css'
 import '../styles/question-builder.css'
 import '../styles/quiz-management.css'
+import '../styles/signup.css'
 
 const ORGANIZATION_PAGE_SIZE = 5
 
@@ -42,12 +45,13 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
   const [organizationForm, setOrganizationForm] = useState({
     organizationId: '',
     name: '',
+    emailDomain: '',
     status: 'active',
   })
   const [editOrganization, setEditOrganization] = useState(null)
   const [orgAdminForm, setOrgAdminForm] = useState({
     name: '',
-    email: '',
+    emailLocalPart: '',
     password: '',
   })
   const [editOrgAdmin, setEditOrgAdmin] = useState(null)
@@ -95,6 +99,9 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
     0,
     ORGANIZATION_PAGE_SIZE,
   )
+  const selectedOrganization = organizations.find(
+    (organization) => organization.organizationId === selectedOrganizationId,
+  )
 
   useEffect(() => {
     if (activePanel !== 'orgAdmins' || !selectedOrganizationId) {
@@ -138,7 +145,12 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
       setOrganizations((current) => [created, ...current])
       setSelectedOrganizationId(created.organizationId)
       setOrgAdminOrganizationSearch(`${created.name} (${created.organizationId})`)
-      setOrganizationForm({ organizationId: '', name: '', status: 'active' })
+      setOrganizationForm({
+        organizationId: '',
+        name: '',
+        emailDomain: '',
+        status: 'active',
+      })
       setSuccessMessage(`Created ${created.name}.`)
     } catch (error) {
       setErrorMessage(getUserFacingMessage(error, "We couldn't create the organization."))
@@ -157,7 +169,13 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
       const updated = await updateOrganization(
         token,
         editOrganization.organizationId,
-        { name: editOrganization.name, status: editOrganization.status },
+        {
+          name: editOrganization.name,
+          status: editOrganization.status,
+          ...(!editOrganization.emailDomain
+            ? { emailDomain: editOrganization.emailDomainInput }
+            : {}),
+        },
       )
       setOrganizations((current) =>
         current.map((organization) =>
@@ -215,15 +233,27 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
   const createOrgAdmin = async (event) => {
     event.preventDefault()
     if (!selectedOrganizationId) return
+    const organization = organizations.find(
+      (item) => item.organizationId === selectedOrganizationId,
+    )
+    if (!organization?.emailDomain) {
+      setErrorMessage('Set an email domain for this organization before creating accounts.')
+      return
+    }
     setIsSaving(true)
     setErrorMessage('')
     setSuccessMessage('')
     try {
       await createOrganizationAdmin(token, {
-        ...orgAdminForm,
+        name: orgAdminForm.name,
+        email: composeOrganizationEmail(
+          orgAdminForm.emailLocalPart,
+          organization.emailDomain,
+        ),
+        password: orgAdminForm.password,
         organizationId: selectedOrganizationId,
       })
-      setOrgAdminForm({ name: '', email: '', password: '' })
+      setOrgAdminForm({ name: '', emailLocalPart: '', password: '' })
       await loadOrgAdmins(selectedOrganizationId)
       setSuccessMessage('Organization admin created.')
     } catch (error) {
@@ -304,7 +334,7 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
             </div>
             <p className="dashboard-card-eyebrow">ORGANIZATION SETUP</p>
             <h2>Create organization</h2>
-            <p>Set up a new organization and its initial organization details.</p>
+            <p>Set up an organization and lock its email domain to its accounts.</p>
             <button className="button button-primary" type="button" onClick={() => openPanel('create')}>
               {activePanel === 'create' ? 'Close' : 'Create'}
             </button>
@@ -368,6 +398,23 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
                   required
                 />
               </label>
+              <label className="form-field">
+                <span>Organization email domain</span>
+                <input
+                  type="text"
+                  inputMode="url"
+                  placeholder="nims.com"
+                  value={organizationForm.emailDomain}
+                  onChange={(event) => setOrganizationForm((current) => ({
+                    ...current,
+                    emailDomain: event.target.value,
+                  }))}
+                  pattern="@?[a-zA-Z0-9-]+(?:\\.[a-zA-Z0-9-]+)+"
+                  maxLength={253}
+                  required
+                />
+                <small>Enter a domain such as nims.com. Organization emails will end in @nims.com.</small>
+              </label>
               <button className="button button-primary" type="submit" disabled={isSaving}>
                 {isSaving ? 'Creating…' : 'Create organization'}
               </button>
@@ -414,6 +461,7 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
                     <tr>
                       <th scope="col">Organization</th>
                       <th scope="col">ID</th>
+                      <th scope="col">Email domain</th>
                       <th scope="col">Status</th>
                       <th scope="col">Actions</th>
                     </tr>
@@ -423,6 +471,7 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
                       <tr key={organization.organizationId}>
                         <th scope="row">{organization.name}</th>
                         <td>{organization.organizationId}</td>
+                        <td>{organization.emailDomain ? `@${organization.emailDomain}` : 'Not set'}</td>
                         <td>{organization.status}</td>
                         <td>
                           <div className="quiz-management-actions">
@@ -433,6 +482,8 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
                               onClick={() => setEditOrganization({
                                 organizationId: organization.organizationId,
                                 name: organization.name,
+                                emailDomain: organization.emailDomain || '',
+                                emailDomainInput: organization.emailDomain || '',
                                 status: organization.status,
                               })}
                             >
@@ -488,6 +539,28 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
                     }))}
                     required
                   />
+                </label>
+                <label className="form-field">
+                  <span>Organization email domain</span>
+                  <input
+                    type="text"
+                    inputMode="url"
+                    placeholder="nims.com"
+                    value={editOrganization.emailDomainInput}
+                    onChange={(event) => setEditOrganization((current) => ({
+                      ...current,
+                      emailDomainInput: event.target.value,
+                    }))}
+                    pattern="@?[a-zA-Z0-9-]+(?:\\.[a-zA-Z0-9-]+)+"
+                    maxLength={253}
+                    disabled={Boolean(editOrganization.emailDomain)}
+                    required
+                  />
+                  <small>
+                    {editOrganization.emailDomain
+                      ? `Locked as @${editOrganization.emailDomain}.`
+                      : 'Set once before creating organization accounts; it cannot be changed later.'}
+                  </small>
                 </label>
                 <label className="form-field">
                   <span>Status</span>
@@ -590,7 +663,8 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
 
             {selectedOrganizationId ? (
               <>
-                <form className="signup-form" onSubmit={createOrgAdmin}>
+                {selectedOrganization?.emailDomain ? (
+                  <form className="signup-form" onSubmit={createOrgAdmin}>
                   <h4>Create organization admin</h4>
                   <label className="form-field">
                     <span>Name</span>
@@ -603,18 +677,14 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
                       required
                     />
                   </label>
-                  <label className="form-field">
-                    <span>Email</span>
-                    <input
-                      type="email"
-                      value={orgAdminForm.email}
-                      onChange={(event) => setOrgAdminForm((current) => ({
-                        ...current,
-                        email: event.target.value,
-                      }))}
-                      required
-                    />
-                  </label>
+                  <OrganizationEmailField
+                    value={orgAdminForm.emailLocalPart}
+                    domain={selectedOrganization.emailDomain}
+                    onChange={(emailLocalPart) => setOrgAdminForm((current) => ({
+                      ...current,
+                      emailLocalPart,
+                    }))}
+                  />
                   <label className="form-field">
                     <span>Password</span>
                     <input
@@ -631,7 +701,12 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
                   <button className="button button-primary" type="submit" disabled={isSaving}>
                     Create organization admin
                   </button>
-                </form>
+                  </form>
+                ) : (
+                  <p className="existing-questions-empty">
+                    Set this organization’s email domain before creating an organization admin.
+                  </p>
+                )}
 
                 {isLoadingOrgAdmins ? (
                   <LoadingSpinner label="Loading organization admins…" />

@@ -34,6 +34,7 @@ const quizSessionSchema = z.object({
 		.optional(),
 	createdBy: z.string().min(1),
 	createdByName: z.string().trim().min(1).optional(),
+	organizationId: z.string().trim().toLowerCase().min(1).optional(),
 }).superRefine((session, context) => {
 	if (!session.questionIds) {
 		return;
@@ -76,6 +77,7 @@ const quizAssignmentRequestSchema = z.object({
 const quizAssignmentSchema = z.object({
 	quizId: z.string().min(1).toLowerCase(),
 	studentEmail: z.string().min(1).toLowerCase(),
+	organizationId: z.string().trim().toLowerCase().min(1).optional(),
 	assignedByEmail: z.string().min(1).toLowerCase().optional(),
 	assignedByName: z.string().trim().min(1).optional(),
 	questions: z

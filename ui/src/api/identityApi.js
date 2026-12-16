@@ -55,7 +55,8 @@ function isUserProfile(value) {
     'email' in value &&
     typeof value.email === 'string' &&
     'role' in value &&
-    ['admin', 'org_admin', 'org_manager', 'teacher', 'student'].includes(value.role)
+    ['admin', 'org_admin', 'org_manager', 'teacher', 'student'].includes(value.role) &&
+    (value.emailDomain === undefined || typeof value.emailDomain === 'string')
   )
 }
 function throwApiError(response, operation) {
@@ -272,6 +273,7 @@ function isOrganization(value) {
     value !== null &&
     typeof value.organizationId === 'string' &&
     typeof value.name === 'string' &&
+    (value.emailDomain === undefined || typeof value.emailDomain === 'string') &&
     ['active', 'inactive'].includes(value.status)
   )
 }
@@ -388,6 +390,36 @@ export async function createOrganizationAdmin(token, input) {
     typeof body !== 'object' ||
     body === null ||
     body.message !== 'Organization admin created'
+  ) {
+    throw new UserFacingError(getUnexpectedResponseMessage('organizationAdmin'))
+  }
+  return body
+}
+
+export async function createOrganizationAccount(token, role, input) {
+  const endpointByRole = {
+    org_manager: 'authOrgManagers',
+    teacher: 'authTeachers',
+    student: 'authStudents',
+  }
+  const messageByRole = {
+    org_manager: 'Organization manager created',
+    teacher: 'Teacher account created',
+    student: 'Student account created',
+  }
+  const endpoint = endpointByRole[role]
+  if (!endpoint) {
+    throw new UserFacingError('This account type cannot be created here.')
+  }
+  const url = resolveApiEndpoint(apiConfig, endpoint)
+  const body = await organizationRequest(token, url, 'organizationAdmin', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    body.message !== messageByRole[role]
   ) {
     throw new UserFacingError(getUnexpectedResponseMessage('organizationAdmin'))
   }
