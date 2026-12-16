@@ -417,6 +417,8 @@ decisions remain to be finalized.
   APIs through inline create/manage panels. The UI lists, creates, updates,
   and deletes organizations and organization admins using the authenticated
   product-admin token.
+- [x] Add name/ID search and five-item pagination to organization management;
+  replace the organization-admin selector with a searchable organization picker.
 - [x] Keep CI lint checks passing for all four services; remove the unused
   catch binding in the Identity organization-create route and verify each
   service's lint command.

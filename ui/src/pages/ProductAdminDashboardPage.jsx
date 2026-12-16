@@ -14,14 +14,24 @@ import AccountMenu from '../components/AccountMenu'
 import Brand from '../components/Brand'
 import LoadingSpinner from '../components/LoadingSpinner'
 import SiteFooter from '../components/SiteFooter'
+import {
+  filterOrganizations,
+  getOrganizationPage,
+  getOrganizationPageCount,
+} from '../utils/organizations'
 import '../styles/dashboard.css'
 import '../styles/landing.css'
 import '../styles/question-builder.css'
 import '../styles/quiz-management.css'
 
+const ORGANIZATION_PAGE_SIZE = 5
+
 function ProductAdminDashboardPage({ profile, token, onLogout }) {
   const [organizations, setOrganizations] = useState([])
   const [selectedOrganizationId, setSelectedOrganizationId] = useState('')
+  const [organizationSearch, setOrganizationSearch] = useState('')
+  const [organizationPage, setOrganizationPage] = useState(0)
+  const [orgAdminOrganizationSearch, setOrgAdminOrganizationSearch] = useState('')
   const [orgAdmins, setOrgAdmins] = useState([])
   const [activePanel, setActivePanel] = useState('')
   const [isLoadingOrganizations, setIsLoadingOrganizations] = useState(true)
@@ -48,9 +58,6 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
       .then((loaded) => {
         if (!active) return
         setOrganizations(loaded)
-        if (loaded.length > 0) {
-          setSelectedOrganizationId((current) => current || loaded[0].organizationId)
-        }
       })
       .catch((error) => {
         if (active) {
@@ -64,6 +71,30 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
       active = false
     }
   }, [token])
+
+  const filteredOrganizations = filterOrganizations(organizations, organizationSearch)
+  const organizationPageCount = getOrganizationPageCount(
+    filteredOrganizations,
+    ORGANIZATION_PAGE_SIZE,
+  )
+  const currentOrganizationPage = Math.min(
+    organizationPage,
+    Math.max(organizationPageCount - 1, 0),
+  )
+  const pageOrganizations = getOrganizationPage(
+    filteredOrganizations,
+    currentOrganizationPage,
+    ORGANIZATION_PAGE_SIZE,
+  )
+  const organizationPickerMatches = filterOrganizations(
+    organizations,
+    orgAdminOrganizationSearch,
+  )
+  const visibleOrganizationPickerMatches = getOrganizationPage(
+    organizationPickerMatches,
+    0,
+    ORGANIZATION_PAGE_SIZE,
+  )
 
   useEffect(() => {
     if (activePanel !== 'orgAdmins' || !selectedOrganizationId) {
@@ -106,6 +137,7 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
       const created = await createOrganization(token, organizationForm)
       setOrganizations((current) => [created, ...current])
       setSelectedOrganizationId(created.organizationId)
+      setOrgAdminOrganizationSearch(`${created.name} (${created.organizationId})`)
       setOrganizationForm({ organizationId: '', name: '', status: 'active' })
       setSuccessMessage(`Created ${created.name}.`)
     } catch (error) {
@@ -132,6 +164,9 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
           organization.organizationId === updated.organizationId ? updated : organization,
         ),
       )
+      if (selectedOrganizationId === updated.organizationId) {
+        setOrgAdminOrganizationSearch(`${updated.name} (${updated.organizationId})`)
+      }
       setEditOrganization(null)
       setSuccessMessage(`Updated ${updated.name}.`)
     } catch (error) {
@@ -152,6 +187,8 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
       )
       if (selectedOrganizationId === organization.organizationId) {
         setSelectedOrganizationId('')
+        setOrgAdminOrganizationSearch('')
+        setOrgAdmins([])
       }
       setSuccessMessage(`Deleted ${organization.name}.`)
     } catch (error) {
@@ -344,11 +381,34 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
             {isLoadingOrganizations ? (
               <LoadingSpinner label="Loading organizations…" />
             ) : null}
+            {!isLoadingOrganizations && organizations.length > 0 ? (
+              <div className="quiz-search">
+                <label htmlFor="organization-search">
+                  Search organizations
+                  <input
+                    id="organization-search"
+                    type="search"
+                    value={organizationSearch}
+                    onChange={(event) => {
+                      setOrganizationSearch(event.target.value)
+                      setOrganizationPage(0)
+                    }}
+                    placeholder="Search by organization name or ID"
+                  />
+                </label>
+                <p>{filteredOrganizations.length} found</p>
+              </div>
+            ) : null}
             {!isLoadingOrganizations && organizations.length === 0 ? (
               <p className="existing-questions-empty">No organizations have been created.</p>
             ) : null}
+            {!isLoadingOrganizations &&
+            organizations.length > 0 &&
+            filteredOrganizations.length === 0 ? (
+              <p className="existing-questions-empty">No organizations match your search.</p>
+            ) : null}
             <div className="student-table-wrap">
-              {organizations.length > 0 ? (
+              {pageOrganizations.length > 0 ? (
                 <table className="student-table" aria-label="Organizations">
                   <thead>
                     <tr>
@@ -359,7 +419,7 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {organizations.map((organization) => (
+                    {pageOrganizations.map((organization) => (
                       <tr key={organization.organizationId}>
                         <th scope="row">{organization.name}</th>
                         <td>{organization.organizationId}</td>
@@ -394,6 +454,27 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
                 </table>
               ) : null}
             </div>
+            {filteredOrganizations.length > ORGANIZATION_PAGE_SIZE ? (
+              <nav className="existing-questions-pagination" aria-label="Organization pages">
+                <button
+                  className="button button-secondary"
+                  type="button"
+                  disabled={currentOrganizationPage === 0}
+                  onClick={() => setOrganizationPage(currentOrganizationPage - 1)}
+                >
+                  Previous
+                </button>
+                <span>Page {currentOrganizationPage + 1} of {organizationPageCount}</span>
+                <button
+                  className="button button-secondary"
+                  type="button"
+                  disabled={currentOrganizationPage >= organizationPageCount - 1}
+                  onClick={() => setOrganizationPage(currentOrganizationPage + 1)}
+                >
+                  Next
+                </button>
+              </nav>
+            ) : null}
             {editOrganization ? (
               <form className="signup-form" onSubmit={saveOrganizationEdit}>
                 <h4>Edit {editOrganization.organizationId}</h4>
@@ -438,23 +519,74 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
           <section className="quiz-management-panel product-admin-panel" aria-label="Organization admin accounts">
             <h3>Organization admins</h3>
             <label className="form-field">
-              <span>Organization</span>
-              <select
-                value={selectedOrganizationId}
+              <span>Search organizations</span>
+              <input
+                type="search"
+                value={orgAdminOrganizationSearch}
                 onChange={(event) => {
-                  setSelectedOrganizationId(event.target.value)
+                  setOrgAdminOrganizationSearch(event.target.value)
+                  setSelectedOrganizationId('')
                   setOrgAdmins([])
-                  setIsLoadingOrgAdmins(Boolean(event.target.value))
+                  setEditOrgAdmin(null)
+                  setIsLoadingOrgAdmins(false)
+                }}
+                placeholder="Search by organization name or ID"
+                disabled={organizations.length === 0}
+              />
+            </label>
+            {selectedOrganizationId ? (
+              <button
+                className="button button-secondary"
+                type="button"
+                onClick={() => {
+                  setSelectedOrganizationId('')
+                  setOrgAdminOrganizationSearch('')
+                  setOrgAdmins([])
+                  setEditOrgAdmin(null)
                 }}
               >
-                <option value="">Select organization</option>
-                {organizations.map((organization) => (
-                  <option key={organization.organizationId} value={organization.organizationId}>
-                    {organization.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+                Change organization
+              </button>
+            ) : null}
+            {organizations.length === 0 && !isLoadingOrganizations ? (
+              <p className="existing-questions-empty">
+                Create an organization before adding organization administrators.
+              </p>
+            ) : null}
+            {!selectedOrganizationId && organizations.length > 0 ? (
+              <>
+                {visibleOrganizationPickerMatches.length > 0 ? (
+                  <div className="organization-search-results" aria-label="Organization search results">
+                    {visibleOrganizationPickerMatches.map((organization) => (
+                      <button
+                        key={organization.organizationId}
+                        className="organization-search-result"
+                        type="button"
+                        onClick={() => {
+                          setSelectedOrganizationId(organization.organizationId)
+                          setOrgAdminOrganizationSearch(
+                            `${organization.name} (${organization.organizationId})`,
+                          )
+                          setOrgAdmins([])
+                          setIsLoadingOrgAdmins(true)
+                        }}
+                      >
+                        <span>{organization.name}</span>
+                        <small>{organization.organizationId}</small>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="existing-questions-empty">No organizations match your search.</p>
+                )}
+                {organizationPickerMatches.length > ORGANIZATION_PAGE_SIZE ? (
+                  <p className="organization-search-hint">
+                    Showing the first {ORGANIZATION_PAGE_SIZE} of {organizationPickerMatches.length} matches.
+                    Refine your search to find the organization.
+                  </p>
+                ) : null}
+              </>
+            ) : null}
 
             {selectedOrganizationId ? (
               <>

@@ -108,6 +108,46 @@
   margin-top: 18px;
 }
 
+.organization-search-results {
+  display: grid;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.organization-search-result {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--ink);
+  background: var(--white);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.organization-search-result:hover,
+.organization-search-result:focus-visible {
+  border-color: var(--green);
+  outline: 2px solid rgb(81 123 98 / 18%);
+}
+
+.organization-search-result small,
+.organization-search-hint {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.organization-search-hint {
+  margin: -8px 0 0;
+  line-height: 1.5;
+}
+
 .quiz-management-panel .quiz-selection-count {
   margin-top: -8px;
 }

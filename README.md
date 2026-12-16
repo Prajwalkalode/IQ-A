@@ -403,6 +403,8 @@ candidate boundaries and design gates in
   teachers and students; they cannot create organization admins or managers.
   Frontend pages display “Institute Quiz - Application Version 1.3” in the
   bottom-right corner.
+  The Product Admin can search organizations by name or ID, page through five
+  results at a time, and search for an organization when provisioning admins.
   CI runs lint checks for all four backend services; the Identity service lint
   failure in the organization-create route has been fixed.
 - **1.4 - Proposed:** Cross-cloud submission evaluation and student feedback
