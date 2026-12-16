@@ -401,6 +401,10 @@ candidate boundaries and design gates in
   scaffolded. Organization admins can manage organization settings, organization
   managers, teachers, and students. Organization managers can manage only
   teachers and students; they cannot create organization admins or managers.
+  Frontend pages display “Institute Quiz - Application Version 1.3” in the
+  bottom-right corner.
+  CI runs lint checks for all four backend services; the Identity service lint
+  failure in the organization-create route has been fixed.
 - **1.4 - Proposed:** Cross-cloud submission evaluation and student feedback
   using four Azure NestJS services, Azure Blob, and Kafka; raw submissions and
   feedback remain AWS-owned. A student-facing AWS GET service will sit behind

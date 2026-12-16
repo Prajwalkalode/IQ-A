@@ -400,6 +400,8 @@ decisions remain to be finalized.
   entry points for org managers, teachers, and students. The org_manager
   dashboard exposes CRUD entry points only for teachers and students; it does
   not expose org-admin or org-manager account creation.
+- [x] Display the application name and version in a fixed bottom-corner label
+  across frontend pages.
 - [x] Add authenticated organization account creation endpoints:
   product admins create `org_admin`s, while product admins or organization
   admins create `org_manager`s. Organization managers derive their organization
@@ -415,6 +417,9 @@ decisions remain to be finalized.
   APIs through inline create/manage panels. The UI lists, creates, updates,
   and deletes organizations and organization admins using the authenticated
   product-admin token.
+- [x] Keep CI lint checks passing for all four services; remove the unused
+  catch binding in the Identity organization-create route and verify each
+  service's lint command.
 - [ ] Backend: product admins need organization-admin CRUD APIs for creating,
   listing, updating, deactivating, or removing org_admin accounts and linking
   them to organizations.

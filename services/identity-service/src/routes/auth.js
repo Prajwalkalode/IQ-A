@@ -244,7 +244,7 @@ router.post('/organizations', verifyToken, requireRole('admin'), async (req, res
 			return res.status(409).json({ error: 'Organization already exists' });
 		}
 		return res.status(201).json(organization);
-	} catch (error) {
+	} catch {
 		return res.status(500).json({ error: 'Internal server error' });
 	}
 });
