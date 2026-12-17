@@ -21,6 +21,7 @@ describe('1.3 role permissions', () => {
     assert.equal(canCreateOrganizations('org_admin'), false)
     assert.equal(canAccessOrganizationManagement('org_manager'), true)
     assert.equal(canManageOrganizationAccounts('org_admin'), true)
+    assert.equal(canManageOrganizationAccounts('org_manager'), true)
     assert.equal(canManageOrganizationAccounts('teacher'), false)
   })
 })

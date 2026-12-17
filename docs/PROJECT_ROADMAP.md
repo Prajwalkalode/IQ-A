@@ -395,11 +395,10 @@ decisions remain to be finalized.
   organization lifecycle management, and organization-admin provisioning.
   The dashboard is separate from organization-admin and organization-manager
   dashboards and does not create or call backend APIs yet.
-- [x] Create dedicated frontend-only organization-admin and organization-manager
-  dashboards. The org_admin dashboard exposes organization settings and CRUD
-  entry points for org managers, teachers, and students. The org_manager
-  dashboard exposes CRUD entry points only for teachers and students; it does
-  not expose org-admin or org-manager account creation.
+- [x] Create dedicated organization-admin and organization-manager dashboards.
+  Organization admins manage org managers, teachers, and students; organization
+  managers manage only teachers and students and cannot create or manage
+  organization admins or managers.
 - [x] Display the application name and version in a fixed bottom-corner label
   across frontend pages.
 - [x] Add authenticated organization account creation endpoints:
@@ -407,8 +406,10 @@ decisions remain to be finalized.
   admins create `org_manager`s. Organization managers derive their organization
   scope from the signed-in context.
 - [x] Add tenant-scoped organization-admin account CRUD APIs/UI for
-  org_manager, teacher, and student accounts. Organization managers remain
-  provision-only; their complete account CRUD support is tracked separately.
+  org_manager, teacher, and student accounts.
+- [x] Add tenant-scoped organization-manager account CRUD APIs/UI for teacher
+  and student accounts only. Organization managers cannot view or mutate
+  org_admin or org_manager accounts.
 - [x] Backend: add product-admin organization create/list/read/update/delete
   APIs backed by a DynamoDB organizations table. Deletion is blocked while
   organization accounts remain linked.
@@ -446,8 +447,8 @@ decisions remain to be finalized.
   them to organizations.
 - [x] Backend/UI: organization admins can list, create, update, and delete
   org_manager, teacher, and student accounts within their organization.
-- [ ] Backend/UI: organization managers need CRUD APIs/UI only for teacher and
-  student accounts within their organization.
+- [x] Backend/UI: organization managers can list, create, update/reset
+  passwords, and delete teacher and student accounts within their organization.
 - [x] Replace public student signup with organization self-registration that
   atomically creates the organization, reserves its unique email domain, and
   creates the registrant as the first `org_admin`.
@@ -460,7 +461,7 @@ decisions remain to be finalized.
 | --- | --- | --- |
 | `admin` | Product-wide | Single product administrator; creates organization admins and manages platform lifecycle. |
 | `org_admin` | One organization | Full authority within its organization, including organization managers, teachers, students, questions, quizzes, and reporting. |
-| `org_manager` | One organization | Can provision teacher/student accounts; account listing, editing, and deletion remain pending. Cannot manage organizations, org-admin/org-manager accounts, questions, quizzes, or submissions. |
+| `org_manager` | One organization | Full CRUD for teacher/student accounts only. Cannot manage organizations, org-admin/org-manager accounts, questions, quizzes, or submissions. |
 | `teacher` | One organization | Creates/manages questions and quizzes, assigns within allowed groups, and reviews own/student progress. |
 | `student` | One organization | Takes assigned quizzes and views only the student's own results/history. |
 
@@ -468,8 +469,8 @@ decisions remain to be finalized.
   creation, unique identifiers, and unique locked email domains.
 - [x] Add `org_admin` and `org_manager` roles. Keep one product-wide `admin`,
   who creates organization admins. An `org_admin` manages its organization's
-  academic data; an `org_manager` is currently restricted to provisioning
-  teacher/student accounts. Full account CRUD APIs/UI remain tracked above.
+  academic data; an `org_manager` has full account CRUD only for teachers and
+  students in its organization.
 - [x] Restrict teachers to creating/managing questions and quizzes; students
   can take tests and view only their own results.
 - [ ] Define how the single product `admin` is bootstrapped; self-service
@@ -498,7 +499,7 @@ decisions remain to be finalized.
   unique in the current implementation.
 - [x] Build role-specific UI for product admins, `org_admin`s,
   `org_manager`s, teachers, and students, including organization setup and
-  account management entry points. Org-manager full CRUD remains tracked above.
+  tenant-scoped account management.
 
 The initial quiz-assignment target is group-based: teachers assign quizzes to
 an organization-scoped student group (such as a class, grade, or year), and

@@ -362,6 +362,35 @@ describe('user repository', () => {
 		]);
 	});
 
+	it('limits an allowed-role organization account list to the supplied roles', async () => {
+		documentClientMock.on(QueryCommand).callsFake(({ ExpressionAttributeValues }) => {
+			const role = ExpressionAttributeValues[':role'];
+			return {
+				Items: [
+					{
+						email: `${role}@example.com`,
+						name: role,
+						role,
+						organizationId: 'org-one',
+					},
+				],
+			};
+		});
+
+		const accounts = await userRepository.listOrganizationAccounts(
+			'org-one',
+			undefined,
+			['teacher', 'student'],
+		);
+		assert.deepEqual(accounts.map((account) => account.role), ['student', 'teacher']);
+		assert.deepEqual(
+			documentClientMock.commandCalls(QueryCommand).map(
+				({ args }) => args[0].input.ExpressionAttributeValues[':role'],
+			).sort(),
+			['student', 'teacher'],
+		);
+	});
+
 	it('conditionally updates and deletes an account within its organization and role', async () => {
 		documentClientMock.on(UpdateCommand).resolves({
 			Attributes: {

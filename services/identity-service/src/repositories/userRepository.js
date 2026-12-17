@@ -182,8 +182,12 @@ async function listByRole(role) {
 	return users;
 }
 
-async function listOrganizationAccounts(organizationId, role) {
-	const roles = role ? [role] : ['org_manager', 'teacher', 'student'];
+async function listOrganizationAccounts(
+	organizationId,
+	role,
+	allowedRoles = ['org_manager', 'teacher', 'student'],
+) {
+	const roles = role ? [role] : allowedRoles;
 	const users = (await Promise.all(roles.map(listByRole))).flat();
 	return users
 		.filter((user) => user.organizationId === organizationId)

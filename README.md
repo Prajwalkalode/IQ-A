@@ -311,9 +311,10 @@ Organization membership is enforced across question, quiz, assignment, and
 submission access. Organization admins can manage academic data only within
 their organization and can list, create, edit, reset passwords for, and delete
 organization-manager, teacher, and student accounts there. Organization
-managers can currently provision teachers and students; their account listing,
-editing, and deletion screens remain pending. Teachers retain their quiz
-ownership restrictions. Internal service requests carry the owning
+managers can list, create, edit, reset passwords for, and delete teacher and
+student accounts in their organization, but cannot manage administrators,
+questions, quizzes, or submissions. Teachers retain their quiz ownership
+restrictions. Internal service requests carry the owning
 organization's scope.
 
 Questions, quizzes, assignments, and submissions that predate organization
@@ -330,9 +331,9 @@ The current 1.3 role policy is:
 - `admin`: one product-wide administrator who creates organization admins.
 - `org_admin`: academic data access and full account CRUD within one
   organization.
-- `org_manager`: teacher/student account administration within one organization;
-  currently able to provision those accounts only, with no question, quiz,
-  submission, or organization-admin authority.
+- `org_manager`: full CRUD for teacher/student accounts within one organization,
+  with no question, quiz, submission, organization-admin, or org-manager
+  authority.
 - `teacher`: create/manage questions and quizzes.
 - `student`: take tests and view their own results.
 
@@ -430,11 +431,11 @@ candidate boundaries and design gates in
   create/list/update/delete operations. The frontend connects these APIs through
   inline organization and organization-admin panels.
   Dedicated organization-admin and organization-manager dashboards are also
-  scaffolded with role-specific account management. Organization admins can
+  available with role-specific account management. Organization admins can
   list, create, edit, reset passwords for, and delete organization-manager,
   teacher, and student accounts within their organization. Organization
-  managers can create teacher and student accounts; their full CRUD UI remains
-  pending.
+  managers can list, create, edit, reset passwords for, and delete teacher and
+  student accounts, but cannot manage organization admins or managers.
   The homepage now supports self-service organization signup, which atomically
   creates the organization, reserves its unique domain, and creates the
   registrant as the first org admin. Public student signup is disabled, while
@@ -456,8 +457,8 @@ candidate boundaries and design gates in
   remain unavailable to organization roles until explicitly mapped. Focused
   service tests and all four service lint suites pass; UI lint, tests, and
   production build also pass. Group assignment, imports, tags/search, Docker
-  packaging, and organization-manager account CRUD remain pending as tracked
-  in the roadmap.
+  packaging, domain ownership verification, and browser-native Back/Forward
+  navigation remain tracked as pending in the roadmap.
 - **1.4 - Proposed:** Cross-cloud submission evaluation and student feedback
   using four Azure NestJS services, Azure Blob, and Kafka; raw submissions and
   feedback remain AWS-owned. A student-facing AWS GET service will sit behind

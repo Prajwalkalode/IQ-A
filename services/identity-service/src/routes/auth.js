@@ -84,6 +84,7 @@ const organizationAccountUpdateSchema = z.object({
 );
 
 const organizationAccountRoles = ['org_manager', 'teacher', 'student'];
+const organizationManagerAccountRoles = ['teacher', 'student'];
 
 const organizationSignupSchema = z.object({
 	organizationId: organizationCreateSchema.shape.organizationId,
@@ -635,7 +636,7 @@ router.post('/students', verifyToken, requireRole('admin', 'org_admin', 'org_man
 router.get(
 	'/organization/accounts/:role',
 	verifyToken,
-	requireRole('org_admin'),
+	requireRole('org_admin', 'org_manager'),
 	async (req, res) => {
 		if (!req.user.organizationId) {
 			return res.status(403).json({ error: 'Organization scope is required' });
@@ -644,10 +645,18 @@ router.get(
 		if (role !== 'all' && !organizationAccountRoles.includes(role)) {
 			return res.status(400).json({ error: 'Invalid organization account role' });
 		}
+		const allowedRoles =
+			req.user.role === 'org_manager'
+				? organizationManagerAccountRoles
+				: organizationAccountRoles;
+		if (role !== 'all' && !allowedRoles.includes(role)) {
+			return res.status(403).json({ error: 'This account type cannot be managed here' });
+		}
 		try {
 			const accounts = await userRepository.listOrganizationAccounts(
 				req.user.organizationId,
 				role === 'all' ? undefined : role,
+				allowedRoles,
 			);
 			return res.status(200).json({ accounts });
 		} catch (error) {
@@ -660,7 +669,7 @@ router.get(
 router.patch(
 	'/organization/accounts/:role/:email',
 	verifyToken,
-	requireRole('org_admin'),
+	requireRole('org_admin', 'org_manager'),
 	async (req, res) => {
 		if (!req.user.organizationId) {
 			return res.status(403).json({ error: 'Organization scope is required' });
@@ -668,6 +677,12 @@ router.patch(
 		const role = req.params.role;
 		if (!organizationAccountRoles.includes(role)) {
 			return res.status(400).json({ error: 'Invalid organization account role' });
+		}
+		if (
+			req.user.role === 'org_manager' &&
+			!organizationManagerAccountRoles.includes(role)
+		) {
+			return res.status(403).json({ error: 'This account type cannot be managed here' });
 		}
 		const parsed = organizationAccountUpdateSchema.safeParse(req.body);
 		if (!parsed.success) {
@@ -711,7 +726,7 @@ router.patch(
 router.delete(
 	'/organization/accounts/:role/:email',
 	verifyToken,
-	requireRole('org_admin'),
+	requireRole('org_admin', 'org_manager'),
 	async (req, res) => {
 		if (!req.user.organizationId) {
 			return res.status(403).json({ error: 'Organization scope is required' });
@@ -719,6 +734,12 @@ router.delete(
 		const role = req.params.role;
 		if (!organizationAccountRoles.includes(role)) {
 			return res.status(400).json({ error: 'Invalid organization account role' });
+		}
+		if (
+			req.user.role === 'org_manager' &&
+			!organizationManagerAccountRoles.includes(role)
+		) {
+			return res.status(403).json({ error: 'This account type cannot be managed here' });
 		}
 		try {
 			const removed = await userRepository.removeOrganizationAccount(

@@ -66,13 +66,13 @@ userRepository.remove = async (email) => {
 };
 userRepository.listByRole = async (role) =>
 	users.filter((user) => user.role === role);
-userRepository.listOrganizationAccounts = async (organizationId, role) =>
+userRepository.listOrganizationAccounts = async (organizationId, role, allowedRoles) =>
 	users
 		.filter(
 			(user) =>
 				user.organizationId === organizationId &&
 				(!role || user.role === role) &&
-				['org_manager', 'teacher', 'student'].includes(user.role),
+				(allowedRoles || ['org_manager', 'teacher', 'student']).includes(user.role),
 		)
 		.map(({ email, name, role: accountRole, gender, organizationId: userOrganizationId }) => ({
 			email,
@@ -696,7 +696,7 @@ describe('identity-service HTTP routes', () => {
 		assert.equal(users.find((user) => user.email === 'org-manager@nims.com').role, 'org_manager');
 	});
 
-	it('lets organization admins manage only their own manager, teacher, and student accounts', async () => {
+	it('lets organization admins and managers manage only authorized accounts in their organization', async () => {
 		const orgAdminToken = jwt.sign(
 			{ email: 'admin@nims.com', role: 'org_admin', organizationId: 'nims' },
 			process.env.JWT_SECRET,
@@ -709,6 +709,16 @@ describe('identity-service HTTP routes', () => {
 			{ email: 'manager@nims.com', role: 'org_manager', organizationId: 'nims' },
 			process.env.JWT_SECRET,
 		);
+		await organizationRepository.create({
+			organizationId: 'nims',
+			name: 'NIMS',
+			emailDomain: 'nims.com',
+		});
+		await organizationRepository.create({
+			organizationId: 'ghrce',
+			name: 'GHRCE',
+			emailDomain: 'ghrce.org',
+		});
 		users.push(
 			{
 				email: 'teacher@nims.com',
@@ -732,6 +742,20 @@ describe('identity-service HTTP routes', () => {
 				organizationId: 'nims',
 				passwordHash: 'admin-secret',
 			},
+			{
+				email: 'manager@nims.com',
+				name: 'NIMS Manager',
+				role: 'org_manager',
+				organizationId: 'nims',
+				passwordHash: 'manager-secret',
+			},
+			{
+				email: 'student@nims.com',
+				name: 'NIMS Student',
+				role: 'student',
+				organizationId: 'nims',
+				passwordHash: 'student-secret',
+			},
 		);
 
 		assert.deepEqual(await request(server.baseUrl, '/auth/organization/accounts/all', {
@@ -745,6 +769,16 @@ describe('identity-service HTTP routes', () => {
 					role: 'teacher',
 					gender: 'female',
 					organizationId: 'nims',
+				}, {
+					email: 'manager@nims.com',
+					name: 'NIMS Manager',
+					role: 'org_manager',
+					organizationId: 'nims',
+				}, {
+					email: 'student@nims.com',
+					name: 'NIMS Student',
+					role: 'student',
+					organizationId: 'nims',
 				}],
 			},
 		});
@@ -753,11 +787,96 @@ describe('identity-service HTTP routes', () => {
 			'/auth/organization/accounts/all',
 			{ token: otherOrgAdminToken },
 		)).body.accounts.some((account) => account.email === 'teacher@nims.com'), false);
-		assert.equal((await request(
+		const managerAccounts = await request(
 			server.baseUrl,
 			'/auth/organization/accounts/all',
 			{ token: orgManagerToken },
+		);
+		assert.equal(managerAccounts.status, 200);
+		assert.deepEqual(managerAccounts.body.accounts.map((account) => account.role), [
+			'teacher',
+			'student',
+		]);
+		assert.equal((await request(
+			server.baseUrl,
+			'/auth/organization/accounts/org_manager',
+			{ token: orgManagerToken },
 		)).status, 403);
+		assert.equal((await request(
+			server.baseUrl,
+			'/auth/organization/accounts/org_manager/manager%40nims.com',
+			{ method: 'PATCH', token: orgManagerToken, body: { name: 'Escalated' } },
+		)).status, 403);
+		assert.equal((await request(
+			server.baseUrl,
+			'/auth/organization/accounts/org_manager/manager%40nims.com',
+			{ method: 'DELETE', token: orgManagerToken },
+		)).status, 403);
+
+		const managerUpdated = await request(
+			server.baseUrl,
+			'/auth/organization/accounts/teacher/teacher%40nims.com',
+			{
+				method: 'PATCH',
+				token: orgManagerToken,
+				body: { name: 'Updated by Manager' },
+			},
+		);
+		assert.equal(managerUpdated.status, 200);
+		assert.equal(managerUpdated.body.name, 'Updated by Manager');
+		assert.equal((await request(
+			server.baseUrl,
+			'/auth/organization/accounts/student/student%40nims.com',
+			{ method: 'DELETE', token: orgManagerToken },
+		)).status, 200);
+		assert.equal((await request(
+			server.baseUrl,
+			'/auth/organization/accounts/student/student%40ghrce.org',
+			{
+				method: 'PATCH',
+				token: orgManagerToken,
+				body: { name: 'Cross-tenant edit' },
+			},
+		)).status, 404);
+		const managerCreatedTeacher = await request(server.baseUrl, '/auth/teachers', {
+			method: 'POST',
+			token: orgManagerToken,
+			body: {
+				email: 'new.teacher@nims.com',
+				password: 'Pass12345',
+				name: 'New Teacher',
+				gender: 'female',
+			},
+		});
+		assert.equal(managerCreatedTeacher.status, 201);
+		assert.equal(
+			users.find((user) => user.email === 'new.teacher@nims.com').organizationId,
+			'nims',
+		);
+		const managerCreatedStudent = await request(server.baseUrl, '/auth/students', {
+			method: 'POST',
+			token: orgManagerToken,
+			body: {
+				email: 'new.student@nims.com',
+				password: 'Pass12345',
+				name: 'New Student',
+				organizationId: 'ghrce',
+			},
+		});
+		assert.equal(managerCreatedStudent.status, 201);
+		assert.equal(
+			users.find((user) => user.email === 'new.student@nims.com').organizationId,
+			'nims',
+		);
+		assert.equal((await request(server.baseUrl, '/auth/org-managers', {
+			method: 'POST',
+			token: orgManagerToken,
+			body: {
+				email: 'new.manager@nims.com',
+				password: 'Pass12345',
+				name: 'New Manager',
+			},
+		})).status, 403);
 
 		const updated = await request(
 			server.baseUrl,
