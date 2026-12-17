@@ -426,6 +426,70 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /auth/organization:
+    get:
+      tags: [Identity]
+      summary: Get the authenticated organization profile
+      description: Requires an org_admin JWT. The organization is derived from the token.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The authenticated organization profile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Organization not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    patch:
+      tags: [Identity]
+      summary: Update the authenticated organization's name
+      description: Requires an org_admin JWT. Only the name can be changed; domain and status remain product-admin controlled.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationNameUpdateRequest'
+      responses:
+        '200':
+          description: Organization name updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '400':
+          description: Invalid organization update.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Organization not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /auth/organizations/{organizationId}:
     parameters:
       - name: organizationId
@@ -1874,6 +1938,15 @@ components:
         status:
           type: string
           enum: [active, inactive]
+    OrganizationNameUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
     Organization:
       type: object
       required: [organizationId, name, status, createdAt, updatedAt]
@@ -1881,6 +1954,8 @@ components:
         organizationId:
           type: string
         name:
+          type: string
+        emailDomain:
           type: string
         status:
           type: string

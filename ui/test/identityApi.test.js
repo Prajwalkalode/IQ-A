@@ -7,6 +7,7 @@ import {
   createOrganizationAdmin,
   deleteOrganization,
   deleteOrganizationAccount,
+  getOrganizationSettings,
   listOrganizationAccounts,
   listOrganizationAdmins,
   listOrganizations,
@@ -15,6 +16,7 @@ import {
   resetUserPassword,
   updateOrganization,
   updateOrganizationAccount,
+  updateOrganizationSettings,
 } from '../src/api/identityApi.js'
 import { UserFacingError } from '../src/api/userFacingErrors.js'
 
@@ -275,6 +277,39 @@ describe('identity API', () => {
       assert.deepEqual(
         await deleteOrganization('admin-token', 'org-one'),
         { message: 'Organization deleted' },
+      )
+    })
+  })
+
+  it('loads and updates the current organization settings', async () => {
+    const organization = {
+      organizationId: 'org-one',
+      name: 'Organization One',
+      emailDomain: 'example.edu',
+      status: 'active',
+      createdAt: '2026-12-17T00:00:00.000Z',
+      updatedAt: '2026-12-17T00:00:00.000Z',
+    }
+
+    await withMockedApi(async (url, options) => {
+      assert.equal(new URL(url).pathname, '/auth/organization')
+      assert.equal(options.headers.Authorization, 'Bearer org-admin-token')
+      return createResponse(200, organization)
+    }, async () => {
+      assert.deepEqual(await getOrganizationSettings('org-admin-token'), organization)
+    })
+
+    await withMockedApi(async (url, options) => {
+      assert.equal(new URL(url).pathname, '/auth/organization')
+      assert.equal(options.method, 'PATCH')
+      assert.deepEqual(JSON.parse(options.body), { name: 'Updated Organization' })
+      return createResponse(200, { ...organization, name: 'Updated Organization' })
+    }, async () => {
+      assert.equal(
+        (await updateOrganizationSettings('org-admin-token', {
+          name: 'Updated Organization',
+        })).name,
+        'Updated Organization',
       )
     })
   })

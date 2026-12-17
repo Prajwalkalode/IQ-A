@@ -405,6 +405,9 @@ decisions remain to be finalized.
   product admins create `org_admin`s, while product admins or organization
   admins create `org_manager`s. Organization managers derive their organization
   scope from the signed-in context.
+- [x] Make the organization-admin "Manage organization" card functional:
+  admins can view their organization profile and update its name, while email
+  domain and activation status remain product-admin controlled.
 - [x] Add tenant-scoped organization-admin account CRUD APIs/UI for
   org_manager, teacher, and student accounts.
 - [x] Add tenant-scoped organization-manager account CRUD APIs/UI for teacher

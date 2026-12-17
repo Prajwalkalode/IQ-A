@@ -330,7 +330,8 @@ The current 1.3 role policy is:
 
 - `admin`: one product-wide administrator who creates organization admins.
 - `org_admin`: academic data access and full account CRUD within one
-  organization.
+  organization, including viewing its profile and updating its name; the
+  product admin controls the locked email domain and organization status.
 - `org_manager`: full CRUD for teacher/student accounts within one organization,
   with no question, quiz, submission, organization-admin, or org-manager
   authority.
@@ -436,6 +437,9 @@ candidate boundaries and design gates in
   teacher, and student accounts within their organization. Organization
   managers can list, create, edit, reset passwords for, and delete teacher and
   student accounts, but cannot manage organization admins or managers.
+  The organization-admin dashboard's organization profile panel displays the
+  organization ID, locked email domain, and status; org admins can update the
+  organization name only.
   The homepage now supports self-service organization signup, which atomically
   creates the organization, reserves its unique domain, and creates the
   registrant as the first org admin. Public student signup is disabled, while

@@ -83,6 +83,10 @@ const organizationAccountUpdateSchema = z.object({
 	'At least one account field is required',
 );
 
+const organizationNameUpdateSchema = z.object({
+	name: z.string().trim().min(1).max(100),
+}).strict();
+
 const organizationAccountRoles = ['org_manager', 'teacher', 'student'];
 const organizationManagerAccountRoles = ['teacher', 'student'];
 
@@ -451,6 +455,47 @@ router.post('/teachers', verifyToken, requireRole('admin', 'org_admin', 'org_man
 			return res.status(409).json({ error: 'Email already exists' });
 		}
 
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
+router.get('/organization', verifyToken, requireRole('org_admin'), async (req, res) => {
+	if (!req.user.organizationId) {
+		return res.status(403).json({ error: 'Organization scope is required' });
+	}
+	try {
+		const organization = await organizationRepository.findById(req.user.organizationId);
+		if (!organization) {
+			return res.status(404).json({ error: 'Organization not found' });
+		}
+		return res.status(200).json(organization);
+	} catch (error) {
+		console.error('Failed to load organization settings', error);
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
+router.patch('/organization', verifyToken, requireRole('org_admin'), async (req, res) => {
+	if (!req.user.organizationId) {
+		return res.status(403).json({ error: 'Organization scope is required' });
+	}
+	const parsed = organizationNameUpdateSchema.safeParse(req.body);
+	if (!parsed.success) {
+		return res.status(400).json({
+			error: parsed.error.issues[0]?.message || 'Invalid organization update',
+		});
+	}
+	try {
+		const organization = await organizationRepository.update(
+			req.user.organizationId,
+			parsed.data,
+		);
+		if (!organization) {
+			return res.status(404).json({ error: 'Organization not found' });
+		}
+		return res.status(200).json(organization);
+	} catch (error) {
+		console.error('Failed to update organization settings', error);
 		return res.status(500).json({ error: 'Internal server error' });
 	}
 });

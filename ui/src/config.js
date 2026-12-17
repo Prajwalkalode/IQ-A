@@ -51,6 +51,10 @@ const endpointSettings = {
     environmentVariable: 'VITE_AUTH_ORGANIZATION_ACCOUNTS_ENDPOINT',
     defaultPath: '/auth/organization/accounts',
   },
+  authOrganizationSettings: {
+    environmentVariable: 'VITE_AUTH_ORGANIZATION_SETTINGS_ENDPOINT',
+    defaultPath: '/auth/organization',
+  },
   questions: {
     environmentVariable: 'VITE_QUESTIONS_ENDPOINT',
     defaultPath: '/questions',

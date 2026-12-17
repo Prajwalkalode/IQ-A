@@ -334,6 +334,27 @@ export async function listOrganizations(token) {
   return body
 }
 
+export async function getOrganizationSettings(token) {
+  const url = resolveApiEndpoint(apiConfig, 'authOrganizationSettings')
+  const body = await organizationRequest(token, url, 'organizationAdmin')
+  if (!isOrganization(body)) {
+    throw new UserFacingError(getUnexpectedResponseMessage('organizationAdmin'))
+  }
+  return body
+}
+
+export async function updateOrganizationSettings(token, updates) {
+  const url = resolveApiEndpoint(apiConfig, 'authOrganizationSettings')
+  const body = await organizationRequest(token, url, 'organizationAdmin', {
+    method: 'PATCH',
+    body: JSON.stringify(updates),
+  })
+  if (!isOrganization(body)) {
+    throw new UserFacingError(getUnexpectedResponseMessage('organizationAdmin'))
+  }
+  return body
+}
+
 export async function createOrganization(token, input) {
   const url = resolveApiEndpoint(apiConfig, 'authOrganizations')
   const body = await organizationRequest(token, url, 'organizationAdmin', {

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import AccountMenu from '../components/AccountMenu'
 import Brand from '../components/Brand'
 import OrganizationAccountManagementPanel from '../components/OrganizationAccountManagementPanel'
+import OrganizationSettingsPanel from '../components/OrganizationSettingsPanel'
 import SiteFooter from '../components/SiteFooter'
 import '../styles/dashboard.css'
 import '../styles/landing.css'
@@ -13,7 +14,7 @@ const organizationAdminActions = [
     number: '01',
     eyebrow: 'ORGANIZATION',
     title: 'Manage organization',
-    description: 'View organization details and manage organization-wide settings.',
+    description: 'View organization details and update its name.',
   },
   {
     number: '02',
@@ -37,6 +38,7 @@ const organizationAdminActions = [
 
 function OrganizationAdminDashboardPage({ profile, token, onLogout }) {
   const [accountRole, setAccountRole] = useState('')
+  const [showOrganizationSettings, setShowOrganizationSettings] = useState(false)
   const accountRoleByAction = {
     '02': 'org_manager',
     '03': 'teacher',
@@ -72,7 +74,7 @@ function OrganizationAdminDashboardPage({ profile, token, onLogout }) {
               <div className="dashboard-card-topline">
                 <span className="dashboard-card-number">{action.number}</span>
                 <span className="dashboard-placeholder-tag">
-                  {action.number === '01' ? 'Coming soon' : 'Account management'}
+                  {action.number === '01' ? 'Organization settings' : 'Account management'}
                 </span>
               </div>
               <p className="dashboard-card-eyebrow">{action.eyebrow}</p>
@@ -82,20 +84,37 @@ function OrganizationAdminDashboardPage({ profile, token, onLogout }) {
                 <button
                   className="button button-primary"
                   type="button"
-                  onClick={() => setAccountRole((current) =>
-                    current === accountRoleByAction[action.number]
-                      ? ''
-                      : accountRoleByAction[action.number],
-                  )}
+                  onClick={() => {
+                    setShowOrganizationSettings(false)
+                    setAccountRole((current) =>
+                      current === accountRoleByAction[action.number]
+                        ? ''
+                        : accountRoleByAction[action.number],
+                    )
+                  }}
                 >
                   {accountRole === accountRoleByAction[action.number]
                     ? 'Close'
                     : `Manage ${roleLabel(accountRoleByAction[action.number])}s`}
                 </button>
-              ) : null}
+              ) : (
+                <button
+                  className="button button-primary"
+                  type="button"
+                  onClick={() => {
+                    setAccountRole('')
+                    setShowOrganizationSettings((current) => !current)
+                  }}
+                >
+                  {showOrganizationSettings ? 'Close' : 'Manage organization'}
+                </button>
+              )}
             </article>
           ))}
         </section>
+        {showOrganizationSettings ? (
+          <OrganizationSettingsPanel token={token} />
+        ) : null}
         {accountRole ? (
           <OrganizationAccountManagementPanel
             key={accountRole}

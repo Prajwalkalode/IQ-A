@@ -515,6 +515,49 @@ describe('identity-service HTTP routes', () => {
 		})).status, 401);
 	});
 
+	it('lets organization admins view and rename only their own organization', async () => {
+		await organizationRepository.create({
+			organizationId: 'org-one',
+			name: 'Organization One',
+			emailDomain: 'one.example',
+		});
+		const orgAdminToken = jwt.sign(
+			{ email: 'admin@one.example', role: 'org_admin', organizationId: 'org-one' },
+			process.env.JWT_SECRET,
+		);
+		const managerToken = jwt.sign(
+			{ email: 'manager@one.example', role: 'org_manager', organizationId: 'org-one' },
+			process.env.JWT_SECRET,
+		);
+
+		const details = await request(server.baseUrl, '/auth/organization', {
+			token: orgAdminToken,
+		});
+		assert.equal(details.status, 200);
+		assert.equal(details.body.organizationId, 'org-one');
+		assert.equal(details.body.emailDomain, 'one.example');
+		assert.equal(details.body.status, 'active');
+
+		const renamed = await request(server.baseUrl, '/auth/organization', {
+			method: 'PATCH',
+			token: orgAdminToken,
+			body: { name: 'Updated Organization' },
+		});
+		assert.equal(renamed.status, 200);
+		assert.equal(renamed.body.name, 'Updated Organization');
+		assert.equal(renamed.body.emailDomain, 'one.example');
+		assert.equal(renamed.body.status, 'active');
+
+		assert.equal((await request(server.baseUrl, '/auth/organization', {
+			method: 'PATCH',
+			token: orgAdminToken,
+			body: { name: 'Attempted takeover', organizationId: 'other-org' },
+		})).status, 400);
+		assert.equal((await request(server.baseUrl, '/auth/organization', {
+			token: managerToken,
+		})).status, 403);
+	});
+
 	it('allows product admins to create, list, update, and delete organizations', async () => {
 		const adminToken = jwt.sign(
 			{ email: 'admin@example.com', role: 'admin' },
