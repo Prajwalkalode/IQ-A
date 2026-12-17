@@ -6,14 +6,18 @@ const { createHash } = require('node:crypto');
 
 process.env.JWT_SECRET = 'identity-service-test-secret';
 process.env.INTERNAL_API_KEY = 'identity-service-test-internal-key';
+process.env.ORGANIZATIONS_TABLE = 'organizations-test';
 
 const userRepository = require('../src/repositories/userRepository');
 const refreshTokenRepository = require('../src/repositories/refreshTokenRepository');
+const organizationRepository = require('../src/repositories/organizationRepository');
+const organizationSignupRepository = require('../src/repositories/organizationSignupRepository');
 const app = require('../src/app');
 const { request, startServer } = require('../http-helper');
 
 const users = [];
 const refreshSessions = new Map();
+const organizations = [];
 let server;
 let failFindOne = false;
 
@@ -49,13 +53,155 @@ userRepository.updatePassword = async (email, passwordHash) => {
 	user.updatedAt = new Date().toISOString();
 	return user;
 };
-userRepository.listStudents = async () =>
+userRepository.updateAccount = async (email, updates) => {
+	const user = users.find((item) => item.email === email.toLowerCase());
+	if (!user) return null;
+	Object.assign(user, updates, { updatedAt: new Date().toISOString() });
+	return user;
+};
+userRepository.remove = async (email) => {
+	const index = users.findIndex((item) => item.email === email.toLowerCase());
+	if (index < 0) return null;
+	return users.splice(index, 1)[0];
+};
+userRepository.listByRole = async (role) =>
+	users.filter((user) => user.role === role);
+userRepository.listOrganizationAccounts = async (organizationId, role, allowedRoles) =>
 	users
-		.filter((user) => user.role === 'student')
+		.filter(
+			(user) =>
+				user.organizationId === organizationId &&
+				(!role || user.role === role) &&
+				(allowedRoles || ['org_manager', 'teacher', 'student']).includes(user.role),
+		)
+		.map(({ email, name, role: accountRole, gender, organizationId: userOrganizationId }) => ({
+			email,
+			name,
+			role: accountRole,
+			...(gender ? { gender } : {}),
+			organizationId: userOrganizationId,
+		}));
+userRepository.updateOrganizationAccount = async (email, organizationId, role, updates) => {
+	const user = users.find(
+		(item) =>
+			item.email === email.toLowerCase() &&
+			item.organizationId === organizationId &&
+			item.role === role,
+	);
+	if (!user) return null;
+	Object.assign(user, updates, { updatedAt: new Date().toISOString() });
+	return user;
+};
+userRepository.removeOrganizationAccount = async (email, organizationId, role) => {
+	const index = users.findIndex(
+		(item) =>
+			item.email === email.toLowerCase() &&
+			item.organizationId === organizationId &&
+			item.role === role,
+	);
+	if (index < 0) return null;
+	return users.splice(index, 1)[0];
+};
+organizationRepository.create = async (organization) => {
+	if (
+		organizations.some(
+			(item) =>
+				item.organizationId === organization.organizationId ||
+				item.emailDomain === organization.emailDomain,
+		)
+	) {
+		return null;
+	}
+	const now = new Date().toISOString();
+	const created = {
+		...organization,
+		status: organization.status || 'active',
+		createdAt: now,
+		updatedAt: now,
+	};
+	organizations.push(created);
+	return created;
+};
+organizationRepository.findById = async (organizationId) =>
+	organizations.find((item) => item.organizationId === organizationId.toLowerCase()) || null;
+organizationRepository.list = async () =>
+	organizations.slice();
+organizationRepository.update = async (organizationId, updates) => {
+	const organization = organizations.find(
+		(item) => item.organizationId === organizationId.toLowerCase(),
+	);
+	if (!organization) return null;
+	if (
+		organization.emailDomain &&
+		updates.emailDomain &&
+		updates.emailDomain !== organization.emailDomain
+	) {
+		const error = new Error(
+			'Organization email domain cannot be changed after it has been set',
+		);
+		error.code = 'ORGANIZATION_DOMAIN_LOCKED';
+		throw error;
+	}
+	Object.assign(organization, updates, { updatedAt: new Date().toISOString() });
+	return organization;
+};
+organizationRepository.remove = async (organizationId) => {
+	const index = organizations.findIndex(
+		(item) => item.organizationId === organizationId.toLowerCase(),
+	);
+	if (index < 0) return null;
+	return organizations.splice(index, 1)[0];
+};
+organizationSignupRepository.create = async (input) => {
+	if (users.some((user) => user.email === input.email)) {
+		const error = new Error('Email already exists');
+		error.code = 'ORGANIZATION_SIGNUP_EMAIL_TAKEN';
+		throw error;
+	}
+	const organization = await organizationRepository.create({
+		organizationId: input.organizationId,
+		name: input.organizationName,
+		emailDomain: input.emailDomain,
+	});
+	if (!organization) {
+		const error = new Error('Organization already exists');
+		error.code = 'ORGANIZATION_SIGNUP_CONFLICT';
+		throw error;
+	}
+	try {
+		const user = await userRepository.create({
+			email: input.email,
+			passwordHash: input.passwordHash,
+			name: input.adminName,
+			role: 'org_admin',
+			organizationId: input.organizationId,
+		});
+		return { organization, user };
+	} catch (error) {
+		await organizationRepository.remove(input.organizationId);
+		throw error;
+	}
+};
+userRepository.listStudents = async (organizationId) =>
+	users
+		.filter(
+			(user) =>
+				user.role === 'student' &&
+				(organizationId === undefined
+					? true
+					: organizationId === null
+						? !user.organizationId
+						: user.organizationId === organizationId),
+		)
 		.map(({ name, email }) => ({ name, email }));
-userRepository.findStudentsByEmails = async (emails) =>
+userRepository.findStudentsByEmails = async (emails, organizationId) =>
 	users
-		.filter((user) => user.role === 'student' && emails.includes(user.email))
+		.filter(
+			(user) =>
+				user.role === 'student' &&
+				user.organizationId === organizationId &&
+				emails.includes(user.email),
+		)
 		.map(({ email }) => ({ email }));
 refreshTokenRepository.create = async (session) => {
 	refreshSessions.set(session.sessionId, { ...session });
@@ -101,10 +247,11 @@ describe('identity-service HTTP routes', () => {
 	beforeEach(() => {
 		users.length = 0;
 		refreshSessions.clear();
+		organizations.length = 0;
 		failFindOne = false;
 	});
 
-	it('health check and student signup keep role server-controlled', async () => {
+	it('disables public student signup and creates an organization with its first admin', async () => {
 		assert.deepEqual(await request(server.baseUrl, '/health'), {
 			status: 200,
 			body: { status: 'identity-service ok' },
@@ -114,47 +261,81 @@ describe('identity-service HTTP routes', () => {
 			body: { status: 'identity-service ok' },
 		});
 
-		const missing = await request(server.baseUrl, '/auth/signup', {
-			method: 'POST',
-			body: { email: 'student@example.com', password: 'Pass12345' },
-		});
-		assert.equal(missing.status, 400);
-
-		const signup = await request(server.baseUrl, '/auth/signup', {
+		const studentSignup = await request(server.baseUrl, '/auth/signup', {
 			method: 'POST',
 			body: {
-				email: 'Student@Example.com',
+				email: 'student@example.com',
 				password: 'Pass12345',
 				name: 'Student',
+			},
+		});
+		assert.equal(studentSignup.status, 410);
+
+		const invalidSignup = await request(server.baseUrl, '/auth/organization-signup', {
+			method: 'POST',
+			body: {
+				organizationId: 'x',
+				organizationName: 'Sample School',
+				emailDomain: 'example.edu',
+				adminName: 'Organization Admin',
+				emailLocalPart: 'first.admin',
+				password: 'Pass12345',
+			},
+		});
+		assert.equal(invalidSignup.status, 400);
+
+		const signup = await request(server.baseUrl, '/auth/organization-signup', {
+			method: 'POST',
+			body: {
+				organizationId: 'Sample-School',
+				organizationName: ' Sample School ',
+				emailDomain: '@Example.edu',
+				adminName: ' Organization Admin ',
+				emailLocalPart: 'First.Admin',
+				password: 'Pass12345',
 				role: 'admin',
 			},
 		});
 		assert.equal(signup.status, 201);
-		assert.deepEqual(signup.body, { message: 'Signup successful' });
-		assert.equal(users[0].role, 'student');
-		assert.equal(users[0].email, 'student@example.com');
+		assert.deepEqual(signup.body, { message: 'Organization signup successful' });
+		assert.equal(users[0].role, 'org_admin');
+		assert.equal(users[0].email, 'first.admin@example.edu');
+		assert.equal(users[0].organizationId, 'sample-school');
+		assert.equal(organizations[0].emailDomain, 'example.edu');
 		assert.ok(!('passwordHash' in signup.body));
 
-		const studentToken = jwt.sign(
-			{ email: 'student@example.com', role: 'student' },
-			process.env.JWT_SECRET,
-		);
+		const duplicate = await request(server.baseUrl, '/auth/organization-signup', {
+			method: 'POST',
+			body: {
+				organizationId: 'another-school',
+				organizationName: 'Another School',
+				emailDomain: 'example.edu',
+				adminName: 'Same Admin',
+				emailLocalPart: 'first.admin',
+				password: 'Pass12345',
+			},
+		});
+		assert.equal(duplicate.status, 409);
 		assert.deepEqual(await request(server.baseUrl, '/auth/profile', {
-			token: studentToken,
+			token: jwt.sign(
+				{
+					email: 'first.admin@example.edu',
+					name: 'Organization Admin',
+					role: 'org_admin',
+					organizationId: 'sample-school',
+				},
+				process.env.JWT_SECRET,
+			),
 		}), {
 			status: 200,
 			body: {
-				name: 'Student',
-				email: 'student@example.com',
-				role: 'student',
+				name: 'Organization Admin',
+				email: 'first.admin@example.edu',
+				role: 'org_admin',
+				organizationId: 'sample-school',
+				emailDomain: 'example.edu',
 			},
 		});
-
-		const duplicate = await request(server.baseUrl, '/auth/signup', {
-			method: 'POST',
-			body: { email: 'student@example.com', password: 'Pass12345', name: 'Again' },
-		});
-		assert.equal(duplicate.status, 409);
 	});
 
 	it('login issues role claims and /me requires a valid bearer token', async () => {
@@ -301,6 +482,7 @@ describe('identity-service HTTP routes', () => {
 			token: teacherToken,
 			body: {
 				studentEmails: ['STUDENT@example.com', 'teacher@example.com'],
+				scope: 'global',
 			},
 		}), {
 			status: 200,
@@ -314,7 +496,10 @@ describe('identity-service HTTP routes', () => {
 		assert.equal((await request(server.baseUrl, '/auth/students/verify', {
 			method: 'POST',
 			token: teacherToken,
-			body: { studentEmails: ['STUDENT@example.com', 'student@example.com'] },
+			body: {
+				studentEmails: ['STUDENT@example.com', 'student@example.com'],
+				scope: 'global',
+			},
 		})).status, 400);
 		assert.deepEqual(await request(server.baseUrl, '/auth/teachers/resolve', {
 			method: 'POST',
@@ -330,7 +515,504 @@ describe('identity-service HTTP routes', () => {
 		})).status, 401);
 	});
 
-	it('admin alone can create teacher accounts and errors stay sanitized', async () => {
+	it('lets organization admins view and rename only their own organization', async () => {
+		await organizationRepository.create({
+			organizationId: 'org-one',
+			name: 'Organization One',
+			emailDomain: 'one.example',
+		});
+		const orgAdminToken = jwt.sign(
+			{ email: 'admin@one.example', role: 'org_admin', organizationId: 'org-one' },
+			process.env.JWT_SECRET,
+		);
+		const managerToken = jwt.sign(
+			{ email: 'manager@one.example', role: 'org_manager', organizationId: 'org-one' },
+			process.env.JWT_SECRET,
+		);
+
+		const details = await request(server.baseUrl, '/auth/organization', {
+			token: orgAdminToken,
+		});
+		assert.equal(details.status, 200);
+		assert.equal(details.body.organizationId, 'org-one');
+		assert.equal(details.body.emailDomain, 'one.example');
+		assert.equal(details.body.status, 'active');
+
+		const renamed = await request(server.baseUrl, '/auth/organization', {
+			method: 'PATCH',
+			token: orgAdminToken,
+			body: { name: 'Updated Organization' },
+		});
+		assert.equal(renamed.status, 200);
+		assert.equal(renamed.body.name, 'Updated Organization');
+		assert.equal(renamed.body.emailDomain, 'one.example');
+		assert.equal(renamed.body.status, 'active');
+
+		assert.equal((await request(server.baseUrl, '/auth/organization', {
+			method: 'PATCH',
+			token: orgAdminToken,
+			body: { name: 'Attempted takeover', organizationId: 'other-org' },
+		})).status, 400);
+		assert.equal((await request(server.baseUrl, '/auth/organization', {
+			token: managerToken,
+		})).status, 403);
+	});
+
+	it('allows product admins to create, list, update, and delete organizations', async () => {
+		const adminToken = jwt.sign(
+			{ email: 'admin@example.com', role: 'admin' },
+			process.env.JWT_SECRET,
+		);
+		const created = await request(server.baseUrl, '/auth/organizations', {
+			method: 'POST',
+			token: adminToken,
+			body: {
+				organizationId: 'org-one',
+				name: 'Organization One',
+				emailDomain: 'nims.com',
+			},
+		});
+		assert.equal(created.status, 201);
+		assert.equal(created.body.organizationId, 'org-one');
+		assert.equal(created.body.emailDomain, 'nims.com');
+		assert.equal((await request(server.baseUrl, '/auth/organizations', {
+			method: 'POST',
+			token: adminToken,
+			body: {
+				organizationId: 'org-two',
+				name: 'Another Organization',
+				emailDomain: '@NIMS.com',
+			},
+		})).status, 409);
+
+		const listed = await request(server.baseUrl, '/auth/organizations', {
+			token: adminToken,
+		});
+		assert.equal(listed.status, 200);
+		assert.equal(listed.body.length, 1);
+
+		const updated = await request(server.baseUrl, '/auth/organizations/org-one', {
+			method: 'PATCH',
+			token: adminToken,
+			body: { name: 'Organization One Updated', status: 'inactive' },
+		});
+		assert.equal(updated.status, 200);
+		assert.equal(updated.body.name, 'Organization One Updated');
+		assert.equal(updated.body.status, 'inactive');
+		assert.equal((await request(server.baseUrl, '/auth/organizations/org-one', {
+			method: 'PATCH',
+			token: adminToken,
+			body: { emailDomain: 'other.com' },
+		})).status, 409);
+
+		const removed = await request(server.baseUrl, '/auth/organizations/org-one', {
+			method: 'DELETE',
+			token: adminToken,
+		});
+		assert.equal(removed.status, 200);
+		assert.deepEqual(removed.body, { message: 'Organization deleted' });
+	});
+
+	it('allows product admins to list, update, and delete organization admins', async () => {
+		const adminToken = jwt.sign(
+			{ email: 'admin@example.com', role: 'admin' },
+			process.env.JWT_SECRET,
+		);
+		await organizationRepository.create({
+			organizationId: 'org-one',
+			name: 'Organization One',
+			emailDomain: 'nims.com',
+		});
+		const created = await request(server.baseUrl, '/auth/org-admins', {
+			method: 'POST',
+			token: adminToken,
+			body: {
+				email: 'org-admin@nims.com',
+				password: 'Pass12345',
+				name: 'Organization Admin',
+				organizationId: 'org-one',
+			},
+		});
+		assert.equal(created.status, 201);
+
+		const listed = await request(server.baseUrl, '/auth/organizations/org-one/org-admins', {
+			token: adminToken,
+		});
+		assert.equal(listed.status, 200);
+		assert.equal(listed.body.orgAdmins.length, 1);
+		assert.equal(listed.body.orgAdmins[0].email, 'org-admin@nims.com');
+
+		const updated = await request(server.baseUrl, '/auth/org-admins/org-admin@nims.com', {
+			method: 'PATCH',
+			token: adminToken,
+			body: { name: 'Updated Organization Admin' },
+		});
+		assert.equal(updated.status, 200);
+		assert.equal(updated.body.name, 'Updated Organization Admin');
+
+		const removed = await request(server.baseUrl, '/auth/org-admins/org-admin@nims.com', {
+			method: 'DELETE',
+			token: adminToken,
+		});
+		assert.equal(removed.status, 200);
+		assert.deepEqual(removed.body, { message: 'Organization admin deleted' });
+	});
+
+	it('creates organization-scoped roles with product and organization authority', async () => {
+		const adminToken = jwt.sign(
+			{ email: 'admin@example.com', role: 'admin' },
+			process.env.JWT_SECRET,
+		);
+		const orgAdminToken = jwt.sign(
+			{
+				email: 'org-admin@example.com',
+				role: 'org_admin',
+				organizationId: 'org-one',
+			},
+			process.env.JWT_SECRET,
+		);
+		const studentToken = jwt.sign(
+			{ email: 'student@example.com', role: 'student' },
+			process.env.JWT_SECRET,
+		);
+		await organizationRepository.create({
+			organizationId: 'org-one',
+			name: 'Organization One',
+			emailDomain: 'nims.com',
+		});
+
+		assert.equal((await request(server.baseUrl, '/auth/org-admins', {
+			method: 'POST',
+			token: studentToken,
+			body: {
+				email: 'denied@example.com',
+				password: 'Pass12345',
+				name: 'Denied',
+				organizationId: 'org-one',
+			},
+		})).status, 403);
+
+		const orgAdmin = await request(server.baseUrl, '/auth/org-admins', {
+			method: 'POST',
+			token: adminToken,
+			body: {
+				email: 'org-admin@other.com',
+				password: 'Pass12345',
+				name: 'Organization Admin',
+				organizationId: 'org-one',
+			},
+		});
+		assert.equal(orgAdmin.status, 400);
+		const validOrgAdmin = await request(server.baseUrl, '/auth/org-admins', {
+			method: 'POST',
+			token: adminToken,
+			body: {
+				email: 'org-admin@nims.com',
+				password: 'Pass12345',
+				name: 'Organization Admin',
+				organizationId: 'org-one',
+			},
+		});
+		assert.equal(validOrgAdmin.status, 201);
+
+		assert.equal((await request(server.baseUrl, '/auth/org-managers', {
+			method: 'POST',
+			token: orgAdminToken,
+			body: {
+				email: 'org-manager@other.com',
+				password: 'Pass12345',
+				name: 'Organization Manager',
+			},
+		})).status, 400);
+		const orgManager = await request(server.baseUrl, '/auth/org-managers', {
+			method: 'POST',
+			token: orgAdminToken,
+			body: {
+				email: 'org-manager@nims.com',
+				password: 'Pass12345',
+				name: 'Organization Manager',
+			},
+		});
+		assert.equal(orgManager.status, 201);
+		assert.equal(users.find((user) => user.email === 'org-admin@nims.com').organizationId, 'org-one');
+		assert.equal(users.find((user) => user.email === 'org-manager@nims.com').organizationId, 'org-one');
+		assert.equal(users.find((user) => user.email === 'org-manager@nims.com').role, 'org_manager');
+	});
+
+	it('lets organization admins and managers manage only authorized accounts in their organization', async () => {
+		const orgAdminToken = jwt.sign(
+			{ email: 'admin@nims.com', role: 'org_admin', organizationId: 'nims' },
+			process.env.JWT_SECRET,
+		);
+		const otherOrgAdminToken = jwt.sign(
+			{ email: 'admin@ghrce.org', role: 'org_admin', organizationId: 'ghrce' },
+			process.env.JWT_SECRET,
+		);
+		const orgManagerToken = jwt.sign(
+			{ email: 'manager@nims.com', role: 'org_manager', organizationId: 'nims' },
+			process.env.JWT_SECRET,
+		);
+		const productAdminToken = jwt.sign(
+			{ email: 'admin@example.com', role: 'admin' },
+			process.env.JWT_SECRET,
+		);
+		await organizationRepository.create({
+			organizationId: 'nims',
+			name: 'NIMS',
+			emailDomain: 'nims.com',
+		});
+		await organizationRepository.create({
+			organizationId: 'ghrce',
+			name: 'GHRCE',
+			emailDomain: 'ghrce.org',
+		});
+		users.push(
+			{
+				email: 'teacher@nims.com',
+				name: 'NIMS Teacher',
+				role: 'teacher',
+				gender: 'female',
+				organizationId: 'nims',
+				passwordHash: 'secret-hash',
+			},
+			{
+				email: 'student@ghrce.org',
+				name: 'GHRCE Student',
+				role: 'student',
+				organizationId: 'ghrce',
+				passwordHash: 'other-secret',
+			},
+			{
+				email: 'admin@nims.com',
+				name: 'NIMS Admin',
+				role: 'org_admin',
+				organizationId: 'nims',
+				passwordHash: 'admin-secret',
+			},
+			{
+				email: 'manager@nims.com',
+				name: 'NIMS Manager',
+				role: 'org_manager',
+				organizationId: 'nims',
+				passwordHash: 'manager-secret',
+			},
+			{
+				email: 'student@nims.com',
+				name: 'NIMS Student',
+				role: 'student',
+				organizationId: 'nims',
+				passwordHash: 'student-secret',
+			},
+		);
+
+		assert.deepEqual(await request(server.baseUrl, '/auth/organization/accounts/all', {
+			token: orgAdminToken,
+		}), {
+			status: 200,
+			body: {
+				accounts: [{
+					email: 'teacher@nims.com',
+					name: 'NIMS Teacher',
+					role: 'teacher',
+					gender: 'female',
+					organizationId: 'nims',
+				}, {
+					email: 'manager@nims.com',
+					name: 'NIMS Manager',
+					role: 'org_manager',
+					organizationId: 'nims',
+				}, {
+					email: 'student@nims.com',
+					name: 'NIMS Student',
+					role: 'student',
+					organizationId: 'nims',
+				}],
+			},
+		});
+		assert.equal((await request(
+			server.baseUrl,
+			'/auth/organization/accounts/all',
+			{ token: otherOrgAdminToken },
+		)).body.accounts.some((account) => account.email === 'teacher@nims.com'), false);
+		const managerAccounts = await request(
+			server.baseUrl,
+			'/auth/organization/accounts/all',
+			{ token: orgManagerToken },
+		);
+		assert.equal(managerAccounts.status, 200);
+		assert.deepEqual(managerAccounts.body.accounts.map((account) => account.role), [
+			'teacher',
+			'student',
+		]);
+		assert.equal((await request(
+			server.baseUrl,
+			'/auth/organization/accounts/org_manager',
+			{ token: orgManagerToken },
+		)).status, 403);
+		assert.equal((await request(
+			server.baseUrl,
+			'/auth/organization/accounts/org_manager/manager%40nims.com',
+			{ method: 'PATCH', token: orgManagerToken, body: { name: 'Escalated' } },
+		)).status, 403);
+		assert.equal((await request(
+			server.baseUrl,
+			'/auth/organization/accounts/org_manager/manager%40nims.com',
+			{ method: 'DELETE', token: orgManagerToken },
+		)).status, 403);
+
+		const managerUpdated = await request(
+			server.baseUrl,
+			'/auth/organization/accounts/teacher/teacher%40nims.com',
+			{
+				method: 'PATCH',
+				token: orgManagerToken,
+				body: { name: 'Updated by Manager' },
+			},
+		);
+		assert.equal(managerUpdated.status, 200);
+		assert.equal(managerUpdated.body.name, 'Updated by Manager');
+		assert.equal((await request(
+			server.baseUrl,
+			'/auth/organization/accounts/student/student%40nims.com',
+			{ method: 'DELETE', token: orgManagerToken },
+		)).status, 200);
+		assert.equal((await request(
+			server.baseUrl,
+			'/auth/organization/accounts/student/student%40ghrce.org',
+			{
+				method: 'PATCH',
+				token: orgManagerToken,
+				body: { name: 'Cross-tenant edit' },
+			},
+		)).status, 404);
+		const managerCreatedTeacher = await request(server.baseUrl, '/auth/teachers', {
+			method: 'POST',
+			token: orgManagerToken,
+			body: {
+				email: 'new.teacher@nims.com',
+				password: 'Pass12345',
+				name: 'New Teacher',
+				gender: 'female',
+			},
+		});
+		assert.equal(managerCreatedTeacher.status, 201);
+		assert.equal(
+			users.find((user) => user.email === 'new.teacher@nims.com').organizationId,
+			'nims',
+		);
+		const managerCreatedStudent = await request(server.baseUrl, '/auth/students', {
+			method: 'POST',
+			token: orgManagerToken,
+			body: {
+				email: 'new.student@nims.com',
+				password: 'Pass12345',
+				name: 'New Student',
+				organizationId: 'ghrce',
+			},
+		});
+		assert.equal(managerCreatedStudent.status, 201);
+		assert.equal(
+			users.find((user) => user.email === 'new.student@nims.com').organizationId,
+			'nims',
+		);
+		const orgAdminCreatedStudent = await request(server.baseUrl, '/auth/students', {
+			method: 'POST',
+			token: orgAdminToken,
+			body: {
+				email: 'admin.created.student@nims.com',
+				password: 'Pass12345',
+				name: 'Admin Created Student',
+			},
+		});
+		assert.equal(orgAdminCreatedStudent.status, 201);
+		assert.equal(
+			users.find((user) => user.email === 'admin.created.student@nims.com').organizationId,
+			'nims',
+		);
+		const managerCreatedStudentWithoutOrganizationId = await request(
+			server.baseUrl,
+			'/auth/students',
+			{
+				method: 'POST',
+				token: orgManagerToken,
+				body: {
+					email: 'manager.created.student@nims.com',
+					password: 'Pass12345',
+					name: 'Manager Created Student',
+				},
+			},
+		);
+		assert.equal(managerCreatedStudentWithoutOrganizationId.status, 201);
+		assert.equal(
+			users.find((user) => user.email === 'manager.created.student@nims.com').organizationId,
+			'nims',
+		);
+		assert.equal((await request(server.baseUrl, '/auth/students', {
+			method: 'POST',
+			token: productAdminToken,
+			body: {
+				email: 'admin.missing.organization@nims.com',
+				password: 'Pass12345',
+				name: 'Missing Organization Student',
+			},
+		})).status, 400);
+		assert.equal((await request(server.baseUrl, '/auth/org-managers', {
+			method: 'POST',
+			token: orgManagerToken,
+			body: {
+				email: 'new.manager@nims.com',
+				password: 'Pass12345',
+				name: 'New Manager',
+			},
+		})).status, 403);
+
+		const updated = await request(
+			server.baseUrl,
+			'/auth/organization/accounts/teacher/teacher%40nims.com',
+			{
+				method: 'PATCH',
+				token: orgAdminToken,
+				body: { name: 'Updated Teacher', password: 'NewPassword123' },
+			},
+		);
+		assert.equal(updated.status, 200);
+		assert.equal(updated.body.name, 'Updated Teacher');
+		assert.equal('passwordHash' in updated.body, false);
+		assert.equal(
+			await bcrypt.compare('NewPassword123', users.find((user) => user.email === 'teacher@nims.com').passwordHash),
+			true,
+		);
+		assert.equal((await request(
+			server.baseUrl,
+			'/auth/organization/accounts/teacher/teacher%40nims.com',
+			{
+				method: 'PATCH',
+				token: otherOrgAdminToken,
+				body: { name: 'Cross-tenant edit' },
+			},
+		)).status, 404);
+		assert.equal((await request(
+			server.baseUrl,
+			'/auth/organization/accounts/org_admin/admin%40nims.com',
+			{
+				method: 'DELETE',
+				token: orgAdminToken,
+			},
+		)).status, 400);
+		assert.deepEqual(await request(
+			server.baseUrl,
+			'/auth/organization/accounts/teacher/teacher%40nims.com',
+			{
+				method: 'DELETE',
+				token: orgAdminToken,
+			},
+		), {
+			status: 200,
+			body: { message: 'Organization account deleted' },
+		});
+	});
+
+	it('admin and organization account roles can create teacher accounts', async () => {
 		const studentToken = jwt.sign(
 			{ email: 'student@example.com', role: 'student' },
 			process.env.JWT_SECRET,

@@ -156,8 +156,28 @@ async function updateQuestions(quizId, studentEmail, questions) {
 	}
 }
 
-async function complete(quizId, studentEmail) {
+async function complete(quizId, studentEmail, organizationId) {
 	const now = new Date().toISOString();
+	const ExpressionAttributeNames = {
+		'#status': 'status',
+		'#completedAt': 'completedAt',
+		'#updatedAt': 'updatedAt',
+		'#version': '__v',
+		'#organizationId': 'organizationId',
+	};
+	const ExpressionAttributeValues = {
+		':completed': 'completed',
+		':assigned': 'assigned',
+		':completedAt': now,
+		':updatedAt': now,
+		':one': 1,
+	};
+	const organizationCondition = organizationId
+		? '#organizationId = :organizationId'
+		: 'attribute_not_exists(#organizationId)';
+	if (organizationId) {
+		ExpressionAttributeValues[':organizationId'] = organizationId;
+	}
 	try {
 		const result = await documentClient.send(
 			new UpdateCommand({
@@ -165,20 +185,9 @@ async function complete(quizId, studentEmail) {
 				Key: { quizId, studentEmail },
 				UpdateExpression:
 					'SET #status = :completed, #completedAt = :completedAt, #updatedAt = :updatedAt, #version = #version + :one',
-				ConditionExpression: '#status = :assigned',
-				ExpressionAttributeNames: {
-					'#status': 'status',
-					'#completedAt': 'completedAt',
-					'#updatedAt': 'updatedAt',
-					'#version': '__v',
-				},
-				ExpressionAttributeValues: {
-					':completed': 'completed',
-					':assigned': 'assigned',
-					':completedAt': now,
-					':updatedAt': now,
-					':one': 1,
-				},
+				ConditionExpression: `#status = :assigned AND ${organizationCondition}`,
+				ExpressionAttributeNames,
+				ExpressionAttributeValues,
 				ReturnValues: 'ALL_NEW',
 			}),
 		);

@@ -3,6 +3,7 @@ const { z } = require('zod');
 const submissionSchema = z.object({
 	quizId: z.string().min(1).toLowerCase(),
 	studentEmail: z.string().min(1).toLowerCase(),
+	organizationId: z.string().trim().toLowerCase().min(1).optional(),
 	results: z.array(
 		z.object({
 			questionId: z.string().min(1),

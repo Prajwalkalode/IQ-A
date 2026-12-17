@@ -11,8 +11,11 @@ import LandingPage from './pages/LandingPage'
 import SignupOptionsPage from './pages/SignupOptionsPage'
 import StudentDashboardPage from './pages/StudentDashboardPage'
 import StudentLoginPage from './pages/StudentLoginPage'
-import StudentSignupPage from './pages/StudentSignupPage'
+import OrganizationSignupPage from './pages/OrganizationSignupPage'
 import ForgotPasswordPage from './pages/ForgotPasswordPage'
+import ProductAdminDashboardPage from './pages/ProductAdminDashboardPage'
+import OrganizationAdminDashboardPage from './pages/OrganizationAdminDashboardPage'
+import OrganizationManagerDashboardPage from './pages/OrganizationManagerDashboardPage'
 import TeacherAddQuestionPage from './pages/TeacherAddQuestionPage'
 import TeacherQuestionsPage from './pages/TeacherQuestionsPage'
 import TeacherDashboardPage from './pages/TeacherDashboardPage'
@@ -60,6 +63,33 @@ function App() {
   }
 
   if (page === 'dashboard' && user) {
+    if (user.profile.role === 'admin') {
+      return (
+        <ProductAdminDashboardPage
+          profile={user.profile}
+          token={user.session.token}
+          onLogout={handleLogout}
+        />
+      )
+    }
+    if (user.profile.role === 'org_admin') {
+      return (
+        <OrganizationAdminDashboardPage
+          profile={user.profile}
+          token={user.session.token}
+          onLogout={handleLogout}
+        />
+      )
+    }
+    if (user.profile.role === 'org_manager') {
+      return (
+        <OrganizationManagerDashboardPage
+          profile={user.profile}
+          token={user.session.token}
+          onLogout={handleLogout}
+        />
+      )
+    }
     if (user.profile.role === 'teacher') {
       return (
         <TeacherDashboardPage
@@ -171,13 +201,13 @@ function App() {
     return (
       <SignupOptionsPage
         onHome={() => dispatch(setPage('landing'))}
-        onStudentSignup={() => dispatch(setPage('student-signup'))}
+        onOrganizationSignup={() => dispatch(setPage('organization-signup'))}
       />
     )
   }
-  if (page === 'student-signup') {
+  if (page === 'organization-signup') {
     return (
-      <StudentSignupPage
+      <OrganizationSignupPage
         onBack={() => dispatch(setPage('signup-options'))}
         onHome={() => dispatch(setPage('landing'))}
         onLogin={() => dispatch(setPage('student-login'))}

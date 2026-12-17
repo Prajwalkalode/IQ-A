@@ -14,7 +14,18 @@ const {
 
 const router = express.Router();
 const studentOnly = [verifyToken, requireRole('student')];
-const quizManager = [verifyToken, requireRole('admin', 'teacher')];
+function requireOrganizationScopeForAdmins(req, res, next) {
+	if (req.user.role === 'org_admin' && !req.user.organizationId) {
+		return res.status(403).json({ error: 'Organization scope is required' });
+	}
+	return next();
+}
+
+const quizManager = [
+	verifyToken,
+	requireRole('admin', 'org_admin', 'teacher'),
+	requireOrganizationScopeForAdmins,
+];
 
 function sendError(res, error, context) {
 	if (error && error.upstream) {
@@ -42,12 +53,22 @@ router.post('/', ...studentOnly, async (req, res) => {
 			quizId,
 			studentEmail,
 		);
-		if (existingSubmission) {
+		if (
+			existingSubmission &&
+			existingSubmission.organizationId === req.user.organizationId
+		) {
 			return res.status(409).json({ error: 'Already submitted' });
 		}
 
-		const assignment = await quizClient.getAssignment(quizId, studentEmail);
+		const assignment = await quizClient.getAssignment(
+			quizId,
+			studentEmail,
+			req.user.organizationId,
+		);
 		if (!assignment) {
+			return res.status(404).json({ error: 'Quiz not started' });
+		}
+		if (assignment.organizationId !== req.user.organizationId) {
 			return res.status(404).json({ error: 'Quiz not started' });
 		}
 		if (assignment.status === 'completed') {
@@ -69,13 +90,17 @@ router.post('/', ...studentOnly, async (req, res) => {
 		const answersById = new Map(
 			body.answers.map(({ questionId, selectedIndex }) => [questionId, selectedIndex]),
 		);
-		const answerKey = await questionClient.getAnswers(assignedIds);
+		const answerKey = await questionClient.getAnswers(
+			assignedIds,
+			assignment.organizationId,
+		);
 		const graded = gradeAnswers(assignedIds, answersById, answerKey);
 		const { results, score, voided } = graded;
 
 		const submissionData = {
 			quizId,
 			studentEmail,
+			organizationId: assignment.organizationId,
 			results,
 			score,
 			total: results.length,
@@ -96,7 +121,11 @@ router.post('/', ...studentOnly, async (req, res) => {
 		}
 
 		try {
-			await quizClient.completeAssignment(quizId, studentEmail);
+			await quizClient.completeAssignment(
+				quizId,
+				studentEmail,
+				assignment.organizationId,
+			);
 		} catch (error) {
 			console.error('Failed to complete quiz assignment after submission', error);
 		}
@@ -125,11 +154,15 @@ router.get('/quiz/:quizId/mine', ...studentOnly, async (req, res) => {
 			quizId,
 			studentEmail,
 		);
-		if (!submission) {
+		if (!submission || submission.organizationId !== req.user.organizationId) {
 			return res.status(404).json({ error: 'Submission not found' });
 		}
 
-		const assignment = await quizClient.getAssignment(quizId, studentEmail);
+		const assignment = await quizClient.getAssignment(
+			quizId,
+			studentEmail,
+			req.user.organizationId,
+		);
 		return res.status(200).json(mySubmissionResponse(submission, assignment));
 	} catch (error) {
 		return sendError(res, error, 'Failed to retrieve student submission');
@@ -145,12 +178,21 @@ router.get('/quiz/:quizId', ...quizManager, async (req, res) => {
 		}
 		if (
 			req.user.role !== 'admin' &&
+			session.organizationId !== req.user.organizationId
+		) {
+			return res.status(404).json({ error: 'Quiz not found' });
+		}
+		if (
+			req.user.role === 'teacher' &&
 			normalize(session.createdBy) !== normalize(req.user.email)
 		) {
 			return res.status(403).json({ error: 'Forbidden' });
 		}
 
-		const submissions = await submissionRepository.listByQuiz(quizId);
+		const submissions = await submissionRepository.listByQuiz(
+			quizId,
+			session.organizationId,
+		);
 		return res.status(200).json(quizReportResponse(quizId, submissions));
 	} catch (error) {
 		return sendError(res, error, 'Failed to retrieve quiz submissions');

@@ -203,10 +203,17 @@ client.
 
 The React and JavaScript frontend is in `ui/`, scaffolded with Vite. The
 responsive landing page is split into reusable sections and pages. Organization
-sign-up is a coming-soon placeholder; temporary student sign-up uses the
-Identity API's existing `POST /auth/signup` endpoint. Students can sign in
-with their email and password, see assigned tests, start/resume and submit
-them, view their profile, and log out. Assigned tests and Test history open
+sign-up creates an organization and its first `org_admin` through
+`POST /auth/organization-signup`; organization administrators and managers
+provision student accounts through `POST /auth/students`, with organization
+scope derived from their authenticated account; product admins must provide
+the organization ID. Public student self-signup is disabled
+(`POST /auth/signup` returns 410). Self-signup currently does not verify control
+of the submitted email domain, so registrants must only claim domains they are
+authorized to manage; domain ownership verification remains a production
+follow-up. Students can sign in with their email and password, see assigned
+tests, start/resume and submit them, view their profile, and log out. Assigned
+tests and Test history open
 dedicated full-page views with their records in tables. The Results card stays
 on the dashboard and shows submissions from the last 24 hours, with scores only
 when the teacher enables score visibility. If there are no recent attempts, it
@@ -238,18 +245,18 @@ most recently created quizzes when no search is entered. Teachers can open
 to review attempts, scores, percentages, submission times, and passed/failed
 status for each student. The quiz service verifies each recipient with Identity
 before assignment. Updating selected questions also updates every existing
-assignment snapshot, including started and completed attempts. The roster
-currently includes all registered students in this deployment; class and
-organization boundaries are not yet modeled. Students see their assigned tests
-on the dashboard and can start, resume, answer, and submit them. Scores appear
-only when the teacher enables score visibility.
+assignment snapshot, including started and completed attempts. The roster is
+scoped to the signed-in teacher's organization; group-based assignment within
+an organization is still planned. Students see their assigned tests on the
+dashboard and can start, resume, answer, and submit them. Scores appear only
+when the teacher enables score visibility.
 Teacher accounts created through
 `POST /auth/teachers` require gender (`male`, `female`, `other`, or
 `prefer_not_to_say`); the profile returns it when recorded. Teacher greetings
 use Sir/Ma'am for male/female and a neutral greeting otherwise. Logout revokes
-the refresh token through `POST /auth/logout`. Successful student signup
-automatically signs the student in and opens the dashboard. API failures are
-shown as user-friendly messages rather than raw server error details.
+the refresh token through `POST /auth/logout`. Successful organization signup
+automatically signs the first org admin in and opens the organization dashboard.
+API failures are shown as user-friendly messages rather than raw server error details.
 
 ```powershell
 # From the repository root, copy the current API endpoint:
@@ -291,24 +298,53 @@ Terraform before using roster, quiz-management, or student-assignment features
 against AWS. Apply the new role/email and student-assignment DynamoDB indexes
 before deploying the corresponding service code.
 
-## Planned roles and UI
+## Organization domains and tenant data
 
-The planned 1.3 roles are:
+Organizations have a unique, normalized email domain (for example,
+`example.edu`). Product admins set it when creating an organization, or the
+first org admin supplies it during self-signup; a domain can be assigned only
+once and cannot later be changed. Organization account forms
+ask for the email prefix and display the fixed `@domain` suffix. Identity
+validates the complete address when provisioning an organization admin,
+manager, teacher, or student. Existing accounts keep their current email
+addresses.
+
+Organization membership is enforced across question, quiz, assignment, and
+submission access. Organization admins can manage academic data only within
+their organization and can list, create, edit, reset passwords for, and delete
+organization-manager, teacher, and student accounts there. Organization
+managers can list, create, edit, reset passwords for, and delete teacher and
+student accounts in their organization, but cannot manage administrators,
+questions, quizzes, or submissions. Teachers retain their quiz ownership
+restrictions. Internal service requests carry the owning
+organization's scope.
+
+Questions, quizzes, assignments, and submissions that predate organization
+ownership and have no `organizationId` are not automatically assigned to an
+organization. They remain available only through product-wide administration
+or unscoped legacy accounts; organization accounts cannot access them until a
+product admin maps them. No account email or academic record migration is
+performed automatically.
+
+## Roles and UI
+
+The current 1.3 role policy is:
 
 - `admin`: one product-wide administrator who creates organization admins.
-- `org_admin`: full access within one organization.
-- `org_manager`: CRUD access to teacher and student accounts in that
-  organization.
+- `org_admin`: academic data access and full account CRUD within one
+  organization, including viewing its profile and updating its name; the
+  product admin controls the locked email domain and organization status.
+- `org_manager`: full CRUD for teacher/student accounts within one organization,
+  with no question, quiz, submission, organization-admin, or org-manager
+  authority.
 - `teacher`: create/manage questions and quizzes.
 - `student`: take tests and view their own results.
 
-Public student signup is temporary and is planned to be disabled in 1.3;
-teachers and students will be provisioned by organization staff. The 1.3 login
-flow will resolve and enforce organization membership. The current UI still
-uses the Identity service's `admin`, `teacher`, and `student` roles, without
-organization context. Quiz assignment currently uses the deployment-wide
-student roster; groups, organization boundaries, and deadlines are not
-implemented yet.
+Organization accounts are provisioned by the product admin or organization
+staff using the organization's locked email domain. The UI provides product
+admin, organization admin, and organization manager dashboard experiences.
+Group-based assignment, deadlines, secure account recovery, and a reviewed
+process for mapping unscoped legacy academic records remain planned work.
 
 ## Current and proposed service architecture
 
@@ -356,11 +392,11 @@ candidate boundaries and design gates in
   The initial callback-handler issue is resolved; the latest deployment and
   common-gateway smoke tests passed, and all four live Lambdas run `nodejs26.x`.
   Terraform 1.11.4 formatting/init/validation pass with the updated provider
-  lockfile. The modular responsive frontend now offers temporary student
-  signup, email/password sign-in, an assigned-quiz student dashboard, profile
-  details, and logout through the Identity API; organization signup remains a
-  placeholder. Student self-signup will be removed when organization signup is
-  implemented. The UI keeps tokens in memory pending the user-consented
+  lockfile. The modular responsive frontend initially offered temporary
+  student signup, email/password sign-in, an assigned-quiz student dashboard,
+  profile
+  details, and logout through the Identity API; 1.3 replaces public student
+  signup with organization onboarding. The UI keeps tokens in memory pending the user-consented
   session-extension flow. The identity API supports hashed, rotating refresh
   credentials so the future UI can extend an active one-hour session without
   asking for credentials again. The refresh-token table and updated Lambda are
@@ -377,9 +413,9 @@ candidate boundaries and design gates in
   question-bank tools, and a student roster selector; teacher profiles
   support gender-based greetings with a neutral fallback. The access token
   remains in memory while the rotating refresh token is kept in per-tab
-  `sessionStorage` to restore the session after reload. Student signup now
-  signs in automatically; API errors are mapped to safe, user-friendly messages.
-- **1.3 - Proposed:** Organization setup with one product `admin`,
+  `sessionStorage` to restore the session after reload. API errors are mapped
+  to safe, user-friendly messages.
+- **1.3 - In progress:** Organization setup with one product `admin`,
   organization-scoped `org_admin`/`org_manager` roles and login, plus
   group-based quiz assignment; spreadsheet question import; question tags and
   pattern search in the existing-question browser and quiz builder; and
@@ -388,6 +424,49 @@ candidate boundaries and design gates in
   Excel format and the identity-provider choice remain design decisions. The
   roadmap records current 1.2 behavior and migration notes for existing
   accounts, quizzes, and individual assignments.
+  The 1.3 role model gives the product `admin` platform-wide setup authority,
+  `org_admin` full authority inside one organization, `org_manager` teacher/
+  student account management, `teacher` question/quiz management, and `student`
+  test-taking/result access.
+  The product-admin frontend dashboard is now scaffolded with organization setup,
+  organization management, and organization-admin provisioning cards. The
+  backend now supports product-admin organization CRUD and organization-admin
+  create/list/update/delete operations. The frontend connects these APIs through
+  inline organization and organization-admin panels.
+  Dedicated organization-admin and organization-manager dashboards are also
+  available with role-specific account management. Organization admins can
+  list, create, edit, reset passwords for, and delete organization-manager,
+  teacher, and student accounts within their organization. Organization
+  managers can list, create, edit, reset passwords for, and delete teacher and
+  student accounts, but cannot manage organization admins or managers.
+  The organization-admin dashboard's organization profile panel displays the
+  organization ID, locked email domain, and status; org admins can update the
+  organization name only.
+  The homepage now supports self-service organization signup, which atomically
+  creates the organization, reserves its unique domain, and creates the
+  registrant as the first org admin. Public student signup is disabled, while
+  existing students can still sign in and organization admins can provision
+  student accounts. Domain ownership verification is not yet required and is
+  tracked as a production follow-up. Organization admins and managers create
+  students without submitting an organization ID; the API derives it from the
+  authenticated account, while product-admin requests still require an ID.
+  Frontend pages display “Institute Quiz - Application Version 1.3” in the
+  bottom-right corner.
+  The Product Admin can search organizations by name or ID, page through five
+  results at a time, and search for an organization when provisioning admins.
+  CI runs lint checks for all four backend services; the Identity service lint
+  failure in the organization-create route has been fixed.
+  Browser-native Back/Forward navigation across frontend views, including
+  mobile device Back behavior, remains tracked as 1.3 work.
+  Organizations now have unique locked email domains; account-provisioning
+  forms collect only the local part and Identity enforces the full domain.
+  Question, quiz, assignment, and submission access is organization-scoped.
+  Existing account emails are preserved, and unscoped legacy academic records
+  remain unavailable to organization roles until explicitly mapped. Focused
+  service tests and all four service lint suites pass; UI lint, tests, and
+  production build also pass. Group assignment, imports, tags/search, Docker
+  packaging, domain ownership verification, and browser-native Back/Forward
+  navigation remain tracked as pending in the roadmap.
 - **1.4 - Proposed:** Cross-cloud submission evaluation and student feedback
   using four Azure NestJS services, Azure Blob, and Kafka; raw submissions and
   feedback remain AWS-owned. A student-facing AWS GET service will sit behind

@@ -82,8 +82,12 @@ function validateSession(session) {
 	return session;
 }
 
-async function getAssignment(quizId, studentEmail) {
+async function getAssignment(quizId, studentEmail, organizationId) {
 	const query = new URLSearchParams({ quizId, studentEmail });
+	query.set(
+		organizationId ? 'organizationId' : 'scope',
+		organizationId || 'global',
+	);
 	const response = await requestQuizService(
 		`/quiz/internal/assignment?${query.toString()}`,
 		{},
@@ -96,12 +100,18 @@ async function getAssignment(quizId, studentEmail) {
 	return validateAssignment(response.body);
 }
 
-async function completeAssignment(quizId, studentEmail) {
+async function completeAssignment(quizId, studentEmail, organizationId) {
 	await requestQuizService(
 		'/quiz/internal/assignment/complete',
 		{
 			method: 'POST',
-			body: JSON.stringify({ quizId, studentEmail }),
+			body: JSON.stringify({
+				quizId,
+				studentEmail,
+				...(organizationId
+					? { organizationId }
+					: { scope: 'global' }),
+			}),
 		},
 		[409],
 	);

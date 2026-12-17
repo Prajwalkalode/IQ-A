@@ -27,9 +27,44 @@ const {
 } = require('../services/quizPresentation');
 
 const router = express.Router();
-const quizManager = [verifyToken, requireRole('admin', 'teacher')];
+function requireOrganizationScopeForAdmins(req, res, next) {
+	if (req.user.role === 'org_admin' && !req.user.organizationId) {
+		return res.status(403).json({ error: 'Organization scope is required' });
+	}
+	return next();
+}
+
+const quizManager = [
+	verifyToken,
+	requireRole('admin', 'org_admin', 'teacher'),
+	requireOrganizationScopeForAdmins,
+];
 const studentOnly = [verifyToken, requireRole('student')];
 
+function userCanAccessOrganization(user, organizationId) {
+	if (user.role === 'admin') return true;
+	if (user.role === 'org_admin') {
+		return Boolean(user.organizationId) && user.organizationId === organizationId;
+	}
+	return user.organizationId
+		? user.organizationId === organizationId
+		: !organizationId;
+}
+
+function userCanManageSession(user, session) {
+	if (!userCanAccessOrganization(user, session.organizationId)) return false;
+	return user.role !== 'teacher' || session.createdBy === user.email;
+}
+
+function teacherDoesNotOwnSession(user, session) {
+	return user.role === 'teacher' && session.createdBy !== user.email;
+}
+
+function requestedOrganizationScope(query) {
+	return typeof query.organizationId === 'string' && query.organizationId.trim()
+		? normalize(query.organizationId)
+		: undefined;
+}
 
 router.get('/internal/assignment', internalOnly, async (req, res) => {
 	try {
@@ -46,9 +81,16 @@ router.get('/internal/assignment', internalOnly, async (req, res) => {
 		if (!assignment) {
 			return res.status(404).json({ error: 'Assignment not found' });
 		}
+		const requestedScope = requestedOrganizationScope(req.query);
+		if (assignment.organizationId !== requestedScope) {
+			return res.status(404).json({ error: 'Assignment not found' });
+		}
 
 		const session = await quizSessionRepository.findByQuizId(quizId);
-		if (!session) {
+		if (
+			!session ||
+			session.organizationId !== assignment.organizationId
+		) {
 			return res.status(404).json({ error: 'Assignment not found' });
 		}
 
@@ -58,7 +100,10 @@ router.get('/internal/assignment', internalOnly, async (req, res) => {
 			null;
 		if (!assignedByName || assignedByName.includes('@')) {
 			try {
-				const teachers = await identityClient.resolveTeacherNames([session.createdBy]);
+				const teachers = await identityClient.resolveTeacherNames(
+					[session.createdBy],
+					session.organizationId,
+				);
 				assignedByName =
 					teachers.find((teacher) => normalize(teacher.email) === normalize(session.createdBy))?.name ||
 					null;
@@ -71,6 +116,7 @@ router.get('/internal/assignment', internalOnly, async (req, res) => {
 			studentEmail: assignment.studentEmail,
 			status: assignment.status,
 			questionIds: assignment.questions.map(({ questionId }) => questionId),
+			organizationId: assignment.organizationId,
 			revealScore: session.revealScore,
 			assignedByName:
 				assignedByName && !assignedByName.includes('@')
@@ -93,14 +139,38 @@ router.post('/internal/assignment/complete', internalOnly, async (req, res) => {
 			return res.status(400).json({ error: 'quizId and studentEmail are required' });
 		}
 
-		const assignment = await quizAssignmentRepository.complete(quizId, studentEmail);
-		if (!assignment) {
+		const assignment = await quizAssignmentRepository.findByQuizAndStudent(
+			quizId,
+			studentEmail,
+		);
+		const session = await quizSessionRepository.findByQuizId(quizId);
+		const requestedOrganizationId =
+			typeof req.body.organizationId === 'string' &&
+			req.body.organizationId.trim()
+				? normalize(req.body.organizationId)
+				: undefined;
+		if (
+			!assignment ||
+			!session ||
+			assignment.organizationId !== session.organizationId ||
+			assignment.organizationId !== requestedOrganizationId
+		) {
+			return res.status(409).json({
+				error: 'Assignment not found or already completed',
+			});
+		}
+		const completed = await quizAssignmentRepository.complete(
+			quizId,
+			studentEmail,
+			assignment.organizationId,
+		);
+		if (!completed) {
 			return res.status(409).json({
 				error: 'Assignment not found or already completed',
 			});
 		}
 
-		return res.status(200).json({ quizId: assignment.quizId, status: assignment.status });
+		return res.status(200).json({ quizId: completed.quizId, status: completed.status });
 	} catch (error) {
 		return sendRouteError(res, error, 'Failed to complete quiz assignment');
 	}
@@ -121,6 +191,7 @@ router.get('/internal/session', internalOnly, async (req, res) => {
 		return res.status(200).json({
 			quizId: session.quizId,
 			createdBy: session.createdBy,
+			organizationId: session.organizationId,
 			questionCount: session.questionCount,
 			revealScore: session.revealScore,
 			isActive: session.isActive,
@@ -141,10 +212,14 @@ router.post('/', ...quizManager, async (req, res) => {
 			questionIds: body.questionIds,
 			createdBy: req.user.email,
 			createdByName: req.user.name || req.user.email,
+			organizationId: req.user.organizationId,
 		});
 
 		if (session.questionIds) {
-			const selectedQuestions = await getQuestionsByIds(session.questionIds);
+			const selectedQuestions = await getQuestionsByIds(
+				session.questionIds,
+				session.organizationId,
+			);
 			if (selectedQuestions.length !== session.questionCount) {
 				return res.status(422).json({ error: 'Some selected questions are unavailable' });
 			}
@@ -157,7 +232,7 @@ router.post('/', ...quizManager, async (req, res) => {
 				});
 			}
 		} else {
-			const available = await countQuestions(session.topic);
+			const available = await countQuestions(session.topic, session.organizationId);
 			if (available < session.questionCount) {
 				return res.status(422).json({
 					error: 'Not enough questions available',
@@ -180,15 +255,19 @@ router.post('/', ...quizManager, async (req, res) => {
 
 router.get('/assignments/mine', ...studentOnly, async (req, res) => {
 	try {
-		const assignments = await quizAssignmentRepository.listByStudent(
+		const storedAssignments = await quizAssignmentRepository.listByStudent(
 			normalize(req.user.email),
 		);
 		const sessionCache = new Map();
+		const assignments = [];
 		const unresolvedEmails = new Set();
-		for (const assignment of assignments) {
+		for (const assignment of storedAssignments) {
+			if (assignment.organizationId !== req.user.organizationId) continue;
+			const session = await quizSessionRepository.findByQuizId(assignment.quizId);
+			if (!session || session.organizationId !== req.user.organizationId) continue;
+			sessionCache.set(assignment.quizId, session);
+			assignments.push(assignment);
 			if (!assignment.assignedByName || assignment.assignedByName.includes('@')) {
-				const session = await quizSessionRepository.findByQuizId(assignment.quizId);
-				sessionCache.set(assignment.quizId, session);
 				if (session?.createdBy) {
 					unresolvedEmails.add(normalize(session.createdBy));
 				}
@@ -197,7 +276,10 @@ router.get('/assignments/mine', ...studentOnly, async (req, res) => {
 		let teacherNames = new Map();
 		if (unresolvedEmails.size) {
 			try {
-				const teachers = await identityClient.resolveTeacherNames([...unresolvedEmails]);
+				const teachers = await identityClient.resolveTeacherNames(
+					[...unresolvedEmails],
+					req.user.organizationId,
+				);
 				teacherNames = new Map(
 					teachers
 						.filter((teacher) => typeof teacher.email === 'string' && typeof teacher.name === 'string')
@@ -235,10 +317,18 @@ router.get('/assignments/mine', ...studentOnly, async (req, res) => {
 
 router.get('/', ...quizManager, async (req, res) => {
 	try {
-		const sessions =
-			req.user.role === 'admin'
-				? await quizSessionRepository.listAll()
-				: await quizSessionRepository.listByCreator(req.user.email);
+		let sessions;
+		if (req.user.role === 'admin') {
+			sessions = await quizSessionRepository.listAll();
+		} else if (req.user.role === 'org_admin') {
+			sessions = await quizSessionRepository.listByOrganization(
+				req.user.organizationId,
+			);
+		} else {
+			sessions = (await quizSessionRepository.listByCreator(req.user.email)).filter(
+				(session) => session.organizationId === req.user.organizationId,
+			);
+		}
 		return res.status(200).json(sessions);
 	} catch (error) {
 		return sendRouteError(res, error, 'Failed to list quizzes');
@@ -249,7 +339,7 @@ router.post('/:quizId/assign', ...quizManager, async (req, res) => {
 	try {
 		const quizId = normalize(req.params.quizId);
 		const session = await quizSessionRepository.findByQuizId(quizId);
-		if (!session || (req.user.role !== 'admin' && session.createdBy !== req.user.email)) {
+		if (!session || !userCanManageSession(req.user, session)) {
 			return res.status(404).json({ error: 'Quiz not found' });
 		}
 		if (!session.isActive) {
@@ -261,6 +351,7 @@ router.post('/:quizId/assign', ...quizManager, async (req, res) => {
 			await identityClient.verifyStudentEmails(
 				studentEmails,
 				req.headers.authorization,
+				session.organizationId,
 			),
 		);
 		if (studentEmails.some((email) => !registeredEmails.has(email))) {
@@ -272,9 +363,16 @@ router.post('/:quizId/assign', ...quizManager, async (req, res) => {
 		let questions;
 		const hasSelectedQuestions = Array.isArray(session.questionIds);
 		if (session.questionIds) {
-			questions = await getQuestionsByIds(session.questionIds);
+			questions = await getQuestionsByIds(
+				session.questionIds,
+				session.organizationId,
+			);
 		} else {
-			const randomResult = await getRandomQuestions(session.questionCount, session.topic);
+			const randomResult = await getRandomQuestions(
+				session.questionCount,
+				session.topic,
+				session.organizationId,
+			);
 			questions = randomResult.questions;
 		}
 		if (
@@ -298,6 +396,7 @@ router.post('/:quizId/assign', ...quizManager, async (req, res) => {
 				await quizAssignmentRepository.create({
 					quizId,
 					studentEmail,
+					organizationId: session.organizationId,
 					questions: snapshots,
 					assignedByEmail: req.user.email,
 					assignedByName: req.user.name || req.user.email,
@@ -328,7 +427,7 @@ router.post('/:quizId/start', ...studentOnly, async (req, res) => {
 	try {
 		const quizId = normalize(req.params.quizId);
 		const session = await quizSessionRepository.findByQuizId(quizId);
-		if (!session) {
+		if (!session || !userCanAccessOrganization(req.user, session.organizationId)) {
 			return res.status(404).json({ error: 'Quiz not found' });
 		}
 		if (!session.isActive) {
@@ -338,6 +437,9 @@ router.post('/:quizId/start', ...studentOnly, async (req, res) => {
 		const studentEmail = normalize(req.user.email);
 		const existingAssignment =
 			await quizAssignmentRepository.findByQuizAndStudent(quizId, studentEmail);
+		if (existingAssignment && existingAssignment.organizationId !== session.organizationId) {
+			return res.status(404).json({ error: 'Quiz not found' });
+		}
 		if (existingAssignment) {
 			if (existingAssignment.status === 'completed') {
 				return res.status(409).json({ error: 'Quiz already completed' });
@@ -353,7 +455,10 @@ router.post('/:quizId/start', ...studentOnly, async (req, res) => {
 
 		let questions;
 		if (session.questionIds) {
-			const selectedQuestions = await getQuestionsByIds(session.questionIds);
+			const selectedQuestions = await getQuestionsByIds(
+				session.questionIds,
+				session.organizationId,
+			);
 			if (
 				selectedQuestions.length !== session.questionCount ||
 				(session.topic &&
@@ -365,7 +470,11 @@ router.post('/:quizId/start', ...studentOnly, async (req, res) => {
 			}
 			questions = selectedQuestions;
 		} else {
-			const randomResult = await getRandomQuestions(session.questionCount, session.topic);
+			const randomResult = await getRandomQuestions(
+				session.questionCount,
+				session.topic,
+				session.organizationId,
+			);
 			if (Object.prototype.hasOwnProperty.call(randomResult, 'available')) {
 				return res.status(409).json({
 					error: 'Not enough questions available right now',
@@ -378,6 +487,7 @@ router.post('/:quizId/start', ...studentOnly, async (req, res) => {
 		const assignment = quizAssignmentSchema.parse({
 			quizId,
 			studentEmail,
+			organizationId: session.organizationId,
 			questions: assignedQuestions,
 			startedAt: new Date(),
 		});
@@ -411,7 +521,7 @@ router.get('/:quizId', ...quizManager, async (req, res) => {
 		const session = await quizSessionRepository.findByQuizId(
 			normalize(req.params.quizId),
 		);
-		if (!session || (req.user.role !== 'admin' && session.createdBy !== req.user.email)) {
+		if (!session || !userCanManageSession(req.user, session)) {
 			return res.status(404).json({ error: 'Quiz not found' });
 		}
 
@@ -425,10 +535,10 @@ router.patch('/:quizId', ...quizManager, async (req, res) => {
 	try {
 		const quizId = normalize(req.params.quizId);
 		const session = await quizSessionRepository.findByQuizId(quizId);
-		if (!session) {
+		if (!session || !userCanAccessOrganization(req.user, session.organizationId)) {
 			return res.status(404).json({ error: 'Quiz not found' });
 		}
-		if (req.user.role !== 'admin' && session.createdBy !== req.user.email) {
+		if (teacherDoesNotOwnSession(req.user, session)) {
 			return res.status(403).json({ error: 'Forbidden' });
 		}
 
@@ -448,7 +558,10 @@ router.patch('/:quizId', ...quizManager, async (req, res) => {
 						error: 'questionIds must match the quiz question count',
 					});
 				}
-				const selectedQuestions = await getQuestionsByIds(validatedUpdates.questionIds);
+				const selectedQuestions = await getQuestionsByIds(
+					validatedUpdates.questionIds,
+					session.organizationId,
+				);
 				if (
 					selectedQuestions.length !== session.questionCount ||
 					(session.topic &&
@@ -488,10 +601,10 @@ router.delete('/:quizId', ...quizManager, async (req, res) => {
 	try {
 		const quizId = normalize(req.params.quizId);
 		const session = await quizSessionRepository.findByQuizId(quizId);
-		if (!session) {
+		if (!session || !userCanAccessOrganization(req.user, session.organizationId)) {
 			return res.status(404).json({ error: 'Quiz not found' });
 		}
-		if (req.user.role !== 'admin' && session.createdBy !== req.user.email) {
+		if (teacherDoesNotOwnSession(req.user, session)) {
 			return res.status(403).json({ error: 'Forbidden' });
 		}
 

@@ -376,7 +376,7 @@ See the detailed infrastructure checklist in
 
 ## 1.3 - Organizations, question imports, question tagging, and Docker
 
-**Status: Proposed; four primary focus areas**
+**Status: In progress; four primary focus areas**
 
 The 1.3 priorities are organization-scoped accounts and group assignments,
 spreadsheet question imports, reusable question tags and search, and Docker-based
@@ -385,38 +385,129 @@ decisions remain to be finalized.
 
 ### 1. Organization setup, org-scoped login, and group assignments
 
-- [ ] Define organizations and their lifecycle, including secure product-admin
-  creation and unique organization identifiers.
-- [ ] Add `org_admin` and `org_manager` roles. Keep one product-wide `admin`,
-  who creates organization admins. An `org_admin` has full authority within
-  one organization; an `org_manager` can create, read, update, and delete that
-  organization's teacher and student accounts.
-- [ ] Restrict teachers to creating/managing questions and quizzes; students
+- [x] Extend the Identity role contract to recognize `admin`, `org_admin`,
+  `org_manager`, `teacher`, and `student`; include organization scope in user
+  records, access-token claims, and profile responses.
+- [x] Add role-aware login routing and role labels in the frontend. Product
+  admin, organization admin, and organization manager receive management
+  dashboard shells; teacher/student dashboards remain unchanged.
+- [x] Create the frontend-only product-admin dashboard for organization setup,
+  organization lifecycle management, and organization-admin provisioning.
+  The dashboard is separate from organization-admin and organization-manager
+  dashboards and does not create or call backend APIs yet.
+- [x] Create dedicated organization-admin and organization-manager dashboards.
+  Organization admins manage org managers, teachers, and students; organization
+  managers manage only teachers and students and cannot create or manage
+  organization admins or managers.
+- [x] Display the application name and version in a fixed bottom-corner label
+  across frontend pages.
+- [x] Add authenticated organization account creation endpoints:
+  product admins create `org_admin`s, while product admins or organization
+  admins create `org_manager`s. Organization managers derive their organization
+  scope from the signed-in context.
+- [x] Make the organization-admin "Manage organization" card functional:
+  admins can view their organization profile and update its name, while email
+  domain and activation status remain product-admin controlled.
+- [x] Add tenant-scoped organization-admin account CRUD APIs/UI for
+  org_manager, teacher, and student accounts.
+- [x] Add tenant-scoped organization-manager account CRUD APIs/UI for teacher
+  and student accounts only. Organization managers cannot view or mutate
+  org_admin or org_manager accounts.
+- [x] Backend: add product-admin organization create/list/read/update/delete
+  APIs backed by a DynamoDB organizations table. Deletion is blocked while
+  organization accounts remain linked.
+- [x] Backend: add product-admin organization-admin create/list/update/delete
+  APIs; organization admins must be linked to an existing active organization.
+- [x] Connect the product-admin frontend to organization and organization-admin
+  APIs through inline create/manage panels. The UI lists, creates, updates,
+  and deletes organizations and organization admins using the authenticated
+  product-admin token.
+- [x] Add name/ID search and five-item pagination to organization management;
+  replace the organization-admin selector with a searchable organization picker.
+- [x] Require a unique organization email domain, normalize it, reserve it
+  transactionally, and prevent changing it after assignment. Existing user
+  email addresses remain unchanged; organization-provisioned accounts must use
+  the owning organization's domain.
+- [x] Add prefix-plus-fixed-domain email inputs to organization account
+  provisioning and enforce the complete email domain in the Identity API.
+- [x] Scope questions, quizzes, assignments, submissions, and their internal
+  service requests to the authenticated organization. Organization roles
+  cannot access another organization's records; teachers retain their
+  existing quiz ownership restrictions.
+- [x] Keep academic records without an `organizationId` out of organization
+  access. They remain available only to product-wide administration and
+  unscoped legacy accounts until explicitly mapped; no automatic migration was
+  performed.
+- [x] Add focused route and repository tests for domain uniqueness/locking,
+  email-domain enforcement, organization-specific academic data, and
+  cross-organization denials. All four service lint and test suites pass, and
+  the UI lint, tests, and production build pass.
+- [x] Keep CI lint checks passing for all four services; remove the unused
+  catch binding in the Identity organization-create route and verify each
+  service's lint command.
+- [x] Backend: product admins have organization-admin CRUD APIs for creating,
+  listing, updating, deactivating, or removing org_admin accounts and linking
+  them to organizations.
+- [x] Backend/UI: organization admins can list, create, update, and delete
+  org_manager, teacher, and student accounts within their organization.
+- [x] Backend/UI: organization managers can list, create, update/reset
+  passwords, and delete teacher and student accounts within their organization.
+- [x] Fix student account provisioning so organization admins and managers can
+  omit `organizationId` and the API derives it from their authenticated scope;
+  product admins still require an explicit organization ID. Regression tests
+  cover both organization roles, forged scope IDs, and missing product-admin
+  scope; all 31 Identity tests and Identity lint pass.
+- [x] Replace public student signup with organization self-registration that
+  atomically creates the organization, reserves its unique email domain, and
+  creates the registrant as the first `org_admin`.
+- [ ] Add organization/domain ownership verification before production self-
+  registration; domain verification is intentionally not required yet.
+
+#### Role responsibility matrix
+
+| Role | Scope | Responsibilities |
+| --- | --- | --- |
+| `admin` | Product-wide | Single product administrator; creates organization admins and manages platform lifecycle. |
+| `org_admin` | One organization | Full authority within its organization, including organization managers, teachers, students, questions, quizzes, and reporting. |
+| `org_manager` | One organization | Full CRUD for teacher/student accounts only. Cannot manage organizations, org-admin/org-manager accounts, questions, quizzes, or submissions. |
+| `teacher` | One organization | Creates/manages questions and quizzes, assigns within allowed groups, and reviews own/student progress. |
+| `student` | One organization | Takes assigned quizzes and views only the student's own results/history. |
+
+- [x] Define organizations and their lifecycle, including product-admin
+  creation, unique identifiers, and unique locked email domains.
+- [x] Add `org_admin` and `org_manager` roles. Keep one product-wide `admin`,
+  who creates organization admins. An `org_admin` manages its organization's
+  academic data; an `org_manager` has full account CRUD only for teachers and
+  students in its organization.
+- [x] Restrict teachers to creating/managing questions and quizzes; students
   can take tests and view only their own results.
-- [ ] Define how the single product `admin` is bootstrapped and how any future
-  self-service organization signup leads to an `org_admin`; do not
-  automatically create additional product admins.
-- [ ] Disable public student signup. Provision both teacher and student
-  accounts through organization administration, with invitation/first-login
-  and account-recovery flows.
-- [ ] Design org-scoped login so authentication resolves a trusted organization
-  context (for example, organization code plus credentials); enforce membership
-  in the Identity service rather than trusting a client-supplied org ID.
-- [ ] Decide whether an email address can belong to multiple organizations.
-  Current identity lookup uses email as the DynamoDB partition key, so changing
-  that rule may require a key and login migration.
-- [ ] Add organization membership and role claims to identity/session handling;
-  enforce tenant scope in every API, repository query, and data access path.
-- [ ] Scope organization-owned questions, quizzes, assignments, submissions,
-  and feedback to the correct organization. Define whether subjects are
-  organization-specific.
-- [ ] Define migration/compatibility handling for current accounts and existing
-  questions, quizzes, and individual student assignments before enforcing
-  organization boundaries; decide whether quiz IDs remain globally unique or
-  become organization-scoped.
-- [ ] Build role-specific UI for product admins, `org_admin`s,
+- [ ] Define how the single product `admin` is bootstrapped; self-service
+  organization signup creates only an `org_admin` and never a product admin.
+- [x] Disable public student signup. Organization admins and managers provision
+  student accounts; secure invitation/first-login and account-recovery flows
+  remain planned.
+- [x] Design org-scoped login so Identity resolves membership from the
+  authenticated account record and JWT; it does not trust a client-supplied
+  organization ID. Organization email domains are unique and emails remain
+  globally unique.
+- [x] Decide that an email address belongs to at most one account and therefore
+  one organization; the Identity table is keyed globally by normalized email.
+- [x] Add organization membership and role claims to identity/session handling;
+  enforce tenant scope in the current Identity, Question, Quiz, and Submission
+  API paths and repository access paths.
+- [x] Scope organization-owned questions, quizzes, assignments, and
+  submissions to the correct organization; question subjects are organization
+  specific.
+- [x] Preserve existing account email addresses and keep legacy academic
+  records without an organization unavailable to organization roles. The
+  product admin must explicitly map legacy academic records before they can be
+  used by an organization.
+- [ ] Design a reviewed migration/mapping process for existing unscoped
+  questions, quizzes, assignments, and submissions; quiz IDs remain globally
+  unique in the current implementation.
+- [x] Build role-specific UI for product admins, `org_admin`s,
   `org_manager`s, teachers, and students, including organization setup and
-  account provisioning.
+  tenant-scoped account management.
 
 The initial quiz-assignment target is group-based: teachers assign quizzes to
 an organization-scoped student group (such as a class, grade, or year), and
@@ -506,6 +597,12 @@ tracks.
   service-to-service connectivity, post-restore reads, and isolated test data.
 - [ ] Report deployment failures clearly without logging credentials or
   sensitive records.
+- [ ] Implement browser-native Back/Forward navigation across SPA views. Keep
+  app page transitions in browser history and restore the prior in-app view on
+  `popstate`, so mobile device Back and desktop browser Back return to the
+  previous screen instead of closing/navigating away while an in-app screen is
+  available. Cover signup, login, dashboards, and nested quiz/management flows;
+  preserve session restoration and quiz drafts.
 - [x] Build the student history/results and teacher management screens included
   in the 1.2 release scope.
 

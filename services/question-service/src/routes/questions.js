@@ -7,7 +7,18 @@ const requireRole = require('../middleware/requireRole');
 const verifyToken = require('../middleware/verifyToken');
 
 const router = express.Router();
-const questionManager = [verifyToken, requireRole('admin', 'teacher')];
+function requireOrganizationScopeForAdmins(req, res, next) {
+	if (req.user.role === 'org_admin' && !req.user.organizationId) {
+		return res.status(403).json({ error: 'Organization scope is required' });
+	}
+	return next();
+}
+
+const questionManager = [
+	verifyToken,
+	requireRole('admin', 'org_admin', 'teacher'),
+	requireOrganizationScopeForAdmins,
+];
 const questionIdPattern = /^[a-f\d]{24}$/i;
 
 function isQuestionId(value) {
@@ -21,6 +32,18 @@ function parsePositiveInteger(value) {
 
 	const parsed = Number(value);
 	return Number.isSafeInteger(parsed) ? parsed : null;
+}
+
+function internalOrganizationId(scope) {
+	if (scope === 'global') return null;
+	return typeof scope === 'string' && scope.trim()
+		? scope.trim().toLowerCase()
+		: undefined;
+}
+
+function userOrganizationScope(user) {
+	if (user.role === 'admin') return undefined;
+	return user.organizationId || null;
 }
 
 router.get('/internal/random', internalOnly, async (req, res) => {
@@ -37,6 +60,7 @@ router.get('/internal/random', internalOnly, async (req, res) => {
 		const { available, questions } = await questionRepository.findRandomByTopic(
 			topic,
 			count,
+			internalOrganizationId(req.query.organizationId || req.query.scope),
 		);
 
 		const response = { questions };
@@ -57,7 +81,10 @@ router.get('/internal/count', internalOnly, async (req, res) => {
 			typeof req.query.topic === 'string' && req.query.topic.trim()
 				? req.query.topic.trim().toLowerCase()
 				: undefined;
-		const available = await questionRepository.countByTopic(topic);
+		const available = await questionRepository.countByTopic(
+			topic,
+			internalOrganizationId(req.query.organizationId || req.query.scope),
+		);
 		return res.status(200).json({ available });
 	} catch (error) {
 		console.error('Failed to count questions', error);
@@ -80,7 +107,10 @@ router.post('/internal/selected', internalOnly, async (req, res) => {
 			});
 		}
 
-		const questions = await questionRepository.findByIds(ids);
+		const questions = await questionRepository.findByIds(
+			ids,
+			internalOrganizationId(req.body.organizationId || req.body.scope),
+		);
 		return res.status(200).json({
 			questions: questions
 				.filter(Boolean)
@@ -99,7 +129,10 @@ router.post('/internal/answers', internalOnly, async (req, res) => {
 			return res.status(400).json({ error: 'ids must be an array of valid question IDs' });
 		}
 
-		const questions = await questionRepository.findAnswersByIds(ids);
+		const questions = await questionRepository.findAnswersByIds(
+			ids,
+			internalOrganizationId(req.body.organizationId || req.body.scope),
+		);
 		return res.status(200).json(questions);
 	} catch (error) {
 		console.error('Failed to retrieve question answers', error);
@@ -109,7 +142,9 @@ router.post('/internal/answers', internalOnly, async (req, res) => {
 
 router.get('/subjects', ...questionManager, async (req, res) => {
 	try {
-		const subjects = await questionRepository.listTopics();
+		const subjects = await questionRepository.listTopics(
+			userOrganizationScope(req.user),
+		);
 		return res.status(200).json({ subjects });
 	} catch (error) {
 		console.error('Failed to list question subjects', error);
@@ -127,6 +162,7 @@ router.post('/', ...questionManager, async (req, res) => {
 			topic: body.topic,
 			createdBy: req.user.email,
 			createdByName: req.user.name,
+			organizationId: req.user.organizationId,
 		});
 		const question = await questionRepository.create(questionInput);
 		return res.status(201).json(question);
@@ -162,6 +198,7 @@ router.get('/', ...questionManager, async (req, res) => {
 			topic,
 			page,
 			limit,
+			organizationId: userOrganizationScope(req.user),
 		});
 
 		return res.status(200).json({ questions, total, page, limit });
@@ -177,7 +214,10 @@ router.get('/:id', ...questionManager, async (req, res) => {
 			return res.status(400).json({ error: 'Invalid question ID' });
 		}
 
-		const question = await questionRepository.findById(req.params.id);
+		const question = await questionRepository.findById(
+			req.params.id,
+			userOrganizationScope(req.user),
+		);
 		if (!question) {
 			return res.status(404).json({ error: 'Question not found' });
 		}
@@ -202,7 +242,10 @@ router.put('/:id', ...questionManager, async (req, res) => {
 			}
 		}
 
-		const existingQuestion = await questionRepository.findById(req.params.id);
+		const existingQuestion = await questionRepository.findById(
+			req.params.id,
+			userOrganizationScope(req.user),
+		);
 		if (!existingQuestion) {
 			return res.status(404).json({ error: 'Question not found' });
 		}
@@ -220,7 +263,11 @@ router.put('/:id', ...questionManager, async (req, res) => {
 			createdByName: existingQuestion.createdByName,
 		});
 
-		const question = await questionRepository.update(req.params.id, validatedQuestion);
+		const question = await questionRepository.update(
+			req.params.id,
+			validatedQuestion,
+			userOrganizationScope(req.user),
+		);
 		if (!question) {
 			return res.status(404).json({ error: 'Question not found' });
 		}
@@ -242,7 +289,10 @@ router.delete('/:id', ...questionManager, async (req, res) => {
 			return res.status(400).json({ error: 'Invalid question ID' });
 		}
 
-		const question = await questionRepository.deleteById(req.params.id);
+		const question = await questionRepository.deleteById(
+			req.params.id,
+			userOrganizationScope(req.user),
+		);
 		if (!question) {
 			return res.status(404).json({ error: 'Question not found' });
 		}

@@ -118,7 +118,19 @@ module "identity_lambda" {
       actions = [
         "dynamodb:GetItem",
         "dynamodb:PutItem",
+        "dynamodb:DeleteItem",
         "dynamodb:Query",
+        "dynamodb:UpdateItem",
+      ]
+    },
+    {
+      table_arn = module.identity.organizations_table_arn
+      actions = [
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:DeleteItem",
+        "dynamodb:UpdateItem",
+        "dynamodb:Scan",
       ]
     },
     {
@@ -134,6 +146,7 @@ module "identity_lambda" {
   environment_variables = {
     USERS_TABLE          = module.identity.users_table_name
     REFRESH_TOKENS_TABLE = module.identity.refresh_tokens_table_name
+    ORGANIZATIONS_TABLE  = module.identity.organizations_table_name
   }
 }
 
