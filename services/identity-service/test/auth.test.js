@@ -752,6 +752,10 @@ describe('identity-service HTTP routes', () => {
 			{ email: 'manager@nims.com', role: 'org_manager', organizationId: 'nims' },
 			process.env.JWT_SECRET,
 		);
+		const productAdminToken = jwt.sign(
+			{ email: 'admin@example.com', role: 'admin' },
+			process.env.JWT_SECRET,
+		);
 		await organizationRepository.create({
 			organizationId: 'nims',
 			name: 'NIMS',
@@ -911,6 +915,47 @@ describe('identity-service HTTP routes', () => {
 			users.find((user) => user.email === 'new.student@nims.com').organizationId,
 			'nims',
 		);
+		const orgAdminCreatedStudent = await request(server.baseUrl, '/auth/students', {
+			method: 'POST',
+			token: orgAdminToken,
+			body: {
+				email: 'admin.created.student@nims.com',
+				password: 'Pass12345',
+				name: 'Admin Created Student',
+			},
+		});
+		assert.equal(orgAdminCreatedStudent.status, 201);
+		assert.equal(
+			users.find((user) => user.email === 'admin.created.student@nims.com').organizationId,
+			'nims',
+		);
+		const managerCreatedStudentWithoutOrganizationId = await request(
+			server.baseUrl,
+			'/auth/students',
+			{
+				method: 'POST',
+				token: orgManagerToken,
+				body: {
+					email: 'manager.created.student@nims.com',
+					password: 'Pass12345',
+					name: 'Manager Created Student',
+				},
+			},
+		);
+		assert.equal(managerCreatedStudentWithoutOrganizationId.status, 201);
+		assert.equal(
+			users.find((user) => user.email === 'manager.created.student@nims.com').organizationId,
+			'nims',
+		);
+		assert.equal((await request(server.baseUrl, '/auth/students', {
+			method: 'POST',
+			token: productAdminToken,
+			body: {
+				email: 'admin.missing.organization@nims.com',
+				password: 'Pass12345',
+				name: 'Missing Organization Student',
+			},
+		})).status, 400);
 		assert.equal((await request(server.baseUrl, '/auth/org-managers', {
 			method: 'POST',
 			token: orgManagerToken,

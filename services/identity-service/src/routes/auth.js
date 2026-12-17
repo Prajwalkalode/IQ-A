@@ -62,7 +62,7 @@ const organizationStudentSchema = z.object({
 	email: z.string().trim().email().toLowerCase(),
 	password: z.string().min(8).max(128),
 	name: z.string().trim().min(1),
-	organizationId: z.string().trim().toLowerCase().min(1),
+	organizationId: z.string().trim().toLowerCase().min(1).optional(),
 });
 
 const orgAdminUpdateSchema = z.object({
@@ -654,6 +654,9 @@ router.post('/students', verifyToken, requireRole('admin', 'org_admin', 'org_man
 			? parsed.data.organizationId
 			: req.user.organizationId;
 	if (!organizationId) {
+		if (req.user.role === 'admin') {
+			return res.status(400).json({ error: 'organizationId is required' });
+		}
 		return res.status(403).json({ error: 'Organization scope is required' });
 	}
 	try {

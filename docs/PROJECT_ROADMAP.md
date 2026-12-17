@@ -452,6 +452,11 @@ decisions remain to be finalized.
   org_manager, teacher, and student accounts within their organization.
 - [x] Backend/UI: organization managers can list, create, update/reset
   passwords, and delete teacher and student accounts within their organization.
+- [x] Fix student account provisioning so organization admins and managers can
+  omit `organizationId` and the API derives it from their authenticated scope;
+  product admins still require an explicit organization ID. Regression tests
+  cover both organization roles, forged scope IDs, and missing product-admin
+  scope; all 31 Identity tests and Identity lint pass.
 - [x] Replace public student signup with organization self-registration that
   atomically creates the organization, reserves its unique email domain, and
   creates the registrant as the first `org_admin`.

@@ -722,6 +722,41 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
+    post:
+      tags: [Identity]
+      summary: Create an organization-scoped student account
+      description: Requires an administrator, organization administrator, or organization manager JWT. Product admins must provide organizationId; organization administrators and managers are scoped from their token and any submitted organizationId is ignored.
+      servers:
+        - url: https://replace-with-identity-api-id.execute-api.ap-south-1.amazonaws.com
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StudentCreateRequest'
+      responses:
+        '201':
+          description: Student account created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The email is already registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /auth/students/verify:
     post:
       tags: [Identity]
@@ -1999,6 +2034,25 @@ components:
         organizationId:
           type: string
           minLength: 1
+    StudentCreateRequest:
+      type: object
+      required: [email, password, name]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+        name:
+          type: string
+          minLength: 1
+        organizationId:
+          type: string
+          minLength: 1
+          description: Required for product admins; ignored for organization administrators and managers.
     TeacherGender:
       type: string
       enum: [male, female, other, prefer_not_to_say]

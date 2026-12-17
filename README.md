@@ -205,7 +205,9 @@ The React and JavaScript frontend is in `ui/`, scaffolded with Vite. The
 responsive landing page is split into reusable sections and pages. Organization
 sign-up creates an organization and its first `org_admin` through
 `POST /auth/organization-signup`; organization administrators and managers
-provision student accounts. Public student self-signup is disabled
+provision student accounts through `POST /auth/students`, with organization
+scope derived from their authenticated account; product admins must provide
+the organization ID. Public student self-signup is disabled
 (`POST /auth/signup` returns 410). Self-signup currently does not verify control
 of the submitted email domain, so registrants must only claim domains they are
 authorized to manage; domain ownership verification remains a production
@@ -445,7 +447,9 @@ candidate boundaries and design gates in
   registrant as the first org admin. Public student signup is disabled, while
   existing students can still sign in and organization admins can provision
   student accounts. Domain ownership verification is not yet required and is
-  tracked as a production follow-up.
+  tracked as a production follow-up. Organization admins and managers create
+  students without submitting an organization ID; the API derives it from the
+  authenticated account, while product-admin requests still require an ID.
   Frontend pages display “Institute Quiz - Application Version 1.3” in the
   bottom-right corner.
   The Product Admin can search organizations by name or ID, page through five
