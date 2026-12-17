@@ -39,6 +39,11 @@
   gap: 18px;
 }
 
+.signup-options-single {
+  max-width: 440px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .signup-option {
   min-height: 310px;
   display: flex;

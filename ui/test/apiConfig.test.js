@@ -6,7 +6,10 @@ describe('API configuration', () => {
   it('resolves auth routes from defaults when only the deployment base URL is provided', () => {
     const config = createApiConfig({ VITE_API_BASE_URL: ' https://api.example.com/ ' })
 
-    assert.equal(resolveApiEndpoint(config, 'authSignup'), 'https://api.example.com/auth/signup')
+    assert.equal(
+      resolveApiEndpoint(config, 'authOrganizationSignup'),
+      'https://api.example.com/auth/organization-signup',
+    )
     assert.equal(resolveApiEndpoint(config, 'authLogin'), 'https://api.example.com/auth/login')
     assert.equal(resolveApiEndpoint(config, 'authRefresh'), 'https://api.example.com/auth/refresh')
     assert.equal(resolveApiEndpoint(config, 'authProfile'), 'https://api.example.com/auth/profile')
@@ -24,15 +27,18 @@ describe('API configuration', () => {
   it('supports optional local endpoint overrides', () => {
     const config = createApiConfig({
       VITE_API_BASE_URL: 'https://api.example.com',
-      VITE_AUTH_SIGNUP_ENDPOINT: ' /custom/signup ',
+      VITE_AUTH_ORGANIZATION_SIGNUP_ENDPOINT: ' /custom/organization-signup ',
     })
 
-    assert.equal(resolveApiEndpoint(config, 'authSignup'), 'https://api.example.com/custom/signup')
+    assert.equal(
+      resolveApiEndpoint(config, 'authOrganizationSignup'),
+      'https://api.example.com/custom/organization-signup',
+    )
   })
 
   it('reports missing base URLs and invalid endpoint paths', () => {
     assert.throws(
-      () => resolveApiEndpoint(createApiConfig({}), 'authSignup'),
+      () => resolveApiEndpoint(createApiConfig({}), 'authOrganizationSignup'),
       /VITE_API_BASE_URL is not configured/,
     )
     assert.throws(
@@ -40,11 +46,11 @@ describe('API configuration', () => {
         resolveApiEndpoint(
           createApiConfig({
             VITE_API_BASE_URL: 'https://api.example.com',
-            VITE_AUTH_SIGNUP_ENDPOINT: 'https://other.example.com/signup',
+            VITE_AUTH_ORGANIZATION_SIGNUP_ENDPOINT: 'https://other.example.com/organization-signup',
           }),
-          'authSignup',
+          'authOrganizationSignup',
         ),
-      /VITE_AUTH_SIGNUP_ENDPOINT must be a path/,
+      /VITE_AUTH_ORGANIZATION_SIGNUP_ENDPOINT must be a path/,
     )
   })
 })

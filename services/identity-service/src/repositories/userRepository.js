@@ -165,12 +165,13 @@ async function listByRole(role) {
 				ExpressionAttributeValues: {
 					':role': role,
 				},
-				ProjectionExpression: '#email, #name, #role, #organizationId',
+				ProjectionExpression: '#email, #name, #role, #organizationId, #gender',
 				ExpressionAttributeNames: {
 					'#role': 'role',
 					'#email': 'email',
 					'#name': 'name',
 					'#organizationId': 'organizationId',
+					'#gender': 'gender',
 				},
 				ExclusiveStartKey,
 			}),
@@ -179,6 +180,88 @@ async function listByRole(role) {
 		ExclusiveStartKey = result.LastEvaluatedKey;
 	} while (ExclusiveStartKey);
 	return users;
+}
+
+async function listOrganizationAccounts(organizationId, role) {
+	const roles = role ? [role] : ['org_manager', 'teacher', 'student'];
+	const users = (await Promise.all(roles.map(listByRole))).flat();
+	return users
+		.filter((user) => user.organizationId === organizationId)
+		.map(({ email, name, role: accountRole, gender, organizationId: userOrganizationId }) => ({
+			email,
+			name,
+			role: accountRole,
+			...(gender ? { gender } : {}),
+			organizationId: userOrganizationId,
+		}))
+		.sort((left, right) => left.name.localeCompare(right.name) || left.email.localeCompare(right.email));
+}
+
+async function updateOrganizationAccount(email, organizationId, role, updates) {
+	const names = {
+		'#email': 'email',
+		'#organizationId': 'organizationId',
+		'#role': 'role',
+		'#updatedAt': 'updatedAt',
+	};
+	const values = {
+		':organizationId': organizationId,
+		':role': role,
+		':updatedAt': new Date().toISOString(),
+	};
+	const sets = ['#updatedAt = :updatedAt'];
+	for (const [field, value] of Object.entries(updates)) {
+		const name = `#${field}`;
+		const valueKey = `:${field}`;
+		names[name] = field;
+		values[valueKey] = value;
+		sets.push(`${name} = ${valueKey}`);
+	}
+	try {
+		const result = await documentClient.send(
+			new UpdateCommand({
+				TableName: tableName(),
+				Key: { email: email.toLowerCase() },
+				UpdateExpression: `SET ${sets.join(', ')}`,
+				ConditionExpression:
+					'attribute_exists(#email) AND #organizationId = :organizationId AND #role = :role',
+				ExpressionAttributeNames: names,
+				ExpressionAttributeValues: values,
+				ReturnValues: 'ALL_NEW',
+			}),
+		);
+		return toUser(result.Attributes);
+	} catch (error) {
+		if (error.name === 'ConditionalCheckFailedException') return null;
+		throw error;
+	}
+}
+
+async function removeOrganizationAccount(email, organizationId, role) {
+	try {
+		const result = await documentClient.send(
+			new DeleteCommand({
+				TableName: tableName(),
+				Key: { email: email.toLowerCase() },
+				ConditionExpression:
+					'attribute_exists(#email) AND #organizationId = :organizationId AND #role = :role',
+				ExpressionAttributeNames: {
+					'#email': 'email',
+					'#organizationId': 'organizationId',
+					'#role': 'role',
+				},
+				ExpressionAttributeValues: {
+					':organizationId': organizationId,
+					':role': role,
+				},
+				ReturnValues: 'ALL_OLD',
+			}),
+		);
+		return toUser(result.Attributes);
+	} catch (error) {
+		if (error.name === 'ConditionalCheckFailedException') return null;
+		throw error;
+	}
 }
 
 async function findStudentsByEmails(emails, organizationId) {
@@ -250,8 +333,11 @@ module.exports = {
 	findByEmail,
 	findStudentsByEmails,
 	listStudents,
+	listOrganizationAccounts,
 	updatePassword,
 	updateAccount,
+	updateOrganizationAccount,
 	remove,
+	removeOrganizationAccount,
 	listByRole,
 };

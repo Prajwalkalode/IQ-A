@@ -1,4 +1,4 @@
-function OrganizationEmailField({ value, domain, onChange, required = true }) {
+function OrganizationEmailField({ value, domain, onChange, required = true, maxLength = 64 }) {
   return (
     <label className="form-field">
       <span>Email username</span>
@@ -10,6 +10,7 @@ function OrganizationEmailField({ value, domain, onChange, required = true }) {
           value={value}
           onChange={(event) => onChange(event.target.value)}
           required={required}
+          maxLength={maxLength}
           aria-label="Email username before the organization domain"
         />
         <span aria-hidden="true">@{domain}</span>

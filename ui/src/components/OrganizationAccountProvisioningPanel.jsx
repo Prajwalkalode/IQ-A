@@ -19,7 +19,7 @@ const roleDetails = {
   },
 }
 
-function OrganizationAccountProvisioningPanel({ role, token, emailDomain }) {
+function OrganizationAccountProvisioningPanel({ role, token, emailDomain, onCreated }) {
   const [name, setName] = useState('')
   const [emailLocalPart, setEmailLocalPart] = useState('')
   const [password, setPassword] = useState('')
@@ -46,6 +46,7 @@ function OrganizationAccountProvisioningPanel({ role, token, emailDomain }) {
       setPassword('')
       setGender('')
       setSuccessMessage(details.success)
+      await onCreated?.()
     } catch (error) {
       setErrorMessage(
         getUserFacingMessage(error, `We couldn't create the ${details.label} account.`),

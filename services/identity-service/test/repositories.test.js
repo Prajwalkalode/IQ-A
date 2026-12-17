@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { after, beforeEach, describe, it } = require('node:test');
 const {
 	DynamoDBDocumentClient,
+	DeleteCommand,
 	GetCommand,
 	PutCommand,
 	QueryCommand,
@@ -18,6 +19,7 @@ process.env.ORGANIZATIONS_TABLE = 'organizations-test';
 const documentClientMock = mockClient(DynamoDBDocumentClient);
 const userRepository = require('../src/repositories/userRepository');
 const organizationRepository = require('../src/repositories/organizationRepository');
+const organizationSignupRepository = require('../src/repositories/organizationSignupRepository');
 
 beforeEach(() => {
 	documentClientMock.reset();
@@ -79,6 +81,112 @@ describe('organization repository', () => {
 		documentClientMock.on(TransactWriteCommand).resolves({});
 		const removed = await organizationRepository.remove('org-one');
 		assert.equal(removed.organizationId, 'org-one');
+	});
+});
+
+describe('organization signup repository', () => {
+	it('atomically creates a unique organization, domain reservation, and first org admin', async () => {
+		documentClientMock.on(TransactWriteCommand).resolves({});
+
+		const created = await organizationSignupRepository.create({
+			organizationId: 'Sample-School',
+			organizationName: 'Sample School',
+			emailDomain: '@Example.edu',
+			adminName: 'Organization Admin',
+			email: 'Admin@Example.edu',
+			passwordHash: 'hashed-password',
+		});
+		const input = documentClientMock.commandCalls(TransactWriteCommand)[0].args[0].input;
+		const [organizationPut, domainPut, userPut] = input.TransactItems;
+
+		assert.equal(input.TransactItems.length, 3);
+		assert.equal(organizationPut.Put.TableName, 'organizations-test');
+		assert.equal(organizationPut.Put.Item.organizationId, 'sample-school');
+		assert.equal(organizationPut.Put.ConditionExpression, 'attribute_not_exists(#organizationId)');
+		assert.equal(domainPut.Put.Item.organizationId, '__domain__example.edu');
+		assert.equal(domainPut.Put.ConditionExpression, 'attribute_not_exists(#organizationId)');
+		assert.equal(userPut.Put.TableName, 'users-test');
+		assert.equal(userPut.Put.Item.email, 'admin@example.edu');
+		assert.equal(userPut.Put.Item.role, 'org_admin');
+		assert.equal(userPut.Put.Item.organizationId, 'sample-school');
+		assert.equal(userPut.Put.ConditionExpression, 'attribute_not_exists(#email)');
+		assert.equal(created.organization.emailDomain, 'example.edu');
+		assert.equal(created.user.passwordHash, 'hashed-password');
+		assert.equal(created.organization.createdAt, created.organization.updatedAt);
+		assert.equal(created.user.createdAt, created.user.updatedAt);
+		assert.equal(typeof created.user.createdAt, 'string');
+	});
+
+	it('maps conditional conflicts to email or organization conflicts', async () => {
+		documentClientMock.on(TransactWriteCommand).rejects({
+			name: 'TransactionCanceledException',
+			CancellationReasons: [
+				{ Code: 'None' },
+				{ Code: 'None' },
+				{ Code: 'ConditionalCheckFailed' },
+			],
+		});
+		await assert.rejects(
+			organizationSignupRepository.create({
+				organizationId: 'school-one',
+				organizationName: 'School One',
+				emailDomain: 'school-one.example',
+				adminName: 'Admin',
+				email: 'admin@school-one.example',
+				passwordHash: 'hashed-password',
+			}),
+			{ code: 'ORGANIZATION_SIGNUP_EMAIL_TAKEN' },
+		);
+
+		documentClientMock.reset();
+		documentClientMock.on(TransactWriteCommand).rejects({
+			name: 'TransactionCanceledException',
+			CancellationReasons: [
+				{ Code: 'None' },
+				{ Code: 'ConditionalCheckFailed' },
+				{ Code: 'None' },
+			],
+		});
+		await assert.rejects(
+			organizationSignupRepository.create({
+				organizationId: 'school-two',
+				organizationName: 'School Two',
+				emailDomain: 'school-two.example',
+				adminName: 'Admin',
+				email: 'admin@school-two.example',
+				passwordHash: 'hashed-password',
+			}),
+			{ code: 'ORGANIZATION_SIGNUP_CONFLICT' },
+		);
+	});
+
+	it('checks for consistent conflict records when transaction reasons are omitted', async () => {
+		documentClientMock.on(TransactWriteCommand).rejects({
+			name: 'TransactionCanceledException',
+		});
+		documentClientMock.on(GetCommand).callsFake(async (input) =>
+			input.TableName === 'users-test'
+				? { Item: { email: 'admin@school.example' } }
+				: {},
+		);
+
+		await assert.rejects(
+			organizationSignupRepository.create({
+				organizationId: 'school-one',
+				organizationName: 'School One',
+				emailDomain: 'school.example',
+				adminName: 'Admin',
+				email: 'admin@school.example',
+				passwordHash: 'hashed-password',
+			}),
+			{ code: 'ORGANIZATION_SIGNUP_EMAIL_TAKEN' },
+		);
+		assert.equal(documentClientMock.commandCalls(GetCommand).length, 3);
+		assert.ok(
+			documentClientMock.commandCalls(GetCommand).every(
+				({ args }) => args[0].input.ConsistentRead === true,
+			),
+		);
 	});
 });
 
@@ -252,5 +360,57 @@ describe('user repository', () => {
 		assert.deepEqual(await userRepository.listStudents('nims'), [
 			{ email: 'one@nims.com', name: 'One' },
 		]);
+	});
+
+	it('conditionally updates and deletes an account within its organization and role', async () => {
+		documentClientMock.on(UpdateCommand).resolves({
+			Attributes: {
+				email: 'teacher@nims.com',
+				name: 'Updated',
+				role: 'teacher',
+				organizationId: 'nims',
+			},
+		});
+		const updated = await userRepository.updateOrganizationAccount(
+			'teacher@nims.com',
+			'nims',
+			'teacher',
+			{ name: 'Updated' },
+		);
+		assert.equal(updated.name, 'Updated');
+		const updateInput = documentClientMock.commandCalls(UpdateCommand)[0].args[0].input;
+		assert.equal(
+			updateInput.ConditionExpression,
+			'attribute_exists(#email) AND #organizationId = :organizationId AND #role = :role',
+		);
+		assert.deepEqual(updateInput.ExpressionAttributeNames, {
+			'#email': 'email',
+			'#organizationId': 'organizationId',
+			'#role': 'role',
+			'#updatedAt': 'updatedAt',
+			'#name': 'name',
+		});
+
+		documentClientMock.on(DeleteCommand).resolves({
+			Attributes: {
+				email: 'teacher@nims.com',
+				role: 'teacher',
+				organizationId: 'nims',
+			},
+		});
+		assert.equal(
+			(await userRepository.removeOrganizationAccount(
+				'teacher@nims.com',
+				'nims',
+				'teacher',
+			)).email,
+			'teacher@nims.com',
+		);
+		const deleteInput = documentClientMock.commandCalls(DeleteCommand)[0].args[0].input;
+		assert.match(deleteInput.ConditionExpression, /#organizationId = :organizationId/);
+		assert.equal(
+			deleteInput.ConditionExpression,
+			'attribute_exists(#email) AND #organizationId = :organizationId AND #role = :role',
+		);
 	});
 });

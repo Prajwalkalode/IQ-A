@@ -406,8 +406,9 @@ decisions remain to be finalized.
   product admins create `org_admin`s, while product admins or organization
   admins create `org_manager`s. Organization managers derive their organization
   scope from the signed-in context.
-- [ ] Add organization and account CRUD APIs/UI. Account management must remain
-  tenant-scoped and must not expose one organization to another.
+- [x] Add tenant-scoped organization-admin account CRUD APIs/UI for
+  org_manager, teacher, and student accounts. Organization managers remain
+  provision-only; their complete account CRUD support is tracked separately.
 - [x] Backend: add product-admin organization create/list/read/update/delete
   APIs backed by a DynamoDB organizations table. Deletion is blocked while
   organization accounts remain linked.
@@ -443,13 +444,15 @@ decisions remain to be finalized.
 - [x] Backend: product admins have organization-admin CRUD APIs for creating,
   listing, updating, deactivating, or removing org_admin accounts and linking
   them to organizations.
-- [ ] Backend: organization admins need full CRUD APIs for org_manager, teacher,
-  and student accounts within their organization.
-- [ ] Backend: organization managers need CRUD APIs only for teacher and student
-  accounts within their organization; explicitly deny org_admin and org_manager
-  account creation.
-- [ ] Replace the remaining public/student signup assumptions with organization
-  provisioning and verified recovery.
+- [x] Backend/UI: organization admins can list, create, update, and delete
+  org_manager, teacher, and student accounts within their organization.
+- [ ] Backend/UI: organization managers need CRUD APIs/UI only for teacher and
+  student accounts within their organization.
+- [x] Replace public student signup with organization self-registration that
+  atomically creates the organization, reserves its unique email domain, and
+  creates the registrant as the first `org_admin`.
+- [ ] Add organization/domain ownership verification before production self-
+  registration; domain verification is intentionally not required yet.
 
 #### Role responsibility matrix
 
@@ -457,7 +460,7 @@ decisions remain to be finalized.
 | --- | --- | --- |
 | `admin` | Product-wide | Single product administrator; creates organization admins and manages platform lifecycle. |
 | `org_admin` | One organization | Full authority within its organization, including organization managers, teachers, students, questions, quizzes, and reporting. |
-| `org_manager` | One organization | Creates and manages teacher/student accounts and organization membership; cannot manage organizations, org-admin/org-manager accounts, questions, quizzes, or submissions. |
+| `org_manager` | One organization | Can provision teacher/student accounts; account listing, editing, and deletion remain pending. Cannot manage organizations, org-admin/org-manager accounts, questions, quizzes, or submissions. |
 | `teacher` | One organization | Creates/manages questions and quizzes, assigns within allowed groups, and reviews own/student progress. |
 | `student` | One organization | Takes assigned quizzes and views only the student's own results/history. |
 
@@ -465,16 +468,15 @@ decisions remain to be finalized.
   creation, unique identifiers, and unique locked email domains.
 - [x] Add `org_admin` and `org_manager` roles. Keep one product-wide `admin`,
   who creates organization admins. An `org_admin` manages its organization's
-  academic data; an `org_manager` is restricted to teacher/student account
-  administration. Full account CRUD APIs remain tracked above.
+  academic data; an `org_manager` is currently restricted to provisioning
+  teacher/student accounts. Full account CRUD APIs/UI remain tracked above.
 - [x] Restrict teachers to creating/managing questions and quizzes; students
   can take tests and view only their own results.
-- [ ] Define how the single product `admin` is bootstrapped and how any future
-  self-service organization signup leads to an `org_admin`; do not
-  automatically create additional product admins.
-- [ ] Disable public student signup. Provision both teacher and student
-  accounts through organization administration, with invitation/first-login
-  and account-recovery flows.
+- [ ] Define how the single product `admin` is bootstrapped; self-service
+  organization signup creates only an `org_admin` and never a product admin.
+- [x] Disable public student signup. Organization admins and managers provision
+  student accounts; secure invitation/first-login and account-recovery flows
+  remain planned.
 - [x] Design org-scoped login so Identity resolves membership from the
   authenticated account record and JWT; it does not trust a client-supplied
   organization ID. Organization email domains are unique and emails remain
@@ -496,7 +498,7 @@ decisions remain to be finalized.
   unique in the current implementation.
 - [x] Build role-specific UI for product admins, `org_admin`s,
   `org_manager`s, teachers, and students, including organization setup and
-  account provisioning entry points. Full account CRUD remains tracked above.
+  account management entry points. Org-manager full CRUD remains tracked above.
 
 The initial quiz-assignment target is group-based: teachers assign quizzes to
 an organization-scoped student group (such as a class, grade, or year), and
@@ -586,6 +588,12 @@ tracks.
   service-to-service connectivity, post-restore reads, and isolated test data.
 - [ ] Report deployment failures clearly without logging credentials or
   sensitive records.
+- [ ] Implement browser-native Back/Forward navigation across SPA views. Keep
+  app page transitions in browser history and restore the prior in-app view on
+  `popstate`, so mobile device Back and desktop browser Back return to the
+  previous screen instead of closing/navigating away while an in-app screen is
+  available. Cover signup, login, dashboards, and nested quiz/management flows;
+  preserve session restoration and quiz drafts.
 - [x] Build the student history/results and teacher management screens included
   in the 1.2 release scope.
 

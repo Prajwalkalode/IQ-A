@@ -110,15 +110,22 @@ async function completeAuthentication(session, onRefreshTokenRotated) {
   }
 }
 
-export async function registerStudent(input) {
+async function registerOrganization(input) {
   const response = await requestApi(
-    'authSignup',
+    'authOrganizationSignup',
     {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(input),
+      body: JSON.stringify({
+        organizationId: input.organizationId,
+        organizationName: input.organizationName,
+        emailDomain: input.emailDomain.trim().replace(/^@/, '').toLowerCase(),
+        adminName: input.adminName,
+        emailLocalPart: input.emailLocalPart,
+        password: input.password,
+      }),
     },
     'signup',
   )
@@ -131,13 +138,18 @@ export async function registerStudent(input) {
   }
 }
 
-export async function registerAndAuthenticateStudent(input) {
-  await registerStudent(input)
+export async function registerAndAuthenticateOrganization(input) {
+  await registerOrganization(input)
   try {
-    return await authenticateUser({ email: input.email, password: input.password })
+    const emailDomain = input.emailDomain.trim().replace(/^@/, '').toLowerCase()
+    const emailLocalPart = input.emailLocalPart.trim().toLowerCase()
+    return await authenticateUser({
+      email: `${emailLocalPart}@${emailDomain}`,
+      password: input.password,
+    })
   } catch {
     throw new UserFacingError(
-      "Your account was created, but we couldn't sign you in. Please sign in to continue.",
+      "Your organization and admin account were created, but we couldn't sign you in. Please sign in to continue.",
       { accountCreated: true },
     )
   }
@@ -424,6 +436,71 @@ export async function createOrganizationAccount(token, role, input) {
     throw new UserFacingError(getUnexpectedResponseMessage('organizationAdmin'))
   }
   return body
+}
+
+const organizationAccountRoles = ['org_manager', 'teacher', 'student']
+
+function isOrganizationAccount(value) {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof value.email === 'string' &&
+    typeof value.name === 'string' &&
+    organizationAccountRoles.includes(value.role) &&
+    typeof value.organizationId === 'string' &&
+    (value.gender === undefined || typeof value.gender === 'string')
+  )
+}
+
+export async function listOrganizationAccounts(token, role) {
+  if (role !== 'all' && !organizationAccountRoles.includes(role)) {
+    throw new UserFacingError('This account type cannot be managed here.')
+  }
+  const baseUrl = resolveApiEndpoint(apiConfig, 'authOrganizationAccounts')
+  const body = await organizationRequest(
+    token,
+    `${baseUrl}/${encodeURIComponent(role)}`,
+    'organizationAdmin',
+  )
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    !Array.isArray(body.accounts) ||
+    body.accounts.some((account) => !isOrganizationAccount(account))
+  ) {
+    throw new UserFacingError(getUnexpectedResponseMessage('organizationAdmin'))
+  }
+  return body.accounts
+}
+
+export async function updateOrganizationAccount(token, role, email, updates) {
+  if (!organizationAccountRoles.includes(role)) {
+    throw new UserFacingError('This account type cannot be managed here.')
+  }
+  const baseUrl = resolveApiEndpoint(apiConfig, 'authOrganizationAccounts')
+  const body = await organizationRequest(
+    token,
+    `${baseUrl}/${encodeURIComponent(role)}/${encodeURIComponent(email)}`,
+    'organizationAdmin',
+    { method: 'PATCH', body: JSON.stringify(updates) },
+  )
+  if (!isOrganizationAccount(body) || body.role !== role) {
+    throw new UserFacingError(getUnexpectedResponseMessage('organizationAdmin'))
+  }
+  return body
+}
+
+export async function deleteOrganizationAccount(token, role, email) {
+  if (!organizationAccountRoles.includes(role)) {
+    throw new UserFacingError('This account type cannot be managed here.')
+  }
+  const baseUrl = resolveApiEndpoint(apiConfig, 'authOrganizationAccounts')
+  return organizationRequest(
+    token,
+    `${baseUrl}/${encodeURIComponent(role)}/${encodeURIComponent(email)}`,
+    'organizationAdmin',
+    { method: 'DELETE' },
+  )
 }
 
 export async function updateOrganizationAdmin(token, email, updates) {

@@ -403,7 +403,7 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
                 <input
                   type="text"
                   inputMode="url"
-                  placeholder="nims.com"
+                  placeholder="example.edu"
                   value={organizationForm.emailDomain}
                   onChange={(event) => setOrganizationForm((current) => ({
                     ...current,
@@ -413,7 +413,7 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
                   maxLength={253}
                   required
                 />
-                <small>Enter a domain such as nims.com. Organization emails will end in @nims.com.</small>
+                <small>Enter a domain such as example.edu. Organization emails use this domain.</small>
               </label>
               <button className="button button-primary" type="submit" disabled={isSaving}>
                 {isSaving ? 'Creating…' : 'Create organization'}
@@ -545,7 +545,7 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
                   <input
                     type="text"
                     inputMode="url"
-                    placeholder="nims.com"
+                    placeholder="example.edu"
                     value={editOrganization.emailDomainInput}
                     onChange={(event) => setEditOrganization((current) => ({
                       ...current,

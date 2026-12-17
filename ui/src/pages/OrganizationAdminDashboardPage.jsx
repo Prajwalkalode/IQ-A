@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import AccountMenu from '../components/AccountMenu'
 import Brand from '../components/Brand'
-import OrganizationAccountProvisioningPanel from '../components/OrganizationAccountProvisioningPanel'
+import OrganizationAccountManagementPanel from '../components/OrganizationAccountManagementPanel'
 import SiteFooter from '../components/SiteFooter'
 import '../styles/dashboard.css'
 import '../styles/landing.css'
@@ -72,7 +72,7 @@ function OrganizationAdminDashboardPage({ profile, token, onLogout }) {
               <div className="dashboard-card-topline">
                 <span className="dashboard-card-number">{action.number}</span>
                 <span className="dashboard-placeholder-tag">
-                  {action.number === '01' ? 'Coming soon' : 'Account provisioning'}
+                  {action.number === '01' ? 'Coming soon' : 'Account management'}
                 </span>
               </div>
               <p className="dashboard-card-eyebrow">{action.eyebrow}</p>
@@ -90,14 +90,15 @@ function OrganizationAdminDashboardPage({ profile, token, onLogout }) {
                 >
                   {accountRole === accountRoleByAction[action.number]
                     ? 'Close'
-                    : `Create ${roleLabel(accountRoleByAction[action.number])}`}
+                    : `Manage ${roleLabel(accountRoleByAction[action.number])}s`}
                 </button>
               ) : null}
             </article>
           ))}
         </section>
         {accountRole ? (
-          <OrganizationAccountProvisioningPanel
+          <OrganizationAccountManagementPanel
+            key={accountRole}
             role={accountRole}
             token={token}
             emailDomain={profile.emailDomain}

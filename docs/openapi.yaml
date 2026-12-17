@@ -62,7 +62,22 @@ paths:
   /auth/signup:
     post:
       tags: [Identity]
-      summary: Create a student account
+      deprecated: true
+      summary: Public student signup is disabled
+      servers:
+        - url: https://replace-with-identity-api-id.execute-api.ap-south-1.amazonaws.com
+      responses:
+        '410':
+          description: Student self-signup has been removed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/organization-signup:
+    post:
+      tags: [Identity]
+      summary: Create an organization and its first organization admin
       servers:
         - url: https://replace-with-identity-api-id.execute-api.ap-south-1.amazonaws.com
       requestBody:
@@ -70,27 +85,56 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/SignupRequest'
+              type: object
+              required:
+                - organizationId
+                - organizationName
+                - emailDomain
+                - adminName
+                - emailLocalPart
+                - password
+              properties:
+                organizationId:
+                  type: string
+                  example: sample-school
+                organizationName:
+                  type: string
+                  example: Sample School
+                emailDomain:
+                  type: string
+                  example: example.edu
+                adminName:
+                  type: string
+                  example: Jordan Admin
+                emailLocalPart:
+                  type: string
+                  example: jordan.admin
+                password:
+                  type: string
+                  format: password
+                  minLength: 8
       responses:
         '201':
-          description: Student account created.
+          description: Organization and first org-admin account created.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/MessageResponse'
-              example: { message: Signup successful }
+              example: { message: Organization signup successful }
         '400':
-          description: Email, password, and name are required.
+          description: Signup fields failed validation.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: The email is already registered.
+          description: Email, organization ID, or email domain is already assigned.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
         '500':
           $ref: '#/components/responses/InternalServerError'
 

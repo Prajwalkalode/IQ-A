@@ -1,7 +1,7 @@
 const endpointSettings = {
-  authSignup: {
-    environmentVariable: 'VITE_AUTH_SIGNUP_ENDPOINT',
-    defaultPath: '/auth/signup',
+  authOrganizationSignup: {
+    environmentVariable: 'VITE_AUTH_ORGANIZATION_SIGNUP_ENDPOINT',
+    defaultPath: '/auth/organization-signup',
   },
   authLogin: {
     environmentVariable: 'VITE_AUTH_LOGIN_ENDPOINT',
@@ -46,6 +46,10 @@ const endpointSettings = {
   authOrgAdmins: {
     environmentVariable: 'VITE_AUTH_ORG_ADMINS_ENDPOINT',
     defaultPath: '/auth/org-admins',
+  },
+  authOrganizationAccounts: {
+    environmentVariable: 'VITE_AUTH_ORGANIZATION_ACCOUNTS_ENDPOINT',
+    defaultPath: '/auth/organization/accounts',
   },
   questions: {
     environmentVariable: 'VITE_QUESTIONS_ENDPOINT',
