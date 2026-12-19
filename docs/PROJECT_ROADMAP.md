@@ -486,8 +486,10 @@ decisions remain to be finalized.
 - [ ] Define how the single product `admin` is bootstrapped; self-service
   organization signup creates only an `org_admin` and never a product admin.
 - [x] Disable public student signup. Organization admins and managers provision
-  student accounts; secure invitation/first-login and account-recovery flows
-  remain planned.
+  student accounts with temporary passwords; first sign-in requires a verified
+  password change before application APIs are available. Admin-initiated
+  password resets enforce the same requirement. Secure invitation and
+  account-recovery verification remain planned.
 - [x] Design org-scoped login so Identity resolves membership from the
   authenticated account record and JWT; it does not trust a client-supplied
   organization ID. Organization email domains are unique and emails remain

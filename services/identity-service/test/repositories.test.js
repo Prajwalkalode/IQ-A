@@ -301,6 +301,7 @@ describe('user repository', () => {
 		assert.equal(user.role, 'teacher');
 		assert.equal(user.gender, 'female');
 		assert.equal(input.Item.gender, 'female');
+		assert.equal(user.mustChangePassword, false);
 		assert.equal(typeof user.createdAt, 'string');
 		assert.equal(user.createdAt, user.updatedAt);
 		assert.equal(input.TableName, 'users-test');
@@ -364,6 +365,27 @@ describe('user repository', () => {
 		assert.deepEqual(input.Key, { email: 'student@example.com' });
 		assert.equal(input.ConditionExpression, 'attribute_exists(#email)');
 		assert.equal(input.ExpressionAttributeValues[':passwordHash'], 'new-hash');
+	});
+
+	it('sets the first-login password-change flag when an admin resets a password', async () => {
+		documentClientMock.on(UpdateCommand).resolves({
+			Attributes: {
+				email: 'student@example.com',
+				passwordHash: 'temporary-hash',
+				mustChangePassword: true,
+			},
+		});
+
+		const updated = await userRepository.updatePassword(
+			'STUDENT@example.com',
+			'temporary-hash',
+			true,
+		);
+		const input = documentClientMock.commandCalls(UpdateCommand)[0].args[0].input;
+		assert.equal(updated.mustChangePassword, true);
+		assert.match(input.UpdateExpression, /#mustChangePassword = :mustChangePassword/);
+		assert.equal(input.ExpressionAttributeNames['#mustChangePassword'], 'mustChangePassword');
+		assert.equal(input.ExpressionAttributeValues[':mustChangePassword'], true);
 	});
 
 	it('reads users by normalized email with a consistent read', async () => {

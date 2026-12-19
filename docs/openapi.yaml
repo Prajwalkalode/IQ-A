@@ -249,6 +249,59 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /auth/password/change:
+    post:
+      tags: [Identity]
+      summary: Change the authenticated user's password
+      description: Requires the current password. If the access token requires a first-login change, application API access is blocked until this succeeds; the returned token removes that restriction.
+      servers:
+        - url: https://replace-with-identity-api-id.execute-api.ap-south-1.amazonaws.com
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword:
+                  type: string
+                  format: password
+                newPassword:
+                  type: string
+                  format: password
+                  minLength: 8
+                  maxLength: 128
+      responses:
+        '200':
+          description: Password changed; use the returned access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordChangeResponse'
+        '400':
+          description: Invalid password input or the new password is unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: The current password or access token is invalid.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The authenticated account no longer exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /auth/refresh:
     post:
       tags: [Identity]
@@ -2095,6 +2148,16 @@ components:
         expiresIn:
           type: integer
           description: Access-token lifetime in seconds.
+    PasswordChangeResponse:
+      type: object
+      required: [token, mustChangePassword]
+      properties:
+        token:
+          type: string
+          description: Replacement JWT access token without the first-login restriction.
+        mustChangePassword:
+          type: boolean
+          enum: [false]
     MeResponse:
       type: object
       required: [email, role]
@@ -2105,7 +2168,7 @@ components:
           $ref: '#/components/schemas/UserRole'
     ProfileResponse:
       type: object
-      required: [name, email, role]
+      required: [name, email, role, mustChangePassword]
       properties:
         name:
           type: string
@@ -2114,6 +2177,9 @@ components:
           format: email
         role:
           $ref: '#/components/schemas/UserRole'
+        mustChangePassword:
+          type: boolean
+          description: Whether the user must change a temporary password before accessing application APIs.
         organizationId:
           type: string
           description: Organization scope for org_admin, org_manager, teacher, and student accounts.

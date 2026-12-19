@@ -10,6 +10,9 @@ function verifyToken(req, res, next) {
 
 	try {
 		req.user = jwt.verify(token, process.env.JWT_SECRET);
+		if (req.user.mustChangePassword) {
+			return res.status(403).json({ error: 'Password change required' });
+		}
 		return next();
 	} catch {
 		return res.status(401).json({ error: 'Unauthorized' });

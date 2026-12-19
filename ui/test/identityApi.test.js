@@ -3,6 +3,8 @@ import { describe, it } from 'node:test'
 import { apiConfig } from '../src/config.js'
 import {
   checkRegisteredEmail,
+  changeOwnPassword,
+  authenticateUser,
   createOrganization,
   createOrganizationAdmin,
   createOrganizationGroup,
@@ -121,6 +123,7 @@ describe('identity API', () => {
         name: 'Organization Admin',
         email: 'admin@example.edu',
         role: 'org_admin',
+        mustChangePassword: false,
       }),
     }
 
@@ -153,6 +156,33 @@ describe('identity API', () => {
     })
     assert.equal(user.profile.role, 'org_admin')
     assert.equal(user.session.refreshToken, 'refresh-token')
+  })
+
+  it('preserves the first-login password-change requirement from the profile', async () => {
+    const user = await withMockedApi(async (url) => {
+      const path = new URL(url).pathname
+      if (path === '/auth/login') {
+        return createResponse(200, {
+          token: 'temporary-access-token',
+          refreshToken: 'refresh-token',
+          expiresIn: 3600,
+        })
+      }
+      if (path === '/auth/profile') {
+        return createResponse(200, {
+          name: 'Student',
+          email: 'student@example.edu',
+          role: 'student',
+          mustChangePassword: true,
+        })
+      }
+      throw new Error(`Unexpected API request: ${path}`)
+    }, () => authenticateUser({
+      email: 'student@example.edu',
+      password: 'Temporary123',
+    }))
+
+    assert.equal(user.profile.mustChangePassword, true)
   })
 
   it('does not expose server error details to the UI', async () => {
@@ -266,6 +296,27 @@ describe('identity API', () => {
       assert.deepEqual(
         await resetUserPassword('student@example.com', 'NewPassword123'),
         { message: 'Password updated' },
+      )
+    })
+  })
+
+  it('changes the authenticated user password and validates the replacement token', async () => {
+    await withMockedApi(async (url, options) => {
+      assert.equal(new URL(url).pathname, '/auth/password/change')
+      assert.equal(options.method, 'POST')
+      assert.equal(options.headers.Authorization, 'Bearer current-token')
+      assert.deepEqual(JSON.parse(options.body), {
+        currentPassword: 'Temporary123',
+        newPassword: 'Permanent123',
+      })
+      return createResponse(200, {
+        token: 'updated-token',
+        mustChangePassword: false,
+      })
+    }, async () => {
+      assert.deepEqual(
+        await changeOwnPassword('current-token', 'Temporary123', 'Permanent123'),
+        { token: 'updated-token', mustChangePassword: false },
       )
     })
   })

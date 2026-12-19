@@ -352,6 +352,13 @@ The current 1.3 role policy is:
 Organization accounts are provisioned by the product admin or organization
 staff using the organization's locked email domain. The UI provides product
 admin, organization admin, and organization manager dashboard experiences.
+Accounts provisioned by an administrator or manager use a temporary password
+and are required to choose a new one at first sign-in. The temporary-password
+token cannot access application APIs until the change succeeds; the user must
+confirm the current password to replace it. Administrator-initiated password
+resets require the user to change it at their next sign-in. The self-service
+Forgot password page remains a separate, unverified recovery flow and is not
+suitable as a production security control.
 Teachers can assign active quizzes to one or more student groups; the Quiz
 service resolves current group membership through an authenticated internal
 Identity endpoint and creates the existing per-student assignment records.
@@ -465,6 +472,11 @@ candidate boundaries and design gates in
   tracked as a production follow-up. Organization admins and managers create
   students without submitting an organization ID; the API derives it from the
   authenticated account, while product-admin requests still require an ID.
+  Administrator- and manager-provisioned accounts must change their temporary
+  password at first sign-in. That token is blocked from application APIs until
+  the change succeeds; admin-initiated password resets enforce the same
+  next-login requirement. Self-service password recovery remains an unverified
+  flow.
   Frontend pages display “Institute Quiz - Application Version 1.3” in the
   bottom-right corner.
   The Product Admin can search organizations by name or ID, page through five

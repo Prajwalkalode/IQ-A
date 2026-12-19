@@ -12,7 +12,10 @@ const {
 	organizationCreateSchema,
 	organizationUpdateSchema,
 } = require('../schemas/organizationSchema');
-const verifyToken = require('../middleware/verifyToken');
+const {
+	verifyToken,
+	verifyTokenAllowingPasswordChange,
+} = require('../middleware/verifyToken');
 const requireRole = require('../middleware/requireRole');
 const {
 	ACCESS_TOKEN_TTL_SECONDS,
@@ -50,6 +53,11 @@ const passwordResetSchema = z.object({
 	email: z.string().trim().email().toLowerCase(),
 	password: z.string().min(8).max(128),
 });
+
+const passwordChangeSchema = z.object({
+	currentPassword: z.string().min(1).max(128),
+	newPassword: z.string().min(8).max(128),
+}).strict();
 
 const organizationAccountSchema = z.object({
 	email: z.string().trim().email().toLowerCase(),
@@ -154,7 +162,15 @@ function isConditionalCheckFailed(error) {
 
 async function createUser({ email, password, name, role, gender, organizationId }) {
 	const passwordHash = await bcrypt.hash(password, 10);
-	return userRepository.create({ email, passwordHash, name, role, gender, organizationId });
+	return userRepository.create({
+		email,
+		passwordHash,
+		name,
+		role,
+		gender,
+		organizationId,
+		mustChangePassword: true,
+	});
 }
 
 function isDuplicateEmailError(error) {
@@ -289,6 +305,45 @@ router.post('/password/reset', async (req, res) => {
 		}
 		return res.status(200).json({ message: 'Password updated' });
 	} catch {
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
+router.post('/password/change', verifyTokenAllowingPasswordChange, async (req, res) => {
+	const parsed = passwordChangeSchema.safeParse(req.body);
+	if (!parsed.success) {
+		return res.status(400).json({ error: 'A current password and valid new password are required' });
+	}
+	try {
+		const user = await userRepository.findByEmail(req.user.email);
+		if (!user) {
+			return res.status(404).json({ error: 'Account not found' });
+		}
+		const currentPasswordValid = await bcrypt.compare(
+			parsed.data.currentPassword,
+			user.passwordHash,
+		);
+		if (!currentPasswordValid) {
+			return res.status(401).json({ error: 'Current password is incorrect' });
+		}
+		if (parsed.data.currentPassword === parsed.data.newPassword) {
+			return res.status(400).json({ error: 'Choose a password different from your current password' });
+		}
+		const passwordHash = await bcrypt.hash(parsed.data.newPassword, 10);
+		const updated = await userRepository.updatePassword(
+			user.email,
+			passwordHash,
+			false,
+		);
+		if (!updated) {
+			return res.status(404).json({ error: 'Account not found' });
+		}
+		return res.status(200).json({
+			token: createAccessToken(updated),
+			mustChangePassword: false,
+		});
+	} catch (error) {
+		console.error('Failed to change account password', error);
 		return res.status(500).json({ error: 'Internal server error' });
 	}
 });
@@ -617,7 +672,7 @@ router.patch('/org-admins/:email', verifyToken, requireRole('admin'), async (req
 		}
 		if (parsed.data.password) {
 			const passwordHash = await bcrypt.hash(parsed.data.password, 10);
-			await userRepository.updatePassword(email, passwordHash);
+			await userRepository.updatePassword(email, passwordHash, true);
 		}
 		return res.status(200).json({
 			email: updated.email,
@@ -784,6 +839,7 @@ router.patch(
 			if (parsed.data.gender) updates.gender = parsed.data.gender;
 			if (parsed.data.password) {
 				updates.passwordHash = await bcrypt.hash(parsed.data.password, 10);
+				updates.mustChangePassword = true;
 			}
 			const updated = await userRepository.updateOrganizationAccount(
 				req.params.email,
@@ -847,7 +903,7 @@ router.get('/me', verifyToken, (req, res) => {
 	return res.status(200).json({ email: req.user.email, role: req.user.role });
 });
 
-router.get('/profile', verifyToken, async (req, res) => {
+router.get('/profile', verifyTokenAllowingPasswordChange, async (req, res) => {
 	try {
 		const user = await userRepository.findByEmail(req.user.email);
 		if (!user) {
@@ -858,6 +914,7 @@ router.get('/profile', verifyToken, async (req, res) => {
 			name: user.name,
 			email: user.email,
 			role: user.role,
+			mustChangePassword: Boolean(user.mustChangePassword),
 		};
 		if (user.organizationId) {
 			profile.organizationId = user.organizationId;

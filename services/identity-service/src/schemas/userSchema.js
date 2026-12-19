@@ -17,6 +17,7 @@ const userSchema = z.object({
 	role: roleSchema.default('student'),
 	organizationId: z.string().trim().min(1).optional(),
 	gender: teacherGenderSchema.optional(),
+	mustChangePassword: z.boolean().optional(),
 });
 
 module.exports = { roleSchema, teacherGenderSchema, userSchema };

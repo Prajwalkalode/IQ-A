@@ -39,6 +39,10 @@ const endpointSettings = {
     environmentVariable: 'VITE_AUTH_PASSWORD_RESET_ENDPOINT',
     defaultPath: '/auth/password/reset',
   },
+  authPasswordChange: {
+    environmentVariable: 'VITE_AUTH_PASSWORD_CHANGE_ENDPOINT',
+    defaultPath: '/auth/password/change',
+  },
   authOrganizations: {
     environmentVariable: 'VITE_AUTH_ORGANIZATIONS_ENDPOINT',
     defaultPath: '/auth/organizations',

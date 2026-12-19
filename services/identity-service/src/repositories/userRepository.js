@@ -34,6 +34,7 @@ async function create(input) {
 		userId: id,
 		__v: 0,
 		...data,
+		mustChangePassword: data.mustChangePassword ?? false,
 		createdAt: now,
 		updatedAt: now,
 	};
@@ -59,24 +60,33 @@ async function findByEmail(email) {
 	return toUser(result.Item);
 }
 
-async function updatePassword(email, passwordHash) {
+async function updatePassword(email, passwordHash, mustChangePassword) {
 	const now = new Date().toISOString();
+	const expressionValues = {
+		':passwordHash': passwordHash,
+		':updatedAt': now,
+	};
+	const expressionNames = {
+		'#email': 'email',
+		'#passwordHash': 'passwordHash',
+		'#updatedAt': 'updatedAt',
+	};
+	let updateExpression =
+		'SET #passwordHash = :passwordHash, #updatedAt = :updatedAt';
+	if (typeof mustChangePassword === 'boolean') {
+		expressionNames['#mustChangePassword'] = 'mustChangePassword';
+		expressionValues[':mustChangePassword'] = mustChangePassword;
+		updateExpression += ', #mustChangePassword = :mustChangePassword';
+	}
 	try {
 	  const result = await documentClient.send(
 	    new UpdateCommand({
 	      TableName: tableName(),
 	      Key: { email: email.toLowerCase() },
-	      UpdateExpression: 'SET #passwordHash = :passwordHash, #updatedAt = :updatedAt',
+	      UpdateExpression: updateExpression,
 	      ConditionExpression: 'attribute_exists(#email)',
-	      ExpressionAttributeNames: {
-	        '#email': 'email',
-	        '#passwordHash': 'passwordHash',
-	        '#updatedAt': 'updatedAt',
-	      },
-	      ExpressionAttributeValues: {
-	        ':passwordHash': passwordHash,
-	        ':updatedAt': now,
-	      },
+	      ExpressionAttributeNames: expressionNames,
+	      ExpressionAttributeValues: expressionValues,
 	      ReturnValues: 'ALL_NEW',
 	    }),
 	  );
@@ -107,6 +117,11 @@ async function updateAccount(email, updates) {
 		names['#gender'] = 'gender';
 		values[':gender'] = updates.gender;
 		sets.push('#gender = :gender');
+	}
+	if (Object.hasOwn(updates, 'mustChangePassword')) {
+		names['#mustChangePassword'] = 'mustChangePassword';
+		values[':mustChangePassword'] = updates.mustChangePassword;
+		sets.push('#mustChangePassword = :mustChangePassword');
 	}
 	names['#email'] = 'email';
 	names['#updatedAt'] = 'updatedAt';

@@ -56,7 +56,8 @@ function isUserProfile(value) {
     typeof value.email === 'string' &&
     'role' in value &&
     ['admin', 'org_admin', 'org_manager', 'teacher', 'student'].includes(value.role) &&
-    (value.emailDomain === undefined || typeof value.emailDomain === 'string')
+    (value.emailDomain === undefined || typeof value.emailDomain === 'string') &&
+    typeof value.mustChangePassword === 'boolean'
   )
 }
 function throwApiError(response, operation) {
@@ -388,6 +389,34 @@ export async function resetUserPassword(email, password) {
     body.message !== 'Password updated'
   ) {
     throw new UserFacingError(getUnexpectedResponseMessage('passwordReset'))
+  }
+  return body
+}
+
+export async function changeOwnPassword(token, currentPassword, newPassword) {
+  const response = await requestApi(
+    'authPasswordChange',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    },
+    'passwordChange',
+  )
+  const body = await readJsonBody(response, 'passwordChange')
+  if (!response.ok) {
+    throwApiError(response, 'passwordChange')
+  }
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    typeof body.token !== 'string' ||
+    body.mustChangePassword !== false
+  ) {
+    throw new UserFacingError(getUnexpectedResponseMessage('passwordChange'))
   }
   return body
 }

@@ -105,10 +105,13 @@ userRepository.findByEmail = async (email) => {
 	}
 	return users.find((user) => user.email === email.toLowerCase()) || null;
 };
-userRepository.updatePassword = async (email, passwordHash) => {
+userRepository.updatePassword = async (email, passwordHash, mustChangePassword) => {
 	const user = users.find((item) => item.email === email.toLowerCase());
 	if (!user) return null;
 	user.passwordHash = passwordHash;
+	if (typeof mustChangePassword === 'boolean') {
+		user.mustChangePassword = mustChangePassword;
+	}
 	user.updatedAt = new Date().toISOString();
 	return user;
 };
@@ -392,6 +395,7 @@ describe('identity-service HTTP routes', () => {
 				name: 'Organization Admin',
 				email: 'first.admin@example.edu',
 				role: 'org_admin',
+				mustChangePassword: false,
 				organizationId: 'sample-school',
 				emailDomain: 'example.edu',
 			},
@@ -429,6 +433,7 @@ describe('identity-service HTTP routes', () => {
 		assert.equal(claims.email, 'teacher@example.com');
 		assert.equal(claims.name, 'Teacher');
 		assert.equal(claims.role, 'teacher');
+		assert.equal(claims.mustChangePassword, false);
 		assert.equal(typeof claims.exp, 'number');
 		assert.equal(login.body.expiresIn, 3600);
 		assert.match(login.body.refreshToken, /^[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/i);
@@ -454,6 +459,7 @@ describe('identity-service HTTP routes', () => {
 				name: 'Teacher',
 				email: 'teacher@example.com',
 				role: 'teacher',
+				mustChangePassword: false,
 				gender: 'female',
 			},
 		});
@@ -466,6 +472,69 @@ describe('identity-service HTTP routes', () => {
 			status: 500,
 			body: { error: 'Internal server error' },
 		});
+	});
+
+	it('requires provisioned accounts to change their temporary password before accessing services', async () => {
+		users.push({
+			email: 'new.student@example.com',
+			name: 'New Student',
+			role: 'org_admin',
+			organizationId: 'example',
+			passwordHash: await bcrypt.hash('Temporary123', 10),
+			mustChangePassword: true,
+		});
+		const login = await request(server.baseUrl, '/auth/login', {
+			method: 'POST',
+			body: { email: 'new.student@example.com', password: 'Temporary123' },
+		});
+		assert.equal(login.status, 200);
+		assert.equal(jwt.verify(login.body.token, process.env.JWT_SECRET).mustChangePassword, true);
+		assert.deepEqual(await request(server.baseUrl, '/auth/profile', {
+			token: login.body.token,
+		}), {
+			status: 200,
+			body: {
+				name: 'New Student',
+				email: 'new.student@example.com',
+				role: 'org_admin',
+				organizationId: 'example',
+				mustChangePassword: true,
+			},
+		});
+		assert.equal((await request(server.baseUrl, '/auth/groups', {
+			token: login.body.token,
+		})).status, 403);
+		assert.equal((await request(server.baseUrl, '/auth/password/change', {
+			method: 'POST',
+			token: login.body.token,
+			body: {
+				currentPassword: 'Incorrect123',
+				newPassword: 'Permanent123',
+			},
+		})).status, 401);
+		assert.equal(users[0].mustChangePassword, true);
+		const changed = await request(server.baseUrl, '/auth/password/change', {
+			method: 'POST',
+			token: login.body.token,
+			body: {
+				currentPassword: 'Temporary123',
+				newPassword: 'Permanent123',
+			},
+		});
+		assert.equal(changed.status, 200);
+		assert.equal(typeof changed.body.token, 'string');
+		assert.equal(changed.body.mustChangePassword, false);
+		assert.equal(jwt.verify(changed.body.token, process.env.JWT_SECRET).mustChangePassword, false);
+		assert.equal(users[0].mustChangePassword, false);
+		assert.deepEqual(await request(server.baseUrl, '/auth/groups', {
+			token: changed.body.token,
+		}), { status: 200, body: { groups: [] } });
+		const nextLogin = await request(server.baseUrl, '/auth/login', {
+			method: 'POST',
+			body: { email: 'new.student@example.com', password: 'Permanent123' },
+		});
+		assert.equal(nextLogin.status, 200);
+		assert.equal(jwt.verify(nextLogin.body.token, process.env.JWT_SECRET).mustChangePassword, false);
 	});
 
 	it('checks an account email and updates a password temporarily without verification', async () => {
@@ -814,6 +883,8 @@ describe('identity-service HTTP routes', () => {
 		assert.equal(users.find((user) => user.email === 'org-admin@nims.com').organizationId, 'org-one');
 		assert.equal(users.find((user) => user.email === 'org-manager@nims.com').organizationId, 'org-one');
 		assert.equal(users.find((user) => user.email === 'org-manager@nims.com').role, 'org_manager');
+		assert.equal(users.find((user) => user.email === 'org-admin@nims.com').mustChangePassword, true);
+		assert.equal(users.find((user) => user.email === 'org-manager@nims.com').mustChangePassword, true);
 	});
 
 	it('lets organization staff manage student groups according to role permissions', async () => {

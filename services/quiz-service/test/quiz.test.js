@@ -336,6 +336,22 @@ describe('quiz-service HTTP routes', () => {
 			token: studentToken,
 			body: { quizId: 'math-quiz', questionCount: 2 },
 		})).status, 403);
+		const firstLoginToken = jwt.sign(
+			{
+				email: 'teacher@example.com',
+				role: 'teacher',
+				mustChangePassword: true,
+			},
+			process.env.JWT_SECRET,
+		);
+		assert.deepEqual(await request(server.baseUrl, '/quiz', {
+			method: 'POST',
+			token: firstLoginToken,
+			body: { quizId: 'math-quiz', questionCount: 2 },
+		}), {
+			status: 403,
+			body: { error: 'Password change required' },
+		});
 
 		bankQuestions = bankQuestions.slice(0, 1);
 		const insufficient = await request(server.baseUrl, '/quiz', {

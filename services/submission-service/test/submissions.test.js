@@ -169,6 +169,18 @@ describe('submission-service HTTP routes', () => {
 			method: 'POST',
 			body: { quizId: 'math-quiz', answers: [] },
 		})).status, 401);
+		const firstLoginToken = jwt.sign(
+			{ email: 'student@example.com', role: 'student', mustChangePassword: true },
+			process.env.JWT_SECRET,
+		);
+		assert.deepEqual(await request(server.baseUrl, '/submissions', {
+			method: 'POST',
+			token: firstLoginToken,
+			body: { quizId: 'math-quiz', answers: [] },
+		}), {
+			status: 403,
+			body: { error: 'Password change required' },
+		});
 
 		const invalid = await request(server.baseUrl, '/submissions', {
 			method: 'POST',
