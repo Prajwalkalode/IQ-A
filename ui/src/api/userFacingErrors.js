@@ -19,6 +19,10 @@ const messages = {
     network: "We couldn't log you out right now. Please try again.",
     unexpected: "We couldn't log you out right now. Please try again.",
   },
+  passwordChange: {
+    network: "We couldn't change your password right now. Please try again.",
+    unexpected: "We couldn't change your password right now. Please try again.",
+  },
   questionList: {
     network: "We couldn't load subjects right now. Please try again.",
     unexpected: "We couldn't load subjects right now. Please try again.",
@@ -71,6 +75,10 @@ const messages = {
     network: "We couldn't connect to organization administration. Please try again.",
     unexpected: "We couldn't complete organization administration. Please try again.",
   },
+  organizationGroups: {
+    network: "We couldn't connect to student group management. Please try again.",
+    unexpected: "We couldn't complete that group change. Please try again.",
+  },
 }
 
 export class UserFacingError extends Error {
@@ -101,6 +109,12 @@ export function getHttpErrorMessage(operation, status) {
   }
   if (operation === 'login' && status === 401) {
     return 'Email or password is incorrect.'
+  }
+  if (operation === 'passwordChange' && status === 401) {
+    return 'The current password or session is invalid. Please try again.'
+  }
+  if (operation === 'passwordChange' && status === 400) {
+    return 'Choose a new password with at least 8 characters that differs from your current password.'
   }
   if ((operation === 'profile' || operation === 'refresh') && status === 401) {
     return 'Your session has expired. Please sign in again.'

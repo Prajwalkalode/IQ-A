@@ -54,6 +54,7 @@ function createAccessToken(user) {
 			name: user.name,
 			role: user.role,
 			organizationId: user.organizationId,
+			mustChangePassword: Boolean(user.mustChangePassword),
 			jti: randomUUID(),
 		},
 		process.env.JWT_SECRET,

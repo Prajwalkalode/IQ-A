@@ -69,10 +69,20 @@ const quizSessionUpdateSchema = z.object({
 const quizAssignmentRequestSchema = z.object({
 	studentEmails: z
 		.array(z.string().trim().toLowerCase().email())
+		.max(100)
+		.refine((emails) => new Set(emails).size === emails.length, 'studentEmails must be unique')
+		.optional(),
+	groupIds: z
+		.array(z.string().trim().min(1).max(80))
 		.min(1)
 		.max(100)
-		.refine((emails) => new Set(emails).size === emails.length, 'studentEmails must be unique'),
-});
+		.refine((ids) => new Set(ids).size === ids.length, 'groupIds must be unique')
+		.optional(),
+}).refine(
+	({ studentEmails, groupIds }) =>
+		Boolean(studentEmails?.length || groupIds?.length),
+	'Select at least one student or group',
+);
 
 const quizAssignmentSchema = z.object({
 	quizId: z.string().min(1).toLowerCase(),

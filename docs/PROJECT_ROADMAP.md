@@ -376,14 +376,16 @@ See the detailed infrastructure checklist in
 
 ## 1.3 - Organizations, question imports, question tagging, and Docker
 
-**Status: In progress; four primary focus areas**
+**Status: In progress; five primary focus areas**
 
-The 1.3 priorities are organization-scoped accounts and group assignments,
-spreadsheet question imports, reusable question tags and search, and Docker-based
-service packaging. The detailed implementation sequence and compatibility
+The 1.3 priorities are organization setup and role-scoped accounts, group-based
+quiz assignment, spreadsheet question imports, reusable question tags and
+search, and Docker-based service packaging. Organization roles and group-based
+quiz assignment are separate workstreams: the latter is not part of the role
+responsibility model. The detailed implementation sequence and compatibility
 decisions remain to be finalized.
 
-### 1. Organization setup, org-scoped login, and group assignments
+### 1. Organization setup and org-scoped login
 
 - [x] Extend the Identity role contract to recognize `admin`, `org_admin`,
   `org_manager`, `teacher`, and `student`; include organization scope in user
@@ -468,24 +470,26 @@ decisions remain to be finalized.
 | Role | Scope | Responsibilities |
 | --- | --- | --- |
 | `admin` | Product-wide | Single product administrator; creates organization admins and manages platform lifecycle. |
-| `org_admin` | One organization | Full authority within its organization, including organization managers, teachers, students, questions, quizzes, and reporting. |
-| `org_manager` | One organization | Full CRUD for teacher/student accounts only. Cannot manage organizations, org-admin/org-manager accounts, questions, quizzes, or submissions. |
-| `teacher` | One organization | Creates/manages questions and quizzes, assigns within allowed groups, and reviews own/student progress. |
+| `org_admin` | One organization | Full authority within its organization, including organization managers, teachers, students, student groups, questions, quizzes, and reporting. |
+| `org_manager` | One organization | Full CRUD for teacher/student accounts; can create/rename groups and manage group membership but cannot delete groups or manage questions, quizzes, or submissions. |
+| `teacher` | One organization | Creates/manages questions and quizzes, creates groups and manages membership, assigns quizzes, and reviews own/student progress; cannot rename or delete groups. |
 | `student` | One organization | Takes assigned quizzes and views only the student's own results/history. |
 
 - [x] Define organizations and their lifecycle, including product-admin
   creation, unique identifiers, and unique locked email domains.
 - [x] Add `org_admin` and `org_manager` roles. Keep one product-wide `admin`,
   who creates organization admins. An `org_admin` manages its organization's
-  academic data; an `org_manager` has full account CRUD only for teachers and
-  students in its organization.
+  academic data and groups; an `org_manager` has full account CRUD only for
+  teachers and students and can create/rename groups and manage membership.
 - [x] Restrict teachers to creating/managing questions and quizzes; students
   can take tests and view only their own results.
 - [ ] Define how the single product `admin` is bootstrapped; self-service
   organization signup creates only an `org_admin` and never a product admin.
 - [x] Disable public student signup. Organization admins and managers provision
-  student accounts; secure invitation/first-login and account-recovery flows
-  remain planned.
+  student accounts with temporary passwords; first sign-in requires a verified
+  password change before application APIs are available. Admin-initiated
+  password resets enforce the same requirement. Secure invitation and
+  account-recovery verification remain planned.
 - [x] Design org-scoped login so Identity resolves membership from the
   authenticated account record and JWT; it does not trust a client-supplied
   organization ID. Organization email domains are unique and emails remain
@@ -509,26 +513,39 @@ decisions remain to be finalized.
   `org_manager`s, teachers, and students, including organization setup and
   tenant-scoped account management.
 
-The initial quiz-assignment target is group-based: teachers assign quizzes to
-an organization-scoped student group (such as a class, grade, or year), and
-only group members can discover them.
+### 2. Group-based quiz assignment
 
-- [ ] Define group creation, membership changes, and what happens to existing
-  assignments when a student's group membership changes.
-- [ ] Replace or migrate direct student assignment with group assignment;
-  define how existing individual assignments remain accessible.
-- [ ] Enforce group membership, the existing one-attempt rule, and assignment
-  deadlines in backend APIs as well as in the UI.
-- [ ] Define due-date timezone, expired-quiz behavior, and whether late
-  submissions are rejected.
-- [ ] Preserve room to extend the model without adding exceptions to the
-  initial release.
+- [x] Define groups as organization-scoped student collections, separate from
+  role definitions. Organization admins, managers, and teachers can create
+  groups and add/remove students; managers and organization admins can rename;
+  only organization admins can delete.
+- [x] Add tenant-scoped group APIs and UI for creating groups and managing
+  student membership. Added members are included only in later assignment
+  requests; removed members keep assignments already created for them. Teachers
+  open group management from their dashboard home menu, separate from quiz
+  management.
+- [x] Let teachers assign active quizzes to one or more groups. The Quiz
+  service resolves group members through an internal Identity endpoint,
+  verifies they are current students in the quiz organization, deduplicates
+  recipients, and creates the existing individual assignment records. Existing
+  individual assignments and attempt behavior remain available.
+- [x] Keep group membership changes and group deletion from revoking existing
+  student assignments or attempts; validate same-organization access and role
+  permissions in backend routes, not only in the UI.
+- [x] Add a DynamoDB organization-groups table, local environment setting, and
+  least-privilege Identity Lambda permissions. Identity/Quiz tests cover group
+  persistence, tenant boundaries, role permissions, and group assignment;
+  UI tests, lint, and production build pass.
+- [x] Include organization groups in backup/restore workflows and continue to
+  accept pre-groups snapshots without requiring or modifying the new table.
+- [ ] Decide whether to add assignment deadlines, due-date timezone, and late-
+  submission behavior; these are not part of the current group-assignment flow.
 - [ ] Make existing quiz-question snapshot synchronization recoverable if
   updating multiple assignments fails partway through. The current 1.2
   implementation updates assignment records sequentially after updating the
   quiz definition, so 1.3 must define repair/reconciliation and retry behavior.
 
-### 2. Spreadsheet question import
+### 3. Spreadsheet question import
 
 - [ ] Decide whether the first release accepts CSV only, native `.xlsx`, or
   both; provide an Excel-compatible downloadable template.
@@ -545,7 +562,7 @@ only group members can discover them.
 - [ ] Add focused tests for valid imports, malformed rows/files, duplicate
   questions, limits, and authorization; keep database access in repositories.
 
-### 3. Question tagging and search
+### 4. Question tagging and search
 
 - [ ] Add optional normalized tags to the question model and repositories,
   preserving existing questions through an empty-tag migration default.
@@ -568,7 +585,7 @@ only group members can discover them.
   search-pattern matching, pagination, empty results, and existing
   organization-migration compatibility.
 
-### 4. Dockerized services
+### 5. Dockerized services
 
 - [ ] Implement and test Dockerfiles and local Compose for all four existing
   services.
@@ -690,6 +707,26 @@ or reuse a key for both encryption and signing.
 
 ### Planning and implementation gates
 
+- [ ] Add live account-email availability feedback to organization admin and
+  manager student/teacher provisioning. Use an authenticated, role- and
+  organization-scoped Identity check backed by the user repository; do not
+  expose a new public account-enumeration endpoint. Debounce input, handle
+  in-flight/stale responses and invalid addresses, and show a green available
+  indicator or a red existing-email indicator with clear helper text.
+- [ ] Add live first-login password confirmation feedback. Once both password
+  fields contain values, show a green match indicator or a red mismatch
+  indicator with an inline explanation; preserve server-side password-change
+  validation and prevent submission when the values differ.
+- [ ] Improve the add-question subject selector: when an existing subject is
+  selected and the new-subject field is empty, continue with the selected
+  subject. Add a clear/close control for new-subject entry, and show an inline
+  error if an existing subject is selected while the new-subject field contains
+  text.
+- [ ] Replace the separate group list and student search in quiz assignment
+  with one recipient search field. Show matching students and groups in
+  distinct result sections below the field, allow selecting either type, and
+  preserve selections as the query changes. Include accessible loading,
+  empty, and no-results states.
 - [ ] Define who owns raw submissions in AWS S3 and their DynamoDB processing
   state, retention, deletion, and retry lifecycle.
 - [ ] Select the managed Kafka-compatible broker/provider and configure

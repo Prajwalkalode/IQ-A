@@ -686,7 +686,7 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
                     }))}
                   />
                   <label className="form-field">
-                    <span>Password</span>
+                    <span>Temporary password (change required at first sign-in)</span>
                     <input
                       type="password"
                       value={orgAdminForm.password}

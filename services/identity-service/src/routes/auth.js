@@ -6,12 +6,16 @@ const userRepository = require('../repositories/userRepository');
 const refreshTokenRepository = require('../repositories/refreshTokenRepository');
 const organizationRepository = require('../repositories/organizationRepository');
 const organizationSignupRepository = require('../repositories/organizationSignupRepository');
+const organizationGroupRepository = require('../repositories/organizationGroupRepository');
 const { teacherGenderSchema } = require('../schemas/userSchema');
 const {
 	organizationCreateSchema,
 	organizationUpdateSchema,
 } = require('../schemas/organizationSchema');
-const verifyToken = require('../middleware/verifyToken');
+const {
+	verifyToken,
+	verifyTokenAllowingPasswordChange,
+} = require('../middleware/verifyToken');
 const requireRole = require('../middleware/requireRole');
 const {
 	ACCESS_TOKEN_TTL_SECONDS,
@@ -50,6 +54,11 @@ const passwordResetSchema = z.object({
 	password: z.string().min(8).max(128),
 });
 
+const passwordChangeSchema = z.object({
+	currentPassword: z.string().min(1).max(128),
+	newPassword: z.string().min(8).max(128),
+}).strict();
+
 const organizationAccountSchema = z.object({
 	email: z.string().trim().email().toLowerCase(),
 	password: z.string().min(8).max(128),
@@ -86,9 +95,45 @@ const organizationAccountUpdateSchema = z.object({
 const organizationNameUpdateSchema = z.object({
 	name: z.string().trim().min(1).max(100),
 }).strict();
+const organizationGroupCreateSchema = z.object({
+	name: z.string().trim().min(1).max(80),
+}).strict();
+const organizationGroupMembersSchema = z.object({
+	addEmails: z.array(z.string().trim().email().toLowerCase()).max(100).default([]),
+	removeEmails: z.array(z.string().trim().email().toLowerCase()).max(100).default([]),
+}).strict().refine(
+	({ addEmails, removeEmails }) =>
+		(addEmails.length > 0 || removeEmails.length > 0) &&
+		new Set(addEmails).size === addEmails.length &&
+		new Set(removeEmails).size === removeEmails.length &&
+		!addEmails.some((email) => removeEmails.includes(email)),
+	'Provide unique, non-overlapping students to add or remove',
+);
+const organizationGroupIdsSchema = z.object({
+	organizationId: z.string().trim().toLowerCase().min(1),
+	groupIds: z.array(z.string().trim().min(1).max(80)).min(1).max(100),
+}).strict();
 
 const organizationAccountRoles = ['org_manager', 'teacher', 'student'];
 const organizationManagerAccountRoles = ['teacher', 'student'];
+const organizationGroupRoles = ['org_admin', 'org_manager', 'teacher'];
+
+function organizationGroupScope(req, res) {
+	if (!organizationGroupRoles.includes(req.user.role)) {
+		res.status(403).json({ error: 'Forbidden' });
+		return null;
+	}
+	if (!req.user.organizationId) {
+		res.status(403).json({ error: 'Organization scope is required' });
+		return null;
+	}
+	return req.user.organizationId;
+}
+
+function groupSummary(group) {
+	const { members, ...summary } = group;
+	return { ...summary, memberCount: members.length };
+}
 
 const organizationSignupSchema = z.object({
 	organizationId: organizationCreateSchema.shape.organizationId,
@@ -117,7 +162,15 @@ function isConditionalCheckFailed(error) {
 
 async function createUser({ email, password, name, role, gender, organizationId }) {
 	const passwordHash = await bcrypt.hash(password, 10);
-	return userRepository.create({ email, passwordHash, name, role, gender, organizationId });
+	return userRepository.create({
+		email,
+		passwordHash,
+		name,
+		role,
+		gender,
+		organizationId,
+		mustChangePassword: true,
+	});
 }
 
 function isDuplicateEmailError(error) {
@@ -252,6 +305,45 @@ router.post('/password/reset', async (req, res) => {
 		}
 		return res.status(200).json({ message: 'Password updated' });
 	} catch {
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
+router.post('/password/change', verifyTokenAllowingPasswordChange, async (req, res) => {
+	const parsed = passwordChangeSchema.safeParse(req.body);
+	if (!parsed.success) {
+		return res.status(400).json({ error: 'A current password and valid new password are required' });
+	}
+	try {
+		const user = await userRepository.findByEmail(req.user.email);
+		if (!user) {
+			return res.status(404).json({ error: 'Account not found' });
+		}
+		const currentPasswordValid = await bcrypt.compare(
+			parsed.data.currentPassword,
+			user.passwordHash,
+		);
+		if (!currentPasswordValid) {
+			return res.status(401).json({ error: 'Current password is incorrect' });
+		}
+		if (parsed.data.currentPassword === parsed.data.newPassword) {
+			return res.status(400).json({ error: 'Choose a password different from your current password' });
+		}
+		const passwordHash = await bcrypt.hash(parsed.data.newPassword, 10);
+		const updated = await userRepository.updatePassword(
+			user.email,
+			passwordHash,
+			false,
+		);
+		if (!updated) {
+			return res.status(404).json({ error: 'Account not found' });
+		}
+		return res.status(200).json({
+			token: createAccessToken(updated),
+			mustChangePassword: false,
+		});
+	} catch (error) {
+		console.error('Failed to change account password', error);
 		return res.status(500).json({ error: 'Internal server error' });
 	}
 });
@@ -580,7 +672,7 @@ router.patch('/org-admins/:email', verifyToken, requireRole('admin'), async (req
 		}
 		if (parsed.data.password) {
 			const passwordHash = await bcrypt.hash(parsed.data.password, 10);
-			await userRepository.updatePassword(email, passwordHash);
+			await userRepository.updatePassword(email, passwordHash, true);
 		}
 		return res.status(200).json({
 			email: updated.email,
@@ -747,6 +839,7 @@ router.patch(
 			if (parsed.data.gender) updates.gender = parsed.data.gender;
 			if (parsed.data.password) {
 				updates.passwordHash = await bcrypt.hash(parsed.data.password, 10);
+				updates.mustChangePassword = true;
 			}
 			const updated = await userRepository.updateOrganizationAccount(
 				req.params.email,
@@ -810,7 +903,7 @@ router.get('/me', verifyToken, (req, res) => {
 	return res.status(200).json({ email: req.user.email, role: req.user.role });
 });
 
-router.get('/profile', verifyToken, async (req, res) => {
+router.get('/profile', verifyTokenAllowingPasswordChange, async (req, res) => {
 	try {
 		const user = await userRepository.findByEmail(req.user.email);
 		if (!user) {
@@ -821,6 +914,7 @@ router.get('/profile', verifyToken, async (req, res) => {
 			name: user.name,
 			email: user.email,
 			role: user.role,
+			mustChangePassword: Boolean(user.mustChangePassword),
 		};
 		if (user.organizationId) {
 			profile.organizationId = user.organizationId;
@@ -840,10 +934,7 @@ router.get('/profile', verifyToken, async (req, res) => {
 
 router.get('/students', verifyToken, requireRole('admin', 'org_admin', 'org_manager', 'teacher'), async (req, res) => {
 	try {
-		if (
-			['org_admin', 'org_manager'].includes(req.user.role) &&
-			!req.user.organizationId
-		) {
+		if (req.user.role !== 'admin' && !req.user.organizationId) {
 			return res.status(403).json({ error: 'Organization scope is required' });
 		}
 		return res.status(200).json({
@@ -858,6 +949,207 @@ router.get('/students', verifyToken, requireRole('admin', 'org_admin', 'org_mana
 	}
 });
 
+router.get('/groups', verifyToken, requireRole(...organizationGroupRoles), async (req, res) => {
+	const organizationId = organizationGroupScope(req, res);
+	if (!organizationId) return;
+	try {
+		const groups = await organizationGroupRepository.listByOrganization(organizationId);
+		return res.status(200).json({ groups: groups.map(groupSummary) });
+	} catch (error) {
+		console.error('Failed to list organization groups', error);
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
+router.post('/groups', verifyToken, requireRole(...organizationGroupRoles), async (req, res) => {
+	const organizationId = organizationGroupScope(req, res);
+	if (!organizationId) return;
+	const parsed = organizationGroupCreateSchema.safeParse(req.body);
+	if (!parsed.success) {
+		return res.status(400).json({ error: 'Valid group details are required' });
+	}
+	try {
+		const group = await organizationGroupRepository.create({
+			organizationId,
+			name: parsed.data.name,
+			createdBy: req.user.email,
+		});
+		return res.status(201).json({ group: groupSummary(group) });
+	} catch (error) {
+		console.error('Failed to create organization group', error);
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
+router.post('/groups/internal/members', async (req, res) => {
+	const internalApiKey = process.env.INTERNAL_API_KEY;
+	if (!internalApiKey || req.get('x-internal-key') !== internalApiKey) {
+		return res.status(401).json({ error: 'Unauthorized' });
+	}
+	const parsed = organizationGroupIdsSchema.safeParse(req.body);
+	if (!parsed.success) {
+		return res.status(400).json({ error: 'Invalid organization group request' });
+	}
+	try {
+		const groups = await Promise.all(
+			parsed.data.groupIds.map((groupId) =>
+				organizationGroupRepository.findById(parsed.data.organizationId, groupId),
+			),
+		);
+		if (groups.some((group) => !group)) {
+			return res.status(404).json({ error: 'One or more groups were not found' });
+		}
+		const memberEmails = [...new Set(groups.flatMap((group) => group.members))];
+		const registeredMembers = [];
+		for (let index = 0; index < memberEmails.length; index += 100) {
+			registeredMembers.push(
+				...(await userRepository.findStudentsByEmails(
+					memberEmails.slice(index, index + 100),
+					parsed.data.organizationId,
+				)),
+			);
+		}
+		return res.status(200).json({
+			studentEmails: registeredMembers.map(({ email }) => email),
+		});
+	} catch (error) {
+		console.error('Failed to resolve organization group members', error);
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
+router.get(
+	'/groups/:groupId',
+	verifyToken,
+	requireRole(...organizationGroupRoles),
+	async (req, res) => {
+		const organizationId = organizationGroupScope(req, res);
+		if (!organizationId) return;
+		try {
+			const group = await organizationGroupRepository.findById(
+				organizationId,
+				req.params.groupId,
+			);
+			if (!group) return res.status(404).json({ error: 'Group not found' });
+			const students = await userRepository.listStudents(organizationId);
+			const studentsByEmail = new Map(students.map((student) => [student.email, student]));
+			return res.status(200).json({
+				group: {
+					...groupSummary(group),
+					members: group.members
+						.map((email) => studentsByEmail.get(email))
+						.filter(Boolean),
+				},
+			});
+		} catch (error) {
+			console.error('Failed to retrieve organization group', error);
+			return res.status(500).json({ error: 'Internal server error' });
+		}
+	},
+);
+
+router.patch(
+	'/groups/:groupId',
+	verifyToken,
+	requireRole('org_admin', 'org_manager'),
+	async (req, res) => {
+		const organizationId = organizationGroupScope(req, res);
+		if (!organizationId) return;
+		const parsed = organizationGroupCreateSchema.safeParse(req.body);
+		if (!parsed.success) {
+			return res.status(400).json({ error: 'Valid group name is required' });
+		}
+		try {
+			const group = await organizationGroupRepository.rename(
+				organizationId,
+				req.params.groupId,
+				parsed.data.name,
+			);
+			if (!group) return res.status(404).json({ error: 'Group not found' });
+			return res.status(200).json({ group: groupSummary(group) });
+		} catch (error) {
+			console.error('Failed to rename organization group', error);
+			return res.status(500).json({ error: 'Internal server error' });
+		}
+	},
+);
+
+router.patch(
+	'/groups/:groupId/members',
+	verifyToken,
+	requireRole(...organizationGroupRoles),
+	async (req, res) => {
+		const organizationId = organizationGroupScope(req, res);
+		if (!organizationId) return;
+		const parsed = organizationGroupMembersSchema.safeParse(req.body);
+		if (!parsed.success) {
+			return res.status(400).json({ error: 'Valid group member changes are required' });
+		}
+		try {
+			let group = await organizationGroupRepository.findById(
+				organizationId,
+				req.params.groupId,
+			);
+			if (!group) return res.status(404).json({ error: 'Group not found' });
+
+			if (parsed.data.addEmails.length) {
+				const registered = await userRepository.findStudentsByEmails(
+					parsed.data.addEmails,
+					organizationId,
+				);
+				if (registered.length !== parsed.data.addEmails.length) {
+					return res.status(422).json({
+						error: 'One or more selected students are not registered in this organization',
+					});
+				}
+				group = await organizationGroupRepository.addMembers(
+					organizationId,
+					req.params.groupId,
+					parsed.data.addEmails,
+				);
+			}
+			if (parsed.data.removeEmails.length) {
+				const membersToRemove = parsed.data.removeEmails.filter((email) =>
+					group.members.includes(email),
+				);
+				if (membersToRemove.length) {
+					group = await organizationGroupRepository.removeMembers(
+						organizationId,
+						req.params.groupId,
+						membersToRemove,
+					);
+				}
+			}
+			if (!group) return res.status(404).json({ error: 'Group not found' });
+			return res.status(200).json({ group: groupSummary(group) });
+		} catch (error) {
+			console.error('Failed to update organization group members', error);
+			return res.status(500).json({ error: 'Internal server error' });
+		}
+	},
+);
+
+router.delete(
+	'/groups/:groupId',
+	verifyToken,
+	requireRole('org_admin'),
+	async (req, res) => {
+		const organizationId = organizationGroupScope(req, res);
+		if (!organizationId) return;
+		try {
+			const group = await organizationGroupRepository.remove(
+				organizationId,
+				req.params.groupId,
+			);
+			if (!group) return res.status(404).json({ error: 'Group not found' });
+			return res.status(200).json({ message: 'Group deleted' });
+		} catch (error) {
+			console.error('Failed to delete organization group', error);
+			return res.status(500).json({ error: 'Internal server error' });
+		}
+	},
+);
+
 router.post(
 	'/students/verify',
 	verifyToken,
@@ -869,11 +1161,7 @@ router.post(
 		}
 
 		try {
-			if (
-				req.user.role !== 'admin' &&
-				!req.user.organizationId &&
-				parsed.data.scope !== 'global'
-			) {
+			if (req.user.role !== 'admin' && !req.user.organizationId) {
 				return res.status(403).json({ error: 'Organization scope is required' });
 			}
 			const students = await userRepository.findStudentsByEmails(

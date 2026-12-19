@@ -93,7 +93,7 @@ function OrganizationAccountProvisioningPanel({ role, token, emailDomain, onCrea
             </label>
           ) : null}
           <label className="form-field">
-            <span>Temporary password</span>
+            <span>Temporary password (change required at first sign-in)</span>
             <input
               type="password"
               autoComplete="new-password"

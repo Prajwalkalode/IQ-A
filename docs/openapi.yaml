@@ -249,6 +249,59 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /auth/password/change:
+    post:
+      tags: [Identity]
+      summary: Change the authenticated user's password
+      description: Requires the current password. If the access token requires a first-login change, application API access is blocked until this succeeds; the returned token removes that restriction.
+      servers:
+        - url: https://replace-with-identity-api-id.execute-api.ap-south-1.amazonaws.com
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword:
+                  type: string
+                  format: password
+                newPassword:
+                  type: string
+                  format: password
+                  minLength: 8
+                  maxLength: 128
+      responses:
+        '200':
+          description: Password changed; use the returned access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordChangeResponse'
+        '400':
+          description: Invalid password input or the new password is unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: The current password or access token is invalid.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The authenticated account no longer exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /auth/refresh:
     post:
       tags: [Identity]
@@ -757,6 +810,221 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /auth/groups:
+    get:
+      tags: [Identity]
+      summary: List student groups in the authenticated organization
+      description: Requires an organization administrator, organization manager, or teacher JWT. Groups are isolated to the token organization.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Organization student groups.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationGroupListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Identity]
+      summary: Create a student group
+      description: Organization administrators, managers, and teachers can create groups within their organization.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationGroupCreateRequest'
+      responses:
+        '201':
+          description: Group created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationGroupResponse'
+        '400':
+          $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /auth/groups/{groupId}:
+    parameters:
+      - name: groupId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [Identity]
+      summary: Get a group and its student members
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Group details and members.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationGroupResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Group not found in the authenticated organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    patch:
+      tags: [Identity]
+      summary: Rename a student group
+      description: Only organization administrators and managers can rename groups.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationGroupCreateRequest'
+      responses:
+        '200':
+          description: Group renamed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationGroupSummaryResponse'
+        '400':
+          $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Group not found in the authenticated organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags: [Identity]
+      summary: Delete a student group
+      description: Only organization administrators can delete groups. Existing quiz assignments remain on student accounts.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Group deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Group not found in the authenticated organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /auth/groups/{groupId}/members:
+    parameters:
+      - name: groupId
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      tags: [Identity]
+      summary: Add or remove student group members
+      description: Organization administrators, managers, and teachers can change membership. Students added later receive only future group assignments; removing a student does not revoke existing assignments.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationGroupMembersUpdateRequest'
+      responses:
+        '200':
+          description: Membership updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationGroupSummaryResponse'
+        '400':
+          $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Group not found in the authenticated organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: One or more added accounts are not students in this organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /auth/groups/internal/members:
+    post:
+      tags: [Identity]
+      summary: Resolve group members for the Quiz service
+      description: Internal service operation. Requires the shared internal API key and returns the registered student emails for all groups in the requested organization.
+      security:
+        - internalApiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [organizationId, groupIds]
+              properties:
+                organizationId:
+                  type: string
+                groupIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: Deduplicated student emails for the requested groups.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [studentEmails]
+                properties:
+                  studentEmails:
+                    type: array
+                    items:
+                      type: string
+                      format: email
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: At least one group does not belong to the requested organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /auth/students/verify:
     post:
       tags: [Identity]
@@ -1383,8 +1651,8 @@ paths:
   /quiz/{quizId}/assign:
     post:
       tags: [Quiz]
-      summary: Assign a quiz to registered students
-      description: Requires an administrator or teacher JWT. Teachers can assign only their own active quizzes. Existing assignments are not duplicated.
+      summary: Assign a quiz to registered students or student groups
+      description: Requires an administrator, organization administrator, or teacher JWT. Teachers can assign only their own active quizzes. Group assignments include students who are members at the time of assignment. Later membership changes do not add or revoke existing assignments; repeat group assignment is idempotent for students who already have the quiz.
       servers:
         - url: https://replace-with-quiz-api-id.execute-api.ap-south-1.amazonaws.com
       security:
@@ -1416,7 +1684,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/AssignStudentsResponse'
         '400':
-          description: Invalid or duplicate student email addresses.
+          description: Invalid or duplicate students or group IDs.
           content:
             application/json:
               schema:
@@ -1880,6 +2148,16 @@ components:
         expiresIn:
           type: integer
           description: Access-token lifetime in seconds.
+    PasswordChangeResponse:
+      type: object
+      required: [token, mustChangePassword]
+      properties:
+        token:
+          type: string
+          description: Replacement JWT access token without the first-login restriction.
+        mustChangePassword:
+          type: boolean
+          enum: [false]
     MeResponse:
       type: object
       required: [email, role]
@@ -1890,7 +2168,7 @@ components:
           $ref: '#/components/schemas/UserRole'
     ProfileResponse:
       type: object
-      required: [name, email, role]
+      required: [name, email, role, mustChangePassword]
       properties:
         name:
           type: string
@@ -1899,6 +2177,9 @@ components:
           format: email
         role:
           $ref: '#/components/schemas/UserRole'
+        mustChangePassword:
+          type: boolean
+          description: Whether the user must change a temporary password before accessing application APIs.
         organizationId:
           type: string
           description: Organization scope for org_admin, org_manager, teacher, and student accounts.
@@ -2053,6 +2334,92 @@ components:
           type: string
           minLength: 1
           description: Required for product admins; ignored for organization administrators and managers.
+    OrganizationGroupCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+    OrganizationGroupMembersUpdateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        addEmails:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+            format: email
+        removeEmails:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+            format: email
+    OrganizationGroupSummary:
+      type: object
+      required: [groupId, organizationId, name, createdBy, createdAt, updatedAt, memberCount]
+      properties:
+        groupId:
+          type: string
+        organizationId:
+          type: string
+        name:
+          type: string
+        createdBy:
+          type: string
+          format: email
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        memberCount:
+          type: integer
+          minimum: 0
+    OrganizationGroupMember:
+      type: object
+      required: [email, name]
+      properties:
+        email:
+          type: string
+          format: email
+        name:
+          type: string
+    OrganizationGroup:
+      allOf:
+        - $ref: '#/components/schemas/OrganizationGroupSummary'
+        - type: object
+          required: [members]
+          properties:
+            members:
+              type: array
+              items:
+                $ref: '#/components/schemas/OrganizationGroupMember'
+    OrganizationGroupResponse:
+      type: object
+      required: [group]
+      properties:
+        group:
+          $ref: '#/components/schemas/OrganizationGroup'
+    OrganizationGroupSummaryResponse:
+      type: object
+      required: [group]
+      properties:
+        group:
+          $ref: '#/components/schemas/OrganizationGroupSummary'
+    OrganizationGroupListResponse:
+      type: object
+      required: [groups]
+      properties:
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrganizationGroupSummary'
     TeacherGender:
       type: string
       enum: [male, female, other, prefer_not_to_say]
@@ -2294,7 +2661,9 @@ components:
             pattern: '^[a-fA-F0-9]{24}$'
     AssignStudentsRequest:
       type: object
-      required: [studentEmails]
+      anyOf:
+        - required: [studentEmails]
+        - required: [groupIds]
       properties:
         studentEmails:
           type: array
@@ -2304,6 +2673,14 @@ components:
           items:
             type: string
             format: email
+        groupIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
     AssignStudentsResponse:
       type: object
       required: [quizId, assigned, alreadyAssigned]

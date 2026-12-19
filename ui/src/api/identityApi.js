@@ -56,7 +56,8 @@ function isUserProfile(value) {
     typeof value.email === 'string' &&
     'role' in value &&
     ['admin', 'org_admin', 'org_manager', 'teacher', 'student'].includes(value.role) &&
-    (value.emailDomain === undefined || typeof value.emailDomain === 'string')
+    (value.emailDomain === undefined || typeof value.emailDomain === 'string') &&
+    typeof value.mustChangePassword === 'boolean'
   )
 }
 function throwApiError(response, operation) {
@@ -227,6 +228,119 @@ export async function listStudents(token) {
   return body.students
 }
 
+function isOrganizationGroup(value, { includeMembers = false } = {}) {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof value.groupId === 'string' &&
+    typeof value.name === 'string' &&
+    Number.isSafeInteger(value.memberCount) &&
+    (!includeMembers ||
+      (Array.isArray(value.members) &&
+        value.members.every(
+          (member) =>
+            member &&
+            typeof member.email === 'string' &&
+            typeof member.name === 'string',
+        )))
+  )
+}
+
+async function requestOrganizationGroup(token, path, operation, { method = 'GET', body } = {}) {
+  const baseEndpoint = resolveApiEndpoint(apiConfig, 'authGroups').replace(/\/+$/, '')
+  let response
+  try {
+    response = await fetch(`${baseEndpoint}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    })
+  } catch {
+    throw new UserFacingError(getNetworkErrorMessage(operation))
+  }
+  const responseBody = await readJsonBody(response, operation)
+  if (!response.ok) throwApiError(response, operation)
+  if (!responseBody || typeof responseBody !== 'object') {
+    throw new UserFacingError(getUnexpectedResponseMessage(operation))
+  }
+  return responseBody
+}
+
+export async function listOrganizationGroups(token) {
+  const body = await requestOrganizationGroup(token, '', 'organizationGroups')
+  if (
+    !Array.isArray(body.groups) ||
+    body.groups.some((group) => !isOrganizationGroup(group))
+  ) {
+    throw new UserFacingError(getUnexpectedResponseMessage('organizationGroups'))
+  }
+  return body.groups
+}
+
+export async function getOrganizationGroup(token, groupId) {
+  const body = await requestOrganizationGroup(
+    token,
+    `/${encodeURIComponent(groupId)}`,
+    'organizationGroups',
+  )
+  if (!isOrganizationGroup(body.group, { includeMembers: true })) {
+    throw new UserFacingError(getUnexpectedResponseMessage('organizationGroups'))
+  }
+  return body.group
+}
+
+export async function createOrganizationGroup(token, name) {
+  const body = await requestOrganizationGroup(token, '', 'organizationGroups', {
+    method: 'POST',
+    body: { name },
+  })
+  if (!isOrganizationGroup(body.group)) {
+    throw new UserFacingError(getUnexpectedResponseMessage('organizationGroups'))
+  }
+  return body.group
+}
+
+export async function renameOrganizationGroup(token, groupId, name) {
+  const body = await requestOrganizationGroup(
+    token,
+    `/${encodeURIComponent(groupId)}`,
+    'organizationGroups',
+    { method: 'PATCH', body: { name } },
+  )
+  if (!isOrganizationGroup(body.group)) {
+    throw new UserFacingError(getUnexpectedResponseMessage('organizationGroups'))
+  }
+  return body.group
+}
+
+export async function updateOrganizationGroupMembers(token, groupId, changes) {
+  const body = await requestOrganizationGroup(
+    token,
+    `/${encodeURIComponent(groupId)}/members`,
+    'organizationGroups',
+    { method: 'PATCH', body: changes },
+  )
+  if (!isOrganizationGroup(body.group)) {
+    throw new UserFacingError(getUnexpectedResponseMessage('organizationGroups'))
+  }
+  return body.group
+}
+
+export async function deleteOrganizationGroup(token, groupId) {
+  const body = await requestOrganizationGroup(
+    token,
+    `/${encodeURIComponent(groupId)}`,
+    'organizationGroups',
+    { method: 'DELETE' },
+  )
+  if (typeof body.message !== 'string') {
+    throw new UserFacingError(getUnexpectedResponseMessage('organizationGroups'))
+  }
+}
+
 export async function logoutUser(refreshToken) {
   await revokeSession(refreshToken)
 }
@@ -275,6 +389,34 @@ export async function resetUserPassword(email, password) {
     body.message !== 'Password updated'
   ) {
     throw new UserFacingError(getUnexpectedResponseMessage('passwordReset'))
+  }
+  return body
+}
+
+export async function changeOwnPassword(token, currentPassword, newPassword) {
+  const response = await requestApi(
+    'authPasswordChange',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    },
+    'passwordChange',
+  )
+  const body = await readJsonBody(response, 'passwordChange')
+  if (!response.ok) {
+    throwApiError(response, 'passwordChange')
+  }
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    typeof body.token !== 'string' ||
+    body.mustChangePassword !== false
+  ) {
+    throw new UserFacingError(getUnexpectedResponseMessage('passwordChange'))
   }
   return body
 }

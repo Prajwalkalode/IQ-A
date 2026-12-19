@@ -12,14 +12,73 @@ const userRepository = require('../src/repositories/userRepository');
 const refreshTokenRepository = require('../src/repositories/refreshTokenRepository');
 const organizationRepository = require('../src/repositories/organizationRepository');
 const organizationSignupRepository = require('../src/repositories/organizationSignupRepository');
+const organizationGroupRepository = require('../src/repositories/organizationGroupRepository');
 const app = require('../src/app');
 const { request, startServer } = require('../http-helper');
 
 const users = [];
 const refreshSessions = new Map();
 const organizations = [];
+const groups = new Map();
 let server;
 let failFindOne = false;
+
+function groupKey(organizationId, groupId) {
+	return `${organizationId}:${groupId}`;
+}
+
+function copyGroup(group) {
+	return group
+		? { ...group, members: [...group.members].sort() }
+		: null;
+}
+
+organizationGroupRepository.create = async (input) => {
+	const now = new Date().toISOString();
+	const group = {
+		groupId: `group-${groups.size + 1}`,
+		...input,
+		members: new Set(),
+		createdAt: now,
+		updatedAt: now,
+	};
+	groups.set(groupKey(group.organizationId, group.groupId), group);
+	return copyGroup(group);
+};
+organizationGroupRepository.findById = async (organizationId, groupId) =>
+	copyGroup(groups.get(groupKey(organizationId, groupId)));
+organizationGroupRepository.listByOrganization = async (organizationId) =>
+	[...groups.values()]
+		.filter((group) => group.organizationId === organizationId)
+		.map(copyGroup);
+organizationGroupRepository.rename = async (organizationId, groupId, name) => {
+	const group = groups.get(groupKey(organizationId, groupId));
+	if (!group) return null;
+	group.name = name;
+	group.updatedAt = new Date().toISOString();
+	return copyGroup(group);
+};
+organizationGroupRepository.addMembers = async (organizationId, groupId, emails) => {
+	const group = groups.get(groupKey(organizationId, groupId));
+	if (!group) return null;
+	emails.forEach((email) => group.members.add(email));
+	group.updatedAt = new Date().toISOString();
+	return copyGroup(group);
+};
+organizationGroupRepository.removeMembers = async (organizationId, groupId, emails) => {
+	const group = groups.get(groupKey(organizationId, groupId));
+	if (!group) return null;
+	emails.forEach((email) => group.members.delete(email));
+	group.updatedAt = new Date().toISOString();
+	return copyGroup(group);
+};
+organizationGroupRepository.remove = async (organizationId, groupId) => {
+	const key = groupKey(organizationId, groupId);
+	const group = groups.get(key);
+	if (!group) return null;
+	groups.delete(key);
+	return copyGroup(group);
+};
 
 userRepository.create = async (data) => {
 	const email = data.email.toLowerCase();
@@ -46,10 +105,13 @@ userRepository.findByEmail = async (email) => {
 	}
 	return users.find((user) => user.email === email.toLowerCase()) || null;
 };
-userRepository.updatePassword = async (email, passwordHash) => {
+userRepository.updatePassword = async (email, passwordHash, mustChangePassword) => {
 	const user = users.find((item) => item.email === email.toLowerCase());
 	if (!user) return null;
 	user.passwordHash = passwordHash;
+	if (typeof mustChangePassword === 'boolean') {
+		user.mustChangePassword = mustChangePassword;
+	}
 	user.updatedAt = new Date().toISOString();
 	return user;
 };
@@ -248,6 +310,7 @@ describe('identity-service HTTP routes', () => {
 		users.length = 0;
 		refreshSessions.clear();
 		organizations.length = 0;
+		groups.clear();
 		failFindOne = false;
 	});
 
@@ -332,6 +395,7 @@ describe('identity-service HTTP routes', () => {
 				name: 'Organization Admin',
 				email: 'first.admin@example.edu',
 				role: 'org_admin',
+				mustChangePassword: false,
 				organizationId: 'sample-school',
 				emailDomain: 'example.edu',
 			},
@@ -369,6 +433,7 @@ describe('identity-service HTTP routes', () => {
 		assert.equal(claims.email, 'teacher@example.com');
 		assert.equal(claims.name, 'Teacher');
 		assert.equal(claims.role, 'teacher');
+		assert.equal(claims.mustChangePassword, false);
 		assert.equal(typeof claims.exp, 'number');
 		assert.equal(login.body.expiresIn, 3600);
 		assert.match(login.body.refreshToken, /^[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/i);
@@ -394,6 +459,7 @@ describe('identity-service HTTP routes', () => {
 				name: 'Teacher',
 				email: 'teacher@example.com',
 				role: 'teacher',
+				mustChangePassword: false,
 				gender: 'female',
 			},
 		});
@@ -406,6 +472,69 @@ describe('identity-service HTTP routes', () => {
 			status: 500,
 			body: { error: 'Internal server error' },
 		});
+	});
+
+	it('requires provisioned accounts to change their temporary password before accessing services', async () => {
+		users.push({
+			email: 'new.student@example.com',
+			name: 'New Student',
+			role: 'org_admin',
+			organizationId: 'example',
+			passwordHash: await bcrypt.hash('Temporary123', 10),
+			mustChangePassword: true,
+		});
+		const login = await request(server.baseUrl, '/auth/login', {
+			method: 'POST',
+			body: { email: 'new.student@example.com', password: 'Temporary123' },
+		});
+		assert.equal(login.status, 200);
+		assert.equal(jwt.verify(login.body.token, process.env.JWT_SECRET).mustChangePassword, true);
+		assert.deepEqual(await request(server.baseUrl, '/auth/profile', {
+			token: login.body.token,
+		}), {
+			status: 200,
+			body: {
+				name: 'New Student',
+				email: 'new.student@example.com',
+				role: 'org_admin',
+				organizationId: 'example',
+				mustChangePassword: true,
+			},
+		});
+		assert.equal((await request(server.baseUrl, '/auth/groups', {
+			token: login.body.token,
+		})).status, 403);
+		assert.equal((await request(server.baseUrl, '/auth/password/change', {
+			method: 'POST',
+			token: login.body.token,
+			body: {
+				currentPassword: 'Incorrect123',
+				newPassword: 'Permanent123',
+			},
+		})).status, 401);
+		assert.equal(users[0].mustChangePassword, true);
+		const changed = await request(server.baseUrl, '/auth/password/change', {
+			method: 'POST',
+			token: login.body.token,
+			body: {
+				currentPassword: 'Temporary123',
+				newPassword: 'Permanent123',
+			},
+		});
+		assert.equal(changed.status, 200);
+		assert.equal(typeof changed.body.token, 'string');
+		assert.equal(changed.body.mustChangePassword, false);
+		assert.equal(jwt.verify(changed.body.token, process.env.JWT_SECRET).mustChangePassword, false);
+		assert.equal(users[0].mustChangePassword, false);
+		assert.deepEqual(await request(server.baseUrl, '/auth/groups', {
+			token: changed.body.token,
+		}), { status: 200, body: { groups: [] } });
+		const nextLogin = await request(server.baseUrl, '/auth/login', {
+			method: 'POST',
+			body: { email: 'new.student@example.com', password: 'Permanent123' },
+		});
+		assert.equal(nextLogin.status, 200);
+		assert.equal(jwt.verify(nextLogin.body.token, process.env.JWT_SECRET).mustChangePassword, false);
 	});
 
 	it('checks an account email and updates a password temporarily without verification', async () => {
@@ -449,17 +578,19 @@ describe('identity-service HTTP routes', () => {
 				email: 'teacher@example.com',
 				name: 'Teacher',
 				role: 'teacher',
+				organizationId: 'example',
 				passwordHash: 'teacher-secret',
 			},
 			{
 				email: 'student@example.com',
 				name: 'Student',
 				role: 'student',
+				organizationId: 'example',
 				passwordHash: 'student-secret',
 			},
 		);
 		const teacherToken = jwt.sign(
-			{ email: 'teacher@example.com', role: 'teacher' },
+			{ email: 'teacher@example.com', role: 'teacher', organizationId: 'example' },
 			process.env.JWT_SECRET,
 		);
 		const studentToken = jwt.sign(
@@ -477,6 +608,18 @@ describe('identity-service HTTP routes', () => {
 			status: 200,
 			body: { students: [{ name: 'Student', email: 'student@example.com' }] },
 		});
+		const unscopedTeacherToken = jwt.sign(
+			{ email: 'teacher@example.com', role: 'teacher' },
+			process.env.JWT_SECRET,
+		);
+		assert.equal((await request(server.baseUrl, '/auth/students', {
+			token: unscopedTeacherToken,
+		})).status, 403);
+		assert.equal((await request(server.baseUrl, '/auth/students/verify', {
+			method: 'POST',
+			token: unscopedTeacherToken,
+			body: { studentEmails: ['student@example.com'], scope: 'global' },
+		})).status, 403);
 		assert.deepEqual(await request(server.baseUrl, '/auth/students/verify', {
 			method: 'POST',
 			token: teacherToken,
@@ -504,7 +647,10 @@ describe('identity-service HTTP routes', () => {
 		assert.deepEqual(await request(server.baseUrl, '/auth/teachers/resolve', {
 			method: 'POST',
 			internalKey: process.env.INTERNAL_API_KEY,
-			body: { emails: ['TEACHER@example.com', 'student@example.com'] },
+			body: {
+				emails: ['TEACHER@example.com', 'student@example.com'],
+				organizationId: 'example',
+			},
 		}), {
 			status: 200,
 			body: { teachers: [{ email: 'teacher@example.com', name: 'Teacher' }] },
@@ -737,6 +883,124 @@ describe('identity-service HTTP routes', () => {
 		assert.equal(users.find((user) => user.email === 'org-admin@nims.com').organizationId, 'org-one');
 		assert.equal(users.find((user) => user.email === 'org-manager@nims.com').organizationId, 'org-one');
 		assert.equal(users.find((user) => user.email === 'org-manager@nims.com').role, 'org_manager');
+		assert.equal(users.find((user) => user.email === 'org-admin@nims.com').mustChangePassword, true);
+		assert.equal(users.find((user) => user.email === 'org-manager@nims.com').mustChangePassword, true);
+	});
+
+	it('lets organization staff manage student groups according to role permissions', async () => {
+		const teacherToken = jwt.sign(
+			{ email: 'teacher@nims.com', role: 'teacher', organizationId: 'nims' },
+			process.env.JWT_SECRET,
+		);
+		const managerToken = jwt.sign(
+			{ email: 'manager@nims.com', role: 'org_manager', organizationId: 'nims' },
+			process.env.JWT_SECRET,
+		);
+		const orgAdminToken = jwt.sign(
+			{ email: 'admin@nims.com', role: 'org_admin', organizationId: 'nims' },
+			process.env.JWT_SECRET,
+		);
+		const otherOrgTeacherToken = jwt.sign(
+			{ email: 'teacher@ghrce.org', role: 'teacher', organizationId: 'ghrce' },
+			process.env.JWT_SECRET,
+		);
+		users.push(
+			{ email: 'student@nims.com', name: 'NIMS Student', role: 'student', organizationId: 'nims' },
+			{ email: 'student@ghrce.org', name: 'GHRCE Student', role: 'student', organizationId: 'ghrce' },
+		);
+
+		assert.equal((await request(server.baseUrl, '/auth/groups', {
+			method: 'POST',
+			token: managerToken,
+			body: { name: ' Class 8A ' },
+		})).status, 201);
+		const listed = await request(server.baseUrl, '/auth/groups', { token: teacherToken });
+		assert.equal(listed.status, 200);
+		assert.equal(listed.body.groups.length, 1);
+		assert.equal(listed.body.groups[0].name, 'Class 8A');
+		const groupId = listed.body.groups[0].groupId;
+
+		assert.equal((await request(server.baseUrl, `/auth/groups/${groupId}`, {
+			token: otherOrgTeacherToken,
+		})).status, 404);
+		assert.equal((await request(server.baseUrl, `/auth/groups/${groupId}/members`, {
+			method: 'PATCH',
+			token: managerToken,
+			body: { addEmails: ['student@nims.com', 'student@ghrce.org'] },
+		})).status, 422);
+		const added = await request(server.baseUrl, `/auth/groups/${groupId}/members`, {
+			method: 'PATCH',
+			token: teacherToken,
+			body: { addEmails: ['STUDENT@nims.com'] },
+		});
+		assert.equal(added.status, 200);
+		assert.equal(added.body.group.memberCount, 1);
+		const detail = await request(server.baseUrl, `/auth/groups/${groupId}`, {
+			token: teacherToken,
+		});
+		assert.deepEqual(detail.body.group.members, [{
+			email: 'student@nims.com',
+			name: 'NIMS Student',
+		}]);
+
+		assert.equal((await request(server.baseUrl, `/auth/groups/${groupId}`, {
+			method: 'PATCH',
+			token: teacherToken,
+			body: { name: 'Class 8B' },
+		})).status, 403);
+		const renamed = await request(server.baseUrl, `/auth/groups/${groupId}`, {
+			method: 'PATCH',
+			token: managerToken,
+			body: { name: 'Class 8B' },
+		});
+		assert.equal(renamed.status, 200);
+		assert.equal(renamed.body.group.name, 'Class 8B');
+		assert.equal((await request(server.baseUrl, `/auth/groups/${groupId}`, {
+			method: 'DELETE',
+			token: managerToken,
+		})).status, 403);
+
+		const internalMembers = await request(
+			server.baseUrl,
+			'/auth/groups/internal/members',
+			{
+				method: 'POST',
+				internalKey: process.env.INTERNAL_API_KEY,
+				body: { organizationId: 'nims', groupIds: [groupId] },
+			},
+		);
+		assert.deepEqual(internalMembers.body.studentEmails, ['student@nims.com']);
+		const internalApiKey = process.env.INTERNAL_API_KEY;
+		delete process.env.INTERNAL_API_KEY;
+		let unconfiguredInternalRequest;
+		try {
+			unconfiguredInternalRequest = await request(
+				server.baseUrl,
+				'/auth/groups/internal/members',
+				{ method: 'POST', body: { organizationId: 'nims', groupIds: [groupId] } },
+			);
+		} finally {
+			process.env.INTERNAL_API_KEY = internalApiKey;
+		}
+		assert.equal(unconfiguredInternalRequest.status, 401);
+		const removed = await request(server.baseUrl, `/auth/groups/${groupId}/members`, {
+			method: 'PATCH',
+			token: teacherToken,
+			body: { removeEmails: ['student@nims.com'] },
+		});
+		assert.equal(removed.status, 200);
+		assert.equal(removed.body.group.memberCount, 0);
+
+		assert.deepEqual(await request(server.baseUrl, `/auth/groups/${groupId}`, {
+			method: 'DELETE',
+			token: orgAdminToken,
+		}), {
+			status: 200,
+			body: { message: 'Group deleted' },
+		});
+		assert.equal((await request(server.baseUrl, `/auth/groups/${groupId}`, {
+			token: managerToken,
+		})).status, 404);
 	});
 
 	it('lets organization admins and managers manage only authorized accounts in their organization', async () => {

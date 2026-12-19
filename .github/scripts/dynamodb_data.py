@@ -20,11 +20,13 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 TABLE_ENV = {
     "users": "USERS_TABLE",
+    "organization_groups": "ORGANIZATION_GROUPS_TABLE",
     "questions": "QUESTIONS_TABLE",
     "quiz_sessions": "QUIZ_SESSIONS_TABLE",
     "quiz_assignments": "QUIZ_ASSIGNMENTS_TABLE",
     "submissions": "SUBMISSIONS_TABLE",
 }
+LEGACY_TABLES = frozenset(TABLE_ENV) - {"organization_groups"}
 SNAPSHOT_ID_PATTERN = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[0-9]+-[0-9]+$")
 SNAPSHOT_PREFIX = "snapshots"
 SNAPSHOT_MANIFEST_KEY_PATTERN = re.compile(
@@ -251,7 +253,10 @@ def _validate_manifest(manifest, snapshot_id):
         raise ValueError("Snapshot manifest ID does not match the requested ID.")
 
     tables = manifest.get("tables")
-    if not isinstance(tables, dict) or set(tables) != set(TABLE_ENV):
+    if not isinstance(tables, dict) or set(tables) not in (
+        set(TABLE_ENV),
+        LEGACY_TABLES,
+    ):
         raise ValueError("Snapshot manifest does not contain the expected tables.")
 
     for logical_name, table_info in tables.items():
@@ -413,10 +418,10 @@ def reseed_data(snapshot_id, bucket, region, table_names):
     manifest_tables = _validate_manifest(manifest, snapshot_id)
 
     target_metadata = {}
-    for logical_name, table_name in table_names.items():
+    for logical_name, saved in manifest_tables.items():
+        table_name = table_names[logical_name]
         _wait_for_active_table(dynamodb, table_name)
         metadata = table_metadata(dynamodb, table_name)
-        saved = manifest_tables[logical_name]
         if (
             metadata["keySchema"] != saved["keySchema"]
             or metadata["keyTypes"] != saved["keyTypes"]

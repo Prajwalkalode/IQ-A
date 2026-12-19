@@ -184,6 +184,18 @@ describe('question-service HTTP routes', () => {
 			method: 'GET',
 			token: orgManagerToken,
 		})).status, 403);
+		const firstLoginToken = jwt.sign(
+			{ email: 'teacher@example.com', role: 'teacher', mustChangePassword: true },
+			process.env.JWT_SECRET,
+		);
+		assert.deepEqual(await request(server.baseUrl, '/questions', {
+			method: 'POST',
+			token: firstLoginToken,
+			body: { text: 'Question', options: ['A', 'B'], correctIndex: 0 },
+		}), {
+			status: 403,
+			body: { error: 'Password change required' },
+		});
 
 		const invalid = await request(server.baseUrl, '/questions', {
 			method: 'POST',

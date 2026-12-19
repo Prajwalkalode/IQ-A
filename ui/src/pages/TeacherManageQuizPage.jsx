@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { listStudents } from '../api/identityApi'
+import { listOrganizationGroups, listStudents } from '../api/identityApi'
 import { getQuestions } from '../api/questionApi'
 import {
   assignQuiz,
@@ -31,6 +31,9 @@ function TeacherManageQuizPage({
 }) {
   const [quizzes, setQuizzes] = useState([])
   const [students, setStudents] = useState([])
+  const [groups, setGroups] = useState([])
+  const [isLoadingGroups, setIsLoadingGroups] = useState(true)
+  const [groupError, setGroupError] = useState('')
   const [isLoadingQuizzes, setIsLoadingQuizzes] = useState(true)
   const [isLoadingStudents, setIsLoadingStudents] = useState(true)
   const [quizError, setQuizError] = useState('')
@@ -46,6 +49,7 @@ function TeacherManageQuizPage({
   const [isLoadingQuestions, setIsLoadingQuestions] = useState(false)
   const [questionError, setQuestionError] = useState('')
   const [selectedStudents, setSelectedStudents] = useState([])
+  const [selectedGroups, setSelectedGroups] = useState([])
   const [studentSearch, setStudentSearch] = useState('')
   const [savingQuizId, setSavingQuizId] = useState('')
   const [isSavingPanel, setIsSavingPanel] = useState(false)
@@ -109,6 +113,30 @@ function TeacherManageQuizPage({
       active = false
     }
   }, [studentRetry, token])
+
+  useEffect(() => {
+    let active = true
+    listOrganizationGroups(token)
+      .then((loadedGroups) => {
+        if (active) {
+          setGroups(loadedGroups)
+          setGroupError('')
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setGroupError(
+            getUserFacingMessage(error, "We couldn't load student groups right now."),
+          )
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingGroups(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [token])
 
   const activeQuizId = panel?.quizId
   const activeQuizTopic = quizzes.find((quiz) => quiz.quizId === activeQuizId)?.topic
@@ -205,11 +233,13 @@ function TeacherManageQuizPage({
     setActionError('')
     setFeedback('')
     setSelectedStudents([])
+    setSelectedGroups([])
   }
 
   const openAssignmentPanel = (quiz) => {
     setPanel({ type: 'students', quizId: quiz.quizId })
     setSelectedStudents([])
+    setSelectedGroups([])
     setStudentSearch('')
     setActionError('')
     setFeedback('')
@@ -332,18 +362,19 @@ function TeacherManageQuizPage({
   }
 
   const submitAssignments = async (quiz) => {
-    if (!selectedStudents.length || isSavingPanel) {
+    if ((!selectedStudents.length && !selectedGroups.length) || isSavingPanel) {
       return
     }
     setIsSavingPanel(true)
     setActionError('')
     setFeedback('')
     try {
-      const result = await assignQuiz(token, quiz.quizId, selectedStudents)
+      const result = await assignQuiz(token, quiz.quizId, selectedStudents, selectedGroups)
       setFeedback(
         `Assigned to ${result.assigned.length} student${result.assigned.length === 1 ? '' : 's'}; ${result.alreadyAssigned.length} already had this quiz.`,
       )
       setSelectedStudents([])
+      setSelectedGroups([])
     } catch (error) {
       setActionError(
         getUserFacingMessage(error, "We couldn't assign this quiz right now. Please try again."),
@@ -356,6 +387,14 @@ function TeacherManageQuizPage({
   const allVisibleStudentsSelected =
     visibleStudents.length > 0 &&
     visibleStudents.every((student) => selectedStudents.includes(student.email))
+  const assignmentTargets = [
+    selectedStudents.length
+      ? `${selectedStudents.length} individual student${selectedStudents.length === 1 ? '' : 's'}`
+      : '',
+    selectedGroups.length
+      ? `${selectedGroups.length} group${selectedGroups.length === 1 ? '' : 's'}`
+      : '',
+  ].filter(Boolean).join(' and ')
 
   return (
     <div className="page-shell dashboard-shell">
@@ -490,7 +529,7 @@ function TeacherManageQuizPage({
                           : openAssignmentPanel(quiz)
                       }
                     >
-                      {isPanelOpen && panel.type === 'students' ? 'Close assignment' : 'Assign students'}
+                      {isPanelOpen && panel.type === 'students' ? 'Close assignment' : 'Assign students or groups'}
                     </button>
                     <button
                       className="button button-secondary"
@@ -637,6 +676,46 @@ function TeacherManageQuizPage({
                   {isPanelOpen && panel.type === 'students' ? (
                     <section className="quiz-management-panel" aria-label={`Assign ${quiz.quizId} to students`}>
                       <h3>Assign {quiz.quizId}</h3>
+                      <p className="question-helper">
+                        Assign individually, to one or more student groups, or both. Group assignments include
+                        current members only; membership changes affect future assignments.
+                      </p>
+                      <fieldset className="quiz-group-selection">
+                        <legend>Assign to groups</legend>
+                        {isLoadingGroups ? (
+                          <div className="existing-questions-loading" role="status">
+                            <LoadingSpinner label="Loading groups…" />
+                          </div>
+                        ) : null}
+                        {groupError ? (
+                          <p className="question-error" role="alert">{groupError}</p>
+                        ) : null}
+                        {!isLoadingGroups && !groupError && groups.length === 0 ? (
+                          <p className="existing-questions-empty" role="status">
+                            No student groups yet. Create one from Manage groups on your dashboard.
+                          </p>
+                        ) : null}
+                        {groups.map((group) => (
+                          <label className="quiz-roster-student" key={group.groupId}>
+                            <input
+                              type="checkbox"
+                              checked={selectedGroups.includes(group.groupId)}
+                              disabled={isSavingPanel}
+                              onChange={() =>
+                                setSelectedGroups((current) =>
+                                  current.includes(group.groupId)
+                                    ? current.filter((id) => id !== group.groupId)
+                                    : [...current, group.groupId],
+                                )
+                              }
+                            />
+                            <span>
+                              <strong>{group.name}</strong>
+                              <small>{group.memberCount} students</small>
+                            </span>
+                          </label>
+                        ))}
+                      </fieldset>
                       {isLoadingStudents ? (
                         <div className="existing-questions-loading" role="status">
                           <LoadingSpinner label="Loading students…" />
@@ -711,13 +790,16 @@ function TeacherManageQuizPage({
                           type="button"
                           disabled={
                             isSavingPanel ||
-                            isLoadingStudents ||
-                            studentError !== '' ||
-                            !selectedStudents.length
+                            (selectedStudents.length > 0 && (isLoadingStudents || studentError !== '')) ||
+                            (isLoadingGroups && selectedGroups.length > 0) ||
+                            (groupError !== '' && selectedGroups.length > 0) ||
+                            (!selectedStudents.length && !selectedGroups.length)
                           }
                           onClick={() => submitAssignments(quiz)}
                         >
-                          {isSavingPanel ? 'Assigning…' : `Assign to ${selectedStudents.length} student${selectedStudents.length === 1 ? '' : 's'}`}
+                          {isSavingPanel
+                            ? 'Assigning…'
+                            : `Assign to ${assignmentTargets}`}
                         </button>
                         <button className="button button-secondary" type="button" onClick={closePanel}>
                           Close

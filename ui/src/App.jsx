@@ -5,7 +5,7 @@ import {
   logoutStoredSession,
   restoreStoredSession,
 } from './store/appThunks'
-import { clearQuizDraft, setPage, setQuizDraft } from './store/appSlice'
+import { clearQuizDraft, setPage, setQuizDraft, setUser } from './store/appSlice'
 import LoadingSpinner from './components/LoadingSpinner'
 import LandingPage from './pages/LandingPage'
 import SignupOptionsPage from './pages/SignupOptionsPage'
@@ -13,6 +13,7 @@ import StudentDashboardPage from './pages/StudentDashboardPage'
 import StudentLoginPage from './pages/StudentLoginPage'
 import OrganizationSignupPage from './pages/OrganizationSignupPage'
 import ForgotPasswordPage from './pages/ForgotPasswordPage'
+import FirstLoginPasswordPage from './pages/FirstLoginPasswordPage'
 import ProductAdminDashboardPage from './pages/ProductAdminDashboardPage'
 import OrganizationAdminDashboardPage from './pages/OrganizationAdminDashboardPage'
 import OrganizationManagerDashboardPage from './pages/OrganizationManagerDashboardPage'
@@ -46,6 +47,23 @@ function App() {
       return
     }
     await dispatch(logoutStoredSession())
+  }
+
+  if (user?.profile.mustChangePassword) {
+    return (
+      <FirstLoginPasswordPage
+        token={user.session.token}
+        onLogout={handleLogout}
+        onPasswordChanged={(token) => {
+          dispatch(setUser({
+            ...user,
+            session: { ...user.session, token },
+            profile: { ...user.profile, mustChangePassword: false },
+          }))
+          dispatch(setPage('dashboard'))
+        }}
+      />
+    )
   }
 
   const handleAuthenticated = async (authenticatedUser) => {
@@ -94,6 +112,7 @@ function App() {
       return (
         <TeacherDashboardPage
           profile={user.profile}
+          token={user.session.token}
           onLogout={handleLogout}
           onAddQuestion={() => dispatch(setPage('teacher-add-question'))}
           onBrowseQuestions={() => dispatch(setPage('teacher-questions'))}

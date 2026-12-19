@@ -23,6 +23,7 @@ let questionServer;
 let identityServer;
 let upstreamError = false;
 let unregisteredStudentEmails = [];
+const organizationGroupMembers = new Map();
 
 function matchingQuestions(topic, organizationId) {
 	return bankQuestions.filter(
@@ -95,6 +96,20 @@ identityApp.post('/auth/students/verify', (req, res) => {
 		registeredEmails: req.body.studentEmails.filter(
 			(email) => !unregisteredStudentEmails.includes(email),
 		),
+	});
+});
+identityApp.post('/auth/groups/internal/members', (req, res) => {
+	if (req.get('x-internal-key') !== process.env.INTERNAL_API_KEY) {
+		return res.status(401).json({ error: 'Unauthorized' });
+	}
+	const requestedGroups = req.body.groupIds.map((groupId) =>
+		organizationGroupMembers.get(`${req.body.organizationId}:${groupId}`),
+	);
+	if (requestedGroups.some((members) => !members)) {
+		return res.status(404).json({ error: 'Group not found' });
+	}
+	return res.status(200).json({
+		studentEmails: [...new Set(requestedGroups.flat())],
 	});
 });
 identityApp.post('/auth/teachers/resolve', (req, res) => {
@@ -289,6 +304,7 @@ describe('quiz-service HTTP routes', () => {
 		assignments.length = 0;
 		upstreamError = false;
 		unregisteredStudentEmails = [];
+		organizationGroupMembers.clear();
 		bankQuestions = Array.from({ length: 10 }, (_, index) => ({
 			_id: `question-${index + 1}`,
 			text: `Question ${index + 1}`,
@@ -320,6 +336,22 @@ describe('quiz-service HTTP routes', () => {
 			token: studentToken,
 			body: { quizId: 'math-quiz', questionCount: 2 },
 		})).status, 403);
+		const firstLoginToken = jwt.sign(
+			{
+				email: 'teacher@example.com',
+				role: 'teacher',
+				mustChangePassword: true,
+			},
+			process.env.JWT_SECRET,
+		);
+		assert.deepEqual(await request(server.baseUrl, '/quiz', {
+			method: 'POST',
+			token: firstLoginToken,
+			body: { quizId: 'math-quiz', questionCount: 2 },
+		}), {
+			status: 403,
+			body: { error: 'Password change required' },
+		});
 
 		bankQuestions = bankQuestions.slice(0, 1);
 		const insufficient = await request(server.baseUrl, '/quiz', {
@@ -617,6 +649,84 @@ describe('quiz-service HTTP routes', () => {
 			options: ['A', 'B'],
 		}]);
 		assert.ok(assignments[0].startedAt);
+	});
+
+	it('assigns a quiz once to the members of selected organization groups', async () => {
+		const selectedId = 'd'.repeat(24);
+		bankQuestions = [{
+			_id: selectedId,
+			text: 'Organization math question',
+			options: ['A', 'B'],
+			correctIndex: 1,
+			topic: 'math',
+			organizationId: 'nims',
+		}];
+		const created = await request(server.baseUrl, '/quiz', {
+			method: 'POST',
+			token: orgOneTeacherToken,
+			body: {
+				quizId: 'group-assignment-quiz',
+				questionCount: 1,
+				topic: 'math',
+				questionIds: [selectedId],
+			},
+		});
+		assert.equal(created.status, 201);
+		organizationGroupMembers.set('nims:class-8a', [
+			'student@nims.com',
+			'another.student@nims.com',
+		]);
+
+		const assigned = await request(
+			server.baseUrl,
+			'/quiz/group-assignment-quiz/assign',
+			{
+				method: 'POST',
+				token: orgOneTeacherToken,
+				body: {
+					groupIds: ['class-8a'],
+					studentEmails: ['student@nims.com'],
+				},
+			},
+		);
+		assert.equal(assigned.status, 201);
+		assert.deepEqual(assigned.body.assigned.sort(), [
+			'another.student@nims.com',
+			'student@nims.com',
+		]);
+		assert.equal(assignments.length, 2);
+
+		organizationGroupMembers.set('nims:class-8a', [
+			'student@nims.com',
+			'another.student@nims.com',
+			'new.student@nims.com',
+		]);
+		const nextAssignment = await request(
+			server.baseUrl,
+			'/quiz/group-assignment-quiz/assign',
+			{
+				method: 'POST',
+				token: orgOneTeacherToken,
+				body: { groupIds: ['class-8a'] },
+			},
+		);
+		assert.equal(nextAssignment.status, 201);
+		assert.deepEqual(nextAssignment.body.assigned, ['new.student@nims.com']);
+		assert.deepEqual(
+			nextAssignment.body.alreadyAssigned.sort(),
+			['another.student@nims.com', 'student@nims.com'],
+		);
+
+		const missingGroup = await request(
+			server.baseUrl,
+			'/quiz/group-assignment-quiz/assign',
+			{
+				method: 'POST',
+				token: orgOneTeacherToken,
+				body: { groupIds: ['not-in-nims'] },
+			},
+		);
+		assert.equal(missingGroup.status, 404);
 	});
 
 	it('updates the stored snapshots of existing assignments when questions are edited', async () => {
