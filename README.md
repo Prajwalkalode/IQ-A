@@ -510,8 +510,9 @@ candidate boundaries and design gates in
   Also targeted are live email-availability feedback during student/teacher
   provisioning and live password-match feedback on the first-login password
   form, plus clearer selected-versus-new subject behavior when adding a
-  question. Details and backend authorization requirements are tracked in the
-  roadmap.
+  question and a unified search interface for selecting students and groups
+  when assigning quizzes. Details and backend authorization requirements are
+  tracked in the roadmap.
 - **1.5+ - Optional learning tracks:** Python/RAG, AI-assisted question review
   and feedback, and bounded ECS/Kubernetes experiments. Bulk account
   provisioning and exceptional post-deadline attempts are deferred.

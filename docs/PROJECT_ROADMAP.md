@@ -722,6 +722,11 @@ or reuse a key for both encryption and signing.
   subject. Add a clear/close control for new-subject entry, and show an inline
   error if an existing subject is selected while the new-subject field contains
   text.
+- [ ] Replace the separate group list and student search in quiz assignment
+  with one recipient search field. Show matching students and groups in
+  distinct result sections below the field, allow selecting either type, and
+  preserve selections as the query changes. Include accessible loading,
+  empty, and no-results states.
 - [ ] Define who owns raw submissions in AWS S3 and their DynamoDB processing
   state, retention, deletion, and retry lifecycle.
 - [ ] Select the managed Kafka-compatible broker/provider and configure
