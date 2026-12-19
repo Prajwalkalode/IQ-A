@@ -112,6 +112,7 @@ function App() {
       return (
         <TeacherDashboardPage
           profile={user.profile}
+          token={user.session.token}
           onLogout={handleLogout}
           onAddQuestion={() => dispatch(setPage('teacher-add-question'))}
           onBrowseQuestions={() => dispatch(setPage('teacher-questions'))}

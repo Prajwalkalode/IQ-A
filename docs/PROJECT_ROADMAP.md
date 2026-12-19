@@ -521,7 +521,9 @@ decisions remain to be finalized.
   only organization admins can delete.
 - [x] Add tenant-scoped group APIs and UI for creating groups and managing
   student membership. Added members are included only in later assignment
-  requests; removed members keep assignments already created for them.
+  requests; removed members keep assignments already created for them. Teachers
+  open group management from their dashboard home menu, separate from quiz
+  management.
 - [x] Let teachers assign active quizzes to one or more groups. The Quiz
   service resolves group members through an internal Identity endpoint,
   verifies they are current students in the quiz organization, deduplicates
@@ -705,6 +707,21 @@ or reuse a key for both encryption and signing.
 
 ### Planning and implementation gates
 
+- [ ] Add live account-email availability feedback to organization admin and
+  manager student/teacher provisioning. Use an authenticated, role- and
+  organization-scoped Identity check backed by the user repository; do not
+  expose a new public account-enumeration endpoint. Debounce input, handle
+  in-flight/stale responses and invalid addresses, and show a green available
+  indicator or a red existing-email indicator with clear helper text.
+- [ ] Add live first-login password confirmation feedback. Once both password
+  fields contain values, show a green match indicator or a red mismatch
+  indicator with an inline explanation; preserve server-side password-change
+  validation and prevent submission when the values differ.
+- [ ] Improve the add-question subject selector: when an existing subject is
+  selected and the new-subject field is empty, continue with the selected
+  subject. Add a clear/close control for new-subject entry, and show an inline
+  error if an existing subject is selected while the new-subject field contains
+  text.
 - [ ] Define who owns raw submissions in AWS S3 and their DynamoDB processing
   state, retention, deletion, and retry lifecycle.
 - [ ] Select the managed Kafka-compatible broker/provider and configure

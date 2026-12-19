@@ -15,7 +15,6 @@ import SiteFooter from '../components/SiteFooter'
 import { toggleSelectedQuestion } from '../utils/quizDetails'
 import QuizSearchToolbar from '../components/QuizSearchToolbar'
 import QuizProgressPanel from '../components/QuizProgressPanel'
-import OrganizationGroupsPanel from '../components/OrganizationGroupsPanel'
 import '../styles/dashboard.css'
 import '../styles/question-builder.css'
 import '../styles/quiz-management.css'
@@ -51,7 +50,6 @@ function TeacherManageQuizPage({
   const [questionError, setQuestionError] = useState('')
   const [selectedStudents, setSelectedStudents] = useState([])
   const [selectedGroups, setSelectedGroups] = useState([])
-  const [showGroupManagement, setShowGroupManagement] = useState(false)
   const [studentSearch, setStudentSearch] = useState('')
   const [savingQuizId, setSavingQuizId] = useState('')
   const [isSavingPanel, setIsSavingPanel] = useState(false)
@@ -429,19 +427,6 @@ function TeacherManageQuizPage({
             </p>
           </div>
 
-          <div className="quiz-management-actions">
-            <button
-              className="button button-secondary"
-              type="button"
-              onClick={() => setShowGroupManagement((current) => !current)}
-            >
-              {showGroupManagement ? 'Close group management' : 'Manage student groups'}
-            </button>
-          </div>
-          {showGroupManagement ? (
-            <OrganizationGroupsPanel profile={profile} token={token} />
-          ) : null}
-
           {feedback ? <p className="question-feedback question-feedback-success" role="status">{feedback}</p> : null}
           {actionError ? <p className="question-error" role="alert">{actionError}</p> : null}
 
@@ -707,7 +692,7 @@ function TeacherManageQuizPage({
                         ) : null}
                         {!isLoadingGroups && !groupError && groups.length === 0 ? (
                           <p className="existing-questions-empty" role="status">
-                            No student groups yet. Create one with Manage student groups.
+                            No student groups yet. Create one from Manage groups on your dashboard.
                           </p>
                         ) : null}
                         {groups.map((group) => (

@@ -359,9 +359,10 @@ confirm the current password to replace it. Administrator-initiated password
 resets require the user to change it at their next sign-in. The self-service
 Forgot password page remains a separate, unverified recovery flow and is not
 suitable as a production security control.
-Teachers can assign active quizzes to one or more student groups; the Quiz
-service resolves current group membership through an authenticated internal
-Identity endpoint and creates the existing per-student assignment records.
+Teachers manage groups from a dedicated dashboard card, separate from quiz
+management, and can assign active quizzes to one or more student groups. The
+Quiz service resolves current group membership through an authenticated
+internal Identity endpoint and creates the existing per-student assignment records.
 Individual assignment remains available. Adding a member does not retroactively
 assign previously assigned group quizzes, and removing a member preserves
 existing attempts. Group deadlines, secure account recovery, and a reviewed
@@ -506,6 +507,11 @@ candidate boundaries and design gates in
   using four Azure NestJS services, Azure Blob, and Kafka; raw submissions and
   feedback remain AWS-owned. A student-facing AWS GET service will sit behind
   the common gateway. The design uses four distinct asymmetric key pairs.
+  Also targeted are live email-availability feedback during student/teacher
+  provisioning and live password-match feedback on the first-login password
+  form, plus clearer selected-versus-new subject behavior when adding a
+  question. Details and backend authorization requirements are tracked in the
+  roadmap.
 - **1.5+ - Optional learning tracks:** Python/RAG, AI-assisted question review
   and feedback, and bounded ECS/Kubernetes experiments. Bulk account
   provisioning and exceptional post-deadline attempts are deferred.
