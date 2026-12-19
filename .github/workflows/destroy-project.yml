@@ -102,6 +102,7 @@ jobs:
             echo "$env_name=$table_name" >> "$GITHUB_ENV"
           done <<'EOF'
           USERS_TABLE=identity_users_table_name
+          ORGANIZATION_GROUPS_TABLE=identity_organization_groups_table_name
           QUESTIONS_TABLE=question_questions_table_name
           QUIZ_SESSIONS_TABLE=quiz_sessions_table_name
           QUIZ_ASSIGNMENTS_TABLE=quiz_assignments_table_name

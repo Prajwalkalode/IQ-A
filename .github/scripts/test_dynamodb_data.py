@@ -103,6 +103,31 @@ class DynamoDbDataTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid object key"):
             dynamodb_data._validate_manifest(manifest, snapshot_id)
 
+    def test_manifest_accepts_older_snapshots_without_organization_groups(self):
+        snapshot_id = "20261125T120000Z-123-1"
+        tables = {}
+        for logical_name in dynamodb_data.LEGACY_TABLES:
+            tables[logical_name] = {
+                "objectKey": dynamodb_data.object_key(
+                    snapshot_id,
+                    f"{logical_name}.jsonl.gz",
+                ),
+                "itemCount": 0,
+                "sha256": "0" * 64,
+                "keySchema": [{"AttributeName": "id", "KeyType": "HASH"}],
+                "keyTypes": {"id": "S"},
+            }
+        manifest = {
+            "formatVersion": dynamodb_data.FORMAT_VERSION,
+            "snapshotId": snapshot_id,
+            "tables": tables,
+        }
+
+        self.assertEqual(
+            set(dynamodb_data._validate_manifest(manifest, snapshot_id)),
+            set(dynamodb_data.LEGACY_TABLES),
+        )
+
     def test_latest_snapshot_selects_newest_completed_manifest(self):
         first_id = "20261125T120000Z-123-1"
         second_id = "20261125T130000Z-456-1"
@@ -291,11 +316,30 @@ class DynamoDbDataTests(unittest.TestCase):
                 "ap-south-1",
                 table_names,
             )
+            current_writes = list(dynamodb.writes)
+            manifest_key = dynamodb_data.object_key(snapshot_id, "manifest.json")
+            legacy_manifest = json.loads(s3.objects[manifest_key])
+            legacy_manifest["tables"].pop("organization_groups")
+            s3.objects[manifest_key] = json.dumps(legacy_manifest).encode("utf-8")
+            s3.objects.pop(
+                dynamodb_data.object_key(
+                    snapshot_id,
+                    "organization_groups.jsonl.gz",
+                )
+            )
+            dynamodb.writes.clear()
+            dynamodb_data.reseed_data(
+                snapshot_id,
+                "backup-bucket",
+                "ap-south-1",
+                table_names,
+            )
+            legacy_writes = list(dynamodb.writes)
 
-        self.assertEqual(len(dynamodb.writes), len(dynamodb_data.TABLE_ENV))
+        self.assertEqual(len(current_writes), len(dynamodb_data.TABLE_ENV))
         writes_by_table = {
             next(iter(requests)): requests
-            for requests in dynamodb.writes
+            for requests in current_writes
         }
         for logical_name, table_name in table_names.items():
             item = writes_by_table[table_name][table_name][0]["PutRequest"]["Item"]
@@ -305,6 +349,10 @@ class DynamoDbDataTests(unittest.TestCase):
             dynamodb_data.object_key(snapshot_id, "manifest.json"),
             s3.objects,
         )
+        self.assertEqual(len(legacy_writes), len(dynamodb_data.LEGACY_TABLES))
+        self.assertNotIn(table_names["organization_groups"], {
+            next(iter(requests)) for requests in legacy_writes
+        })
 
 
 if __name__ == "__main__":

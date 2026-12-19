@@ -65,8 +65,11 @@ environment with any desired branch restrictions or approval requirements.
 ## DynamoDB backup and restore
 
 The manually triggered `Preserve data` and `Reseed data` workflows save and
-restore all five DynamoDB tables: users, questions, quiz sessions, quiz
-assignments, and submissions. Before using them:
+restore the six application-data DynamoDB tables: users, organization groups,
+questions, quiz sessions, quiz assignments, and submissions. Refresh-token
+sessions are ephemeral and are not backed up. Older snapshots created before
+the organization-groups table was added remain restorable; they do not contain
+or change that table. Before using the workflows:
 
 - Create a separate S3 bucket that is not managed by the project Terraform
   stack, then set the GitHub repository variable `DYNAMODB_BACKUP_BUCKET` to
@@ -74,7 +77,7 @@ assignments, and submissions. Before using them:
   the application infrastructure. If it was added as a GitHub Actions secret
   instead, the workflows also accept it there; the bucket name itself is not
   sensitive.
-- Ensure the AWS deployment user can describe and scan the five DynamoDB
+- Ensure the AWS deployment user can describe and scan all six DynamoDB
   tables, batch-write items to those tables, and get/put objects under
   `snapshots/*` in the backup bucket. Grant `s3:ListBucket` on the bucket
   restricted to the `snapshots/` prefix so the integrated deploy workflow can
@@ -95,7 +98,7 @@ assignments, and submissions. Before using them:
   does not restore data. Newly created tables are blank, while existing table
   contents are left untouched.
 - `Destroy project` has an optional **Preserve data** checkbox. When selected,
-  it backs up all five tables before applying the Terraform destroy plan. Pause
+  it backs up all six tables before applying the Terraform destroy plan. Pause
   application writes and confirm that in the workflow input; a failed backup
   prevents destruction.
 
@@ -133,12 +136,13 @@ chain; set `AWS_PROFILE` for local development.
 
 ## Identity service
 
-The identity service uses the DynamoDB table provisioned by the Terraform
-identity module. Configure `AWS_REGION`, `USERS_TABLE`, and
-`REFRESH_TOKENS_TABLE` in the service environment. With the default Terraform
-variables, the table names are `quiz-app-dev-users` and
-`quiz-app-dev-refresh-tokens`. The AWS SDK uses its default credential provider
-chain; copy `services/identity-service/.env.example` to `.env` and set
+The identity service uses DynamoDB tables provisioned by the Terraform
+identity module. Configure `AWS_REGION`, `USERS_TABLE`,
+`REFRESH_TOKENS_TABLE`, and `ORGANIZATION_GROUPS_TABLE` in the service
+environment. With the default Terraform variables, these tables are
+`quiz-app-dev-users`, `quiz-app-dev-refresh-tokens`, and
+`quiz-app-dev-organization-groups`. The AWS SDK uses its default credential
+provider chain; copy `services/identity-service/.env.example` to `.env` and set
 `AWS_PROFILE` for local development.
 
 The identity API issues a one-hour JWT access token and a rotating refresh
@@ -239,15 +243,17 @@ with a unique ID, question count, subject, and optional score visibility, then
 select questions from that subject. The **Manage quizzes** page lists only
 quizzes created by the signed-in teacher, supports changing score visibility,
 active state, and selected questions, and assigns quizzes to selected
-registered students. It also provides live quiz-ID search and shows the five
-most recently created quizzes when no search is entered. Teachers can open
+registered students or organization-scoped student groups. It also provides
+live quiz-ID search and shows the five most recently created quizzes when no
+search is entered. Teachers can open
 **Track quiz progress** from their dashboard or **View progress** on a quiz card
 to review attempts, scores, percentages, submission times, and passed/failed
 status for each student. The quiz service verifies each recipient with Identity
 before assignment. Updating selected questions also updates every existing
-assignment snapshot, including started and completed attempts. The roster is
-scoped to the signed-in teacher's organization; group-based assignment within
-an organization is still planned. Students see their assigned tests on the
+assignment snapshot, including started and completed attempts. Both the roster
+and group-based assignment are scoped to the signed-in teacher's organization;
+teachers without an organization scope cannot access a global student roster.
+Students see their assigned tests on the
 dashboard and can start, resume, answer, and submit them. Scores appear only
 when the teacher enables score visibility.
 Teacher accounts created through
@@ -332,18 +338,26 @@ The current 1.3 role policy is:
 
 - `admin`: one product-wide administrator who creates organization admins.
 - `org_admin`: academic data access and full account CRUD within one
-  organization, including viewing its profile and updating its name; the
-  product admin controls the locked email domain and organization status.
+  organization, including viewing its profile and updating its name; can create,
+  rename, and delete student groups and manage their membership. The product
+  admin controls the locked email domain and organization status.
 - `org_manager`: full CRUD for teacher/student accounts within one organization,
-  with no question, quiz, submission, organization-admin, or org-manager
-  authority.
-- `teacher`: create/manage questions and quizzes.
+  and can create/rename student groups and manage their membership; cannot
+  delete groups or manage questions, quizzes, submissions, organization-admin,
+  or org-manager accounts.
+- `teacher`: create/manage questions and quizzes, create student groups, and
+  add/remove students in groups; cannot rename or delete groups.
 - `student`: take tests and view their own results.
 
 Organization accounts are provisioned by the product admin or organization
 staff using the organization's locked email domain. The UI provides product
 admin, organization admin, and organization manager dashboard experiences.
-Group-based assignment, deadlines, secure account recovery, and a reviewed
+Teachers can assign active quizzes to one or more student groups; the Quiz
+service resolves current group membership through an authenticated internal
+Identity endpoint and creates the existing per-student assignment records.
+Individual assignment remains available. Adding a member does not retroactively
+assign previously assigned group quizzes, and removing a member preserves
+existing attempts. Group deadlines, secure account recovery, and a reviewed
 process for mapping unscoped legacy academic records remain planned work.
 
 ## Current and proposed service architecture
@@ -415,15 +429,16 @@ candidate boundaries and design gates in
   remains in memory while the rotating refresh token is kept in per-tab
   `sessionStorage` to restore the session after reload. API errors are mapped
   to safe, user-friendly messages.
-- **1.3 - In progress:** Organization setup with one product `admin`,
-  organization-scoped `org_admin`/`org_manager` roles and login, plus
-  group-based quiz assignment; spreadsheet question import; question tags and
-  pattern search in the existing-question browser and quiz builder; and
-  Dockerized services. Supporting work includes secure onboarding/admin bootstrap,
-  service-to-service security, and stronger release checks. CSV versus native
-  Excel format and the identity-provider choice remain design decisions. The
-  roadmap records current 1.2 behavior and migration notes for existing
-  accounts, quizzes, and individual assignments.
+- **1.3 - In progress:** Organization setup and organization-scoped
+  `org_admin`/`org_manager` roles are one workstream; student groups and
+  group-based quiz assignment are a separate feature, not a role division.
+  Other priorities are spreadsheet
+  question import, question tags and pattern search in the existing-question
+  browser and quiz builder, and Dockerized services. Supporting work includes
+  secure onboarding/admin bootstrap, service-to-service security, and stronger
+  release checks. CSV versus native Excel format and the identity-provider
+  choice remain design decisions. The roadmap records current 1.2 behavior and
+  migration notes for existing accounts, quizzes, and individual assignments.
   The 1.3 role model gives the product `admin` platform-wide setup authority,
   `org_admin` full authority inside one organization, `org_manager` teacher/
   student account management, `teacher` question/quiz management, and `student`
@@ -456,6 +471,13 @@ candidate boundaries and design gates in
   results at a time, and search for an organization when provisioning admins.
   CI runs lint checks for all four backend services; the Identity service lint
   failure in the organization-create route has been fixed.
+  Organization admins, managers, and teachers can create organization-scoped
+  student groups and manage membership. Managers and organization admins can
+  rename groups; only organization admins can delete them. Teachers can assign
+  quizzes to groups, creating assignments for current registered members.
+  Membership additions affect later group assignments only; removals and group
+  deletion do not revoke existing student assignments. Identity and Quiz route/
+  repository tests plus UI tests, lint, and build pass for this feature.
   Browser-native Back/Forward navigation across frontend views, including
   mobile device Back behavior, remains tracked as 1.3 work.
   Organizations now have unique locked email domains; account-provisioning
@@ -464,9 +486,10 @@ candidate boundaries and design gates in
   Existing account emails are preserved, and unscoped legacy academic records
   remain unavailable to organization roles until explicitly mapped. Focused
   service tests and all four service lint suites pass; UI lint, tests, and
-  production build also pass. Group assignment, imports, tags/search, Docker
-  packaging, domain ownership verification, and browser-native Back/Forward
-  navigation remain tracked as pending in the roadmap.
+  production build also pass. Group-based quiz assignment is a separate
+  workstream from organization-role setup and is implemented. Imports, tags/search,
+  Docker packaging, domain ownership verification, and browser-native
+  Back/Forward navigation also remain tracked as pending in the roadmap.
 - **1.4 - Proposed:** Cross-cloud submission evaluation and student feedback
   using four Azure NestJS services, Azure Blob, and Kafka; raw submissions and
   feedback remain AWS-owned. A student-facing AWS GET service will sit behind

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import AccountMenu from '../components/AccountMenu'
 import Brand from '../components/Brand'
 import OrganizationAccountManagementPanel from '../components/OrganizationAccountManagementPanel'
+import OrganizationGroupsPanel from '../components/OrganizationGroupsPanel'
 import SiteFooter from '../components/SiteFooter'
 import '../styles/dashboard.css'
 import '../styles/landing.css'
@@ -25,6 +26,7 @@ const organizationManagerActions = [
 
 function OrganizationManagerDashboardPage({ profile, token, onLogout }) {
   const [accountRole, setAccountRole] = useState('')
+  const [showGroups, setShowGroups] = useState(false)
   const accountRoleByAction = {
     '01': 'teacher',
     '02': 'student',
@@ -66,11 +68,14 @@ function OrganizationManagerDashboardPage({ profile, token, onLogout }) {
               <button
                 className="button button-primary"
                 type="button"
-                onClick={() => setAccountRole((current) =>
-                  current === accountRoleByAction[action.number]
-                    ? ''
-                    : accountRoleByAction[action.number],
-                )}
+                onClick={() => {
+                  setShowGroups(false)
+                  setAccountRole((current) =>
+                    current === accountRoleByAction[action.number]
+                      ? ''
+                      : accountRoleByAction[action.number],
+                  )
+                }}
               >
                 {accountRole === accountRoleByAction[action.number]
                   ? 'Close'
@@ -78,7 +83,27 @@ function OrganizationManagerDashboardPage({ profile, token, onLogout }) {
               </button>
             </article>
           ))}
+          <article className="dashboard-card">
+            <div className="dashboard-card-topline">
+              <span className="dashboard-card-number">03</span>
+              <span className="dashboard-placeholder-tag">Student groups</span>
+            </div>
+            <p className="dashboard-card-eyebrow">STUDENT GROUPS</p>
+            <h2>Manage student groups</h2>
+            <p>Create groups and add or remove students for future quiz assignments.</p>
+            <button
+              className="button button-primary"
+              type="button"
+              onClick={() => {
+                setAccountRole('')
+                setShowGroups((current) => !current)
+              }}
+            >
+              {showGroups ? 'Close groups' : 'Manage groups'}
+            </button>
+          </article>
         </section>
+        {showGroups ? <OrganizationGroupsPanel profile={profile} token={token} /> : null}
         {accountRole ? (
           <OrganizationAccountManagementPanel
             role={accountRole}

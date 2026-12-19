@@ -172,6 +172,37 @@
   line-height: 1.5;
 }
 
+.organization-group-create-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+
+.organization-group-editor {
+  display: grid;
+  gap: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.quiz-group-selection {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.quiz-group-selection legend {
+  padding-inline: 5px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+
 .quiz-management-panel .quiz-selection-count {
   margin-top: -8px;
 }
@@ -228,6 +259,12 @@
   margin-top: 3px;
   color: var(--muted);
   font-size: 11px;
+}
+
+@media (max-width: 560px) {
+  .organization-group-create-form {
+    grid-template-columns: 1fr;
+  }
 }
 
 .quiz-search {

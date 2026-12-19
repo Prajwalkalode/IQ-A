@@ -346,15 +346,28 @@ router.post('/:quizId/assign', ...quizManager, async (req, res) => {
 			return res.status(409).json({ error: 'Inactive quizzes cannot be assigned' });
 		}
 
-		const { studentEmails } = quizAssignmentRequestSchema.parse(req.body || {});
-		const registeredEmails = new Set(
-			await identityClient.verifyStudentEmails(
-				studentEmails,
+		const { studentEmails = [], groupIds = [] } = quizAssignmentRequestSchema.parse(req.body || {});
+		if (groupIds.length && !session.organizationId) {
+			return res.status(403).json({ error: 'Organization scope is required for group assignments' });
+		}
+		const groupMembers = groupIds.length
+			? await identityClient.resolveGroupMembers(groupIds, session.organizationId)
+			: [];
+		const recipients = [...new Set([...studentEmails, ...groupMembers])];
+		if (!recipients.length) {
+			return res.status(422).json({ error: 'Selected groups have no students to assign' });
+		}
+		const registeredEmails = new Set();
+		for (let index = 0; index < recipients.length; index += 100) {
+			const batch = recipients.slice(index, index + 100);
+			const registeredBatch = await identityClient.verifyStudentEmails(
+				batch,
 				req.headers.authorization,
 				session.organizationId,
-			),
-		);
-		if (studentEmails.some((email) => !registeredEmails.has(email))) {
+			);
+			registeredBatch.forEach((email) => registeredEmails.add(email));
+		}
+		if (recipients.some((email) => !registeredEmails.has(email))) {
 			return res.status(422).json({
 				error: 'One or more selected students are not registered',
 			});
@@ -387,26 +400,27 @@ router.post('/:quizId/assign', ...quizManager, async (req, res) => {
 		const snapshots = questionSnapshots(questions);
 		const assigned = [];
 		const alreadyAssigned = [];
-		for (const studentEmail of studentEmails) {
-			if (await quizAssignmentRepository.findByQuizAndStudent(quizId, studentEmail)) {
-				alreadyAssigned.push(studentEmail);
-				continue;
-			}
-			try {
-				await quizAssignmentRepository.create({
-					quizId,
-					studentEmail,
-					organizationId: session.organizationId,
-					questions: snapshots,
-					assignedByEmail: req.user.email,
-					assignedByName: req.user.name || req.user.email,
-				});
-				assigned.push(studentEmail);
-			} catch (error) {
-				if (!isDuplicateKeyError(error)) {
-					throw error;
-				}
-				alreadyAssigned.push(studentEmail);
+		for (let index = 0; index < recipients.length; index += 25) {
+			const batchResults = await Promise.all(
+				recipients.slice(index, index + 25).map(async (studentEmail) => {
+					try {
+						await quizAssignmentRepository.create({
+							quizId,
+							studentEmail,
+							organizationId: session.organizationId,
+							questions: snapshots,
+							assignedByEmail: req.user.email,
+							assignedByName: req.user.name || req.user.email,
+						});
+						return { studentEmail, assigned: true };
+					} catch (error) {
+						if (!isDuplicateKeyError(error)) throw error;
+						return { studentEmail, assigned: false };
+					}
+				}),
+			);
+			for (const result of batchResults) {
+				(result.assigned ? assigned : alreadyAssigned).push(result.studentEmail);
 			}
 		}
 
@@ -416,6 +430,9 @@ router.post('/:quizId/assign', ...quizManager, async (req, res) => {
 			alreadyAssigned,
 		});
 	} catch (error) {
+		if (error.name === 'IdentityServiceError' && error.status === 404) {
+			return res.status(404).json({ error: 'One or more groups were not found' });
+		}
 		if (isValidationError(error)) {
 			return res.status(400).json({ error: error.message });
 		}

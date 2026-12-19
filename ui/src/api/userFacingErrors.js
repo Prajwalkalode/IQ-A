@@ -71,6 +71,10 @@ const messages = {
     network: "We couldn't connect to organization administration. Please try again.",
     unexpected: "We couldn't complete organization administration. Please try again.",
   },
+  organizationGroups: {
+    network: "We couldn't connect to student group management. Please try again.",
+    unexpected: "We couldn't complete that group change. Please try again.",
+  },
 }
 
 export class UserFacingError extends Error {

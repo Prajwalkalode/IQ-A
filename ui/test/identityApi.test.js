@@ -5,9 +5,13 @@ import {
   checkRegisteredEmail,
   createOrganization,
   createOrganizationAdmin,
+  createOrganizationGroup,
   deleteOrganization,
   deleteOrganizationAccount,
+  deleteOrganizationGroup,
+  getOrganizationGroup,
   getOrganizationSettings,
+  listOrganizationGroups,
   listOrganizationAccounts,
   listOrganizationAdmins,
   listOrganizations,
@@ -16,7 +20,9 @@ import {
   resetUserPassword,
   updateOrganization,
   updateOrganizationAccount,
+  renameOrganizationGroup,
   updateOrganizationSettings,
+  updateOrganizationGroupMembers,
 } from '../src/api/identityApi.js'
 import { UserFacingError } from '../src/api/userFacingErrors.js'
 
@@ -43,6 +49,63 @@ async function withMockedApi(mockFetch, run) {
 }
 
 describe('identity API', () => {
+  it('creates, lists, and updates organization student groups', async () => {
+    const calls = []
+    const summary = {
+      groupId: 'group-1',
+      organizationId: 'nims',
+      name: 'Class 8A',
+      createdBy: 'teacher@nims.com',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      memberCount: 1,
+    }
+    await withMockedApi(async (url, options) => {
+      const { pathname } = new URL(url)
+      calls.push({ pathname, options })
+      if (options.method === 'GET' && pathname.endsWith('/group-1')) {
+        return createResponse(200, {
+          group: {
+            ...summary,
+            members: [{ email: 'student@nims.com', name: 'Student' }],
+          },
+        })
+      }
+      if (options.method === 'GET') return createResponse(200, { groups: [summary] })
+      if (options.method === 'POST') return createResponse(201, { group: summary })
+      if (options.method === 'DELETE') return createResponse(200, { message: 'Group deleted' })
+      return createResponse(200, { group: summary })
+    }, async () => {
+      assert.deepEqual(await listOrganizationGroups('staff-token'), [summary])
+      assert.deepEqual(
+        await getOrganizationGroup('staff-token', 'group-1'),
+        { ...summary, members: [{ email: 'student@nims.com', name: 'Student' }] },
+      )
+      assert.equal((await createOrganizationGroup('staff-token', 'Class 8A')).groupId, 'group-1')
+      await renameOrganizationGroup('staff-token', 'group-1', 'Class 8B')
+      await updateOrganizationGroupMembers('staff-token', 'group-1', {
+        addEmails: ['student@nims.com'],
+        removeEmails: [],
+      })
+      await deleteOrganizationGroup('staff-token', 'group-1')
+    })
+
+    assert.deepEqual(calls.map(({ pathname }) => pathname), [
+      '/auth/groups',
+      '/auth/groups/group-1',
+      '/auth/groups',
+      '/auth/groups/group-1',
+      '/auth/groups/group-1/members',
+      '/auth/groups/group-1',
+    ])
+    assert.deepEqual(JSON.parse(calls[3].options.body), { name: 'Class 8B' })
+    assert.deepEqual(JSON.parse(calls[4].options.body), {
+      addEmails: ['student@nims.com'],
+      removeEmails: [],
+    })
+    assert.equal(calls.every(({ options }) => options.headers.Authorization === 'Bearer staff-token'), true)
+  })
+
   it('creates an organization and first admin, signs in, and loads the profile', async () => {
     const calls = []
     const responses = {

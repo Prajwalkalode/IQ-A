@@ -18,6 +18,16 @@ output "identity_refresh_tokens_table_arn" {
   value       = module.identity.refresh_tokens_table_arn
 }
 
+output "identity_organization_groups_table_name" {
+  description = "Name of the identity organization groups table."
+  value       = module.identity.organization_groups_table_name
+}
+
+output "identity_organization_groups_table_arn" {
+  description = "ARN of the identity organization groups table."
+  value       = module.identity.organization_groups_table_arn
+}
+
 output "question_questions_table_name" {
   description = "Name of the question questions table."
   value       = module.question.questions_table_name

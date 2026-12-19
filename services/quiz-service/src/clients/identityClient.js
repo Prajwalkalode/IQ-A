@@ -101,4 +101,45 @@ async function resolveTeacherNames(emails, organizationId) {
 	return result.teachers;
 }
 
-module.exports = { resolveTeacherNames, verifyStudentEmails };
+async function resolveGroupMembers(groupIds, organizationId) {
+	const baseUrl = await resolveServiceUrl(
+		'IDENTITY_SERVICE_URL',
+		'IDENTITY_SERVICE_URL_PARAMETER',
+		IdentityServiceError,
+	);
+	let response;
+	try {
+		response = await fetch(`${baseUrl}/auth/groups/internal/members`, {
+			method: 'POST',
+			headers: {
+				'x-internal-key': process.env.INTERNAL_API_KEY,
+				'content-type': 'application/json',
+			},
+			body: JSON.stringify({ groupIds, organizationId }),
+			signal: AbortSignal.timeout(5000),
+		});
+	} catch (error) {
+		throw new IdentityServiceError('Identity service request failed', error);
+	}
+	if (!response.ok) {
+		const error = new IdentityServiceError(`Identity service returned ${response.status}`);
+		error.status = response.status;
+		throw error;
+	}
+	let result;
+	try {
+		result = await response.json();
+	} catch (error) {
+		throw new IdentityServiceError('Identity service returned invalid JSON', error);
+	}
+	if (
+		!result ||
+		!Array.isArray(result.studentEmails) ||
+		result.studentEmails.some((email) => typeof email !== 'string')
+	) {
+		throw new IdentityServiceError('Identity service returned an invalid response');
+	}
+	return result.studentEmails;
+}
+
+module.exports = { resolveGroupMembers, resolveTeacherNames, verifyStudentEmails };

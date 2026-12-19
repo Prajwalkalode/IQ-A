@@ -15,11 +15,13 @@ const { mockClient } = require('aws-sdk-client-mock');
 process.env.AWS_REGION = 'ap-south-1';
 process.env.USERS_TABLE = 'users-test';
 process.env.ORGANIZATIONS_TABLE = 'organizations-test';
+process.env.ORGANIZATION_GROUPS_TABLE = 'organization-groups-test';
 
 const documentClientMock = mockClient(DynamoDBDocumentClient);
 const userRepository = require('../src/repositories/userRepository');
 const organizationRepository = require('../src/repositories/organizationRepository');
 const organizationSignupRepository = require('../src/repositories/organizationSignupRepository');
+const organizationGroupRepository = require('../src/repositories/organizationGroupRepository');
 
 beforeEach(() => {
 	documentClientMock.reset();
@@ -81,6 +83,97 @@ describe('organization repository', () => {
 		documentClientMock.on(TransactWriteCommand).resolves({});
 		const removed = await organizationRepository.remove('org-one');
 		assert.equal(removed.organizationId, 'org-one');
+	});
+});
+
+describe('organization group repository', () => {
+	it('creates scoped groups and queries them consistently', async () => {
+		documentClientMock.on(PutCommand).resolves({});
+		const created = await organizationGroupRepository.create({
+			organizationId: 'NIMS',
+			name: 'Class 8A',
+			createdBy: 'Teacher@nims.com',
+		});
+		const putInput = documentClientMock.commandCalls(PutCommand)[0].args[0].input;
+		assert.equal(putInput.TableName, 'organization-groups-test');
+		assert.equal(putInput.Item.organizationId, 'nims');
+		assert.equal(putInput.Item.name, 'Class 8A');
+		assert.equal(putInput.Item.createdBy, 'teacher@nims.com');
+		assert.equal(putInput.ConditionExpression, 'attribute_not_exists(#organizationId)');
+		assert.equal(typeof created.createdAt, 'string');
+		assert.deepEqual(created.members, []);
+
+		documentClientMock.on(QueryCommand).resolves({ Items: [putInput.Item] });
+		const listed = await organizationGroupRepository.listByOrganization('nims');
+		assert.equal(listed.length, 1);
+		assert.equal(listed[0].groupId, created.groupId);
+		const queryInput = documentClientMock.commandCalls(QueryCommand)[0].args[0].input;
+		assert.equal(queryInput.ConsistentRead, true);
+	});
+
+	it('reads groups consistently and atomically renames and changes membership', async () => {
+		documentClientMock.on(GetCommand).resolves({
+			Item: {
+				organizationId: 'nims',
+				groupId: 'class-8a',
+				name: 'Class 8A',
+				members: new Set(['one@nims.com']),
+			},
+		});
+		const found = await organizationGroupRepository.findById('nims', 'class-8a');
+		assert.deepEqual(found.members, ['one@nims.com']);
+		assert.equal(documentClientMock.commandCalls(GetCommand)[0].args[0].input.ConsistentRead, true);
+
+		documentClientMock.on(UpdateCommand).resolves({
+			Attributes: {
+				organizationId: 'nims',
+				groupId: 'class-8a',
+				name: 'Class 8B',
+				members: new Set(['one@nims.com', 'two@nims.com']),
+			},
+		});
+		const renamed = await organizationGroupRepository.rename('nims', 'class-8a', 'Class 8B');
+		assert.equal(renamed.name, 'Class 8B');
+		const added = await organizationGroupRepository.addMembers(
+			'nims',
+			'class-8a',
+			['two@nims.com'],
+		);
+		assert.deepEqual(added.members, ['one@nims.com', 'two@nims.com']);
+		const removeInput = documentClientMock.commandCalls(UpdateCommand)[1].args[0].input;
+		assert.match(removeInput.UpdateExpression, /ADD #members :members/);
+		assert.ok(removeInput.ExpressionAttributeNames['#members']);
+
+		documentClientMock.on(UpdateCommand).resolves({
+			Attributes: {
+				organizationId: 'nims',
+				groupId: 'class-8a',
+				name: 'Class 8B',
+				members: new Set(['two@nims.com']),
+			},
+		});
+		const removed = await organizationGroupRepository.removeMembers(
+			'nims',
+			'class-8a',
+			['one@nims.com'],
+		);
+		assert.deepEqual(removed.members, ['two@nims.com']);
+	});
+
+	it('conditionally deletes only the group in the requested organization', async () => {
+		documentClientMock.on(DeleteCommand).resolves({
+			Attributes: {
+				organizationId: 'nims',
+				groupId: 'class-8a',
+				name: 'Class 8A',
+				members: new Set(['one@nims.com']),
+			},
+		});
+		const removed = await organizationGroupRepository.remove('nims', 'class-8a');
+		assert.equal(removed.organizationId, 'nims');
+		const input = documentClientMock.commandCalls(DeleteCommand)[0].args[0].input;
+		assert.match(input.ConditionExpression, /#organizationId/);
+		assert.ok(input.ExpressionAttributeNames['#groupId']);
 	});
 });
 

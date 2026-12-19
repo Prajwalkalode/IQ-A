@@ -134,6 +134,16 @@ module "identity_lambda" {
       ]
     },
     {
+      table_arn = module.identity.organization_groups_table_arn
+      actions = [
+        "dynamodb:DeleteItem",
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:Query",
+        "dynamodb:UpdateItem",
+      ]
+    },
+    {
       table_arn = module.identity.refresh_tokens_table_arn
       actions = [
         "dynamodb:DeleteItem",
@@ -144,9 +154,10 @@ module "identity_lambda" {
     },
   ]
   environment_variables = {
-    USERS_TABLE          = module.identity.users_table_name
-    REFRESH_TOKENS_TABLE = module.identity.refresh_tokens_table_name
-    ORGANIZATIONS_TABLE  = module.identity.organizations_table_name
+    USERS_TABLE               = module.identity.users_table_name
+    REFRESH_TOKENS_TABLE      = module.identity.refresh_tokens_table_name
+    ORGANIZATIONS_TABLE       = module.identity.organizations_table_name
+    ORGANIZATION_GROUPS_TABLE = module.identity.organization_groups_table_name
   }
 }
 
