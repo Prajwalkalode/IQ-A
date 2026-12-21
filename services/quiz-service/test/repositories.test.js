@@ -57,6 +57,8 @@ describe('quiz session repository', () => {
 		assert.equal(created.revealScore, false);
 		assert.equal(created.isActive, true);
 		assert.deepEqual(created.questionIds, ['a'.repeat(24), 'b'.repeat(24)]);
+		assert.equal(created.questionSnapshotVersion, 0);
+		assert.equal(created.questionSnapshotsSyncedVersion, 0);
 		assert.equal(typeof created.createdAt, 'string');
 		assert.equal(created.createdAt, created.updatedAt);
 		assert.equal(input.TableName, 'quiz-sessions-test');
@@ -98,6 +100,30 @@ describe('quiz session repository', () => {
 		assert.equal(input.ExpressionAttributeNames['#field1'], 'updatedAt');
 		assert.equal(input.ExpressionAttributeNames['#version'], '__v');
 		assert.equal(input.ExpressionAttributeValues[':value0'], true);
+	});
+
+	it('conditionally advances snapshot targets and records the synchronized version', async () => {
+		documentClientMock.on(UpdateCommand).resolves({
+			Attributes: { quizId: 'math-quiz', questionSnapshotVersion: 1 },
+		});
+		await quizSessionRepository.update(
+			'math-quiz',
+			{ questionSnapshotVersion: 1, questionSnapshots: [{ questionId: 'q1' }] },
+			0,
+		);
+		let input = documentClientMock.commandCalls(UpdateCommand)[0].args[0].input;
+		assert.match(input.ConditionExpression, /#version = :expectedVersion/);
+		assert.equal(input.ExpressionAttributeNames['#field0'], 'questionSnapshotVersion');
+		assert.equal(input.ExpressionAttributeValues[':expectedVersion'], 0);
+
+		await quizSessionRepository.markQuestionSnapshotSynced('math-quiz', 1);
+		input = documentClientMock.commandCalls(UpdateCommand)[1].args[0].input;
+		assert.equal(
+			input.ConditionExpression,
+			'attribute_exists(#quizId) AND #snapshotVersion = :version',
+		);
+		assert.equal(input.ExpressionAttributeNames['#syncedVersion'], 'questionSnapshotsSyncedVersion');
+		assert.equal(input.ExpressionAttributeValues[':version'], 1);
 	});
 
 	it('deletes a session by its table key', async () => {
@@ -180,10 +206,14 @@ describe('quiz assignment repository', () => {
 			'math-quiz',
 			'student@example.com',
 			questions,
+			1,
 		);
 		const updateInput = documentClientMock.commandCalls(UpdateCommand)[1].args[0].input;
 		assert.equal(updateInput.ExpressionAttributeNames['#questions'], 'questions');
+		assert.equal(updateInput.ExpressionAttributeNames['#snapshotVersion'], 'questionSnapshotVersion');
 		assert.deepEqual(updateInput.ExpressionAttributeValues[':questions'], questions);
+		assert.equal(updateInput.ExpressionAttributeValues[':snapshotVersion'], 1);
+		assert.match(updateInput.ConditionExpression, /#snapshotVersion < :snapshotVersion/);
 	});
 
 	it('conditionally completes an assignment with aliased status and timestamps', async () => {

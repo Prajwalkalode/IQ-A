@@ -483,7 +483,7 @@ decisions remain to be finalized.
   teachers and students and can create/rename groups and manage membership.
 - [x] Restrict teachers to creating/managing questions and quizzes; students
   can take tests and view only their own results.
-- [ ] Define how the single product `admin` is bootstrapped; self-service
+- [x] Define how the single product `admin` is bootstrapped; self-service
   organization signup creates only an `org_admin` and never a product admin.
 - [x] Disable public student signup. Organization admins and managers provision
   student accounts with temporary passwords; first sign-in requires a verified
@@ -506,9 +506,11 @@ decisions remain to be finalized.
   records without an organization unavailable to organization roles. The
   product admin must explicitly map legacy academic records before they can be
   used by an organization.
-- [ ] Design a reviewed migration/mapping process for existing unscoped
-  questions, quizzes, assignments, and submissions; quiz IDs remain globally
-  unique in the current implementation.
+- [x] No legacy mapping migration is needed for the current environment: the
+  user confirmed unlinked records were deleted and fresh users were created
+  with organization links. Keep unscoped records from any older backup
+  unavailable to organization roles unless a future migration is explicitly
+  planned; quiz IDs remain globally unique.
 - [x] Build role-specific UI for product admins, `org_admin`s,
   `org_manager`s, teachers, and students, including organization setup and
   tenant-scoped account management.
@@ -540,10 +542,15 @@ decisions remain to be finalized.
   accept pre-groups snapshots without requiring or modifying the new table.
 - [ ] Decide whether to add assignment deadlines, due-date timezone, and late-
   submission behavior; these are not part of the current group-assignment flow.
-- [ ] Make existing quiz-question snapshot synchronization recoverable if
-  updating multiple assignments fails partway through. The current 1.2
-  implementation updates assignment records sequentially after updating the
-  quiz definition, so 1.3 must define repair/reconciliation and retry behavior.
+- [x] Make existing quiz-question snapshot synchronization recoverable. Quiz
+  question changes persist a canonical, versioned target before assignment
+  updates; assignment writes are monotonic and idempotent. Failed PATCH
+  synchronization remains retryable through
+  `POST /quiz/{quizId}/snapshots/reconcile`; starting or internally reading a
+  stale assignment repairs that assignment first. Session responses keep the
+  internal sync metadata private. Quiz-service tests cover partial failure,
+  retry, stale-start repair, concurrent assignment creation, and repository
+  conditional writes; Quiz-service lint passes.
 
 ### 3. Spreadsheet question import
 
@@ -614,12 +621,6 @@ tracks.
   service-to-service connectivity, post-restore reads, and isolated test data.
 - [ ] Report deployment failures clearly without logging credentials or
   sensitive records.
-- [ ] Implement browser-native Back/Forward navigation across SPA views. Keep
-  app page transitions in browser history and restore the prior in-app view on
-  `popstate`, so mobile device Back and desktop browser Back return to the
-  previous screen instead of closing/navigating away while an in-app screen is
-  available. Cover signup, login, dashboards, and nested quiz/management flows;
-  preserve session restoration and quiz drafts.
 - [x] Build the student history/results and teacher management screens included
   in the 1.2 release scope.
 
@@ -727,6 +728,12 @@ or reuse a key for both encryption and signing.
   distinct result sections below the field, allow selecting either type, and
   preserve selections as the query changes. Include accessible loading,
   empty, and no-results states.
+- [ ] Implement browser-native Back/Forward navigation across SPA views. Keep
+  app page transitions in browser history and restore the prior in-app view on
+  `popstate`, so mobile device Back and desktop browser Back return to the
+  previous screen instead of closing/navigating away while an in-app screen is
+  available. Cover signup, login, dashboards, and nested quiz/management flows;
+  preserve session restoration and quiz drafts.
 - [ ] Define who owns raw submissions in AWS S3 and their DynamoDB processing
   state, retention, deletion, and retry lifecycle.
 - [ ] Select the managed Kafka-compatible broker/provider and configure

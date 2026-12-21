@@ -23,6 +23,8 @@ let questionServer;
 let identityServer;
 let upstreamError = false;
 let unregisteredStudentEmails = [];
+let assignmentUpdatesBeforeFailure = null;
+let afterAssignmentCreate = null;
 const organizationGroupMembers = new Map();
 
 function matchingQuestions(topic, organizationId) {
@@ -136,6 +138,8 @@ quizSessionRepository.create = async (session) => {
 		_id: '000000000000000000000001',
 		__v: 0,
 		isActive: true,
+		questionSnapshotVersion: 0,
+		questionSnapshotsSyncedVersion: 0,
 		...session,
 		createdAt: new Date().toISOString(),
 		updatedAt: new Date().toISOString(),
@@ -151,15 +155,25 @@ quizSessionRepository.listByCreator = async (createdBy) =>
 		.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
 quizSessionRepository.listByOrganization = async (organizationId) =>
 	sessions.filter((session) => session.organizationId === organizationId);
-quizSessionRepository.update = async (quizId, updates) => {
+quizSessionRepository.update = async (quizId, updates, expectedVersion) => {
 	const session = sessions.find((item) => item.quizId === quizId);
-	if (!session) {
+	if (!session || (expectedVersion !== undefined && session.__v !== expectedVersion)) {
 		return null;
 	}
 	Object.assign(session, updates, {
 		updatedAt: new Date().toISOString(),
 		__v: session.__v + 1,
 	});
+	return session;
+};
+quizSessionRepository.markQuestionSnapshotSynced = async (quizId, version) => {
+	const session = sessions.find((item) => item.quizId === quizId);
+	if (!session || session.questionSnapshotVersion !== version) {
+		return null;
+	}
+	session.questionSnapshotsSyncedVersion = version;
+	session.updatedAt = new Date().toISOString();
+	session.__v += 1;
 	return session;
 };
 quizSessionRepository.deleteByQuizId = async (quizId) => {
@@ -190,6 +204,7 @@ quizAssignmentRepository.create = async (assignment) => {
 		_id: '000000000000000000000002',
 		__v: 0,
 		status: 'assigned',
+		questionSnapshotVersion: 0,
 		createdAt: new Date().toISOString(),
 		updatedAt: new Date().toISOString(),
 		...assignment,
@@ -198,6 +213,11 @@ quizAssignmentRepository.create = async (assignment) => {
 		created.startedAt = assignment.startedAt.toISOString();
 	}
 	assignments.push(created);
+	if (afterAssignmentCreate) {
+		const callback = afterAssignmentCreate;
+		afterAssignmentCreate = null;
+		await callback();
+	}
 	return created;
 };
 quizAssignmentRepository.listByQuiz = async (quizId) =>
@@ -214,14 +234,30 @@ quizAssignmentRepository.markStarted = async (quizId, studentEmail) => {
 	assignment.startedAt ||= new Date().toISOString();
 	return assignment;
 };
-quizAssignmentRepository.updateQuestions = async (quizId, studentEmail, questions) => {
+quizAssignmentRepository.updateQuestions = async (
+	quizId,
+	studentEmail,
+	questions,
+	questionSnapshotVersion,
+) => {
+	if (assignmentUpdatesBeforeFailure === 0) {
+		assignmentUpdatesBeforeFailure = null;
+		throw new Error('Simulated assignment update failure');
+	}
+	if (assignmentUpdatesBeforeFailure !== null) {
+		assignmentUpdatesBeforeFailure -= 1;
+	}
 	const assignment = assignments.find(
 		(item) => item.quizId === quizId && item.studentEmail === studentEmail,
 	);
 	if (!assignment) {
 		return null;
 	}
+	if (assignment.questionSnapshotVersion >= questionSnapshotVersion) {
+		return null;
+	}
 	assignment.questions = questions;
+	assignment.questionSnapshotVersion = questionSnapshotVersion;
 	assignment.updatedAt = new Date().toISOString();
 	assignment.__v += 1;
 	return assignment;
@@ -303,6 +339,8 @@ describe('quiz-service HTTP routes', () => {
 		sessions.length = 0;
 		assignments.length = 0;
 		upstreamError = false;
+		assignmentUpdatesBeforeFailure = null;
+		afterAssignmentCreate = null;
 		unregisteredStudentEmails = [];
 		organizationGroupMembers.clear();
 		bankQuestions = Array.from({ length: 10 }, (_, index) => ({
@@ -760,12 +798,125 @@ describe('quiz-service HTTP routes', () => {
 		});
 		assert.equal(update.status, 200);
 		assert.deepEqual(update.body.questionIds, [nextId]);
+		assert.equal('questionSnapshotVersion' in update.body, false);
 		assert.equal(assignments[0].status, 'completed');
+		assert.equal(assignments[0].questionSnapshotVersion, 1);
+		assert.equal(sessions[0].questionSnapshotsSyncedVersion, 1);
 		assert.deepEqual(assignments[0].questions, [{
 			questionId: nextId,
 			text: 'Replacement question',
 			options: ['C', 'D'],
 		}]);
+	});
+
+	it('recovers partial snapshot synchronization and repairs stale assignments before start', async () => {
+		const firstId = 'c'.repeat(24);
+		const nextId = 'd'.repeat(24);
+		bankQuestions = [
+			{ _id: firstId, text: 'First question', options: ['A', 'B'], topic: 'math' },
+			{ _id: nextId, text: 'Replacement question', options: ['C', 'D'], topic: 'math' },
+		];
+		await request(server.baseUrl, '/quiz', {
+			method: 'POST',
+			token: teacherToken,
+			body: {
+				quizId: 'recoverable-quiz',
+				questionCount: 1,
+				topic: 'math',
+				questionIds: [firstId],
+			},
+		});
+		await request(server.baseUrl, '/quiz/recoverable-quiz/assign', {
+			method: 'POST',
+			token: teacherToken,
+			body: { studentEmails: ['other@example.com', 'student@example.com'] },
+		});
+
+		assignmentUpdatesBeforeFailure = 1;
+		const failedUpdate = await request(server.baseUrl, '/quiz/recoverable-quiz', {
+			method: 'PATCH',
+			token: teacherToken,
+			body: { questionIds: [nextId] },
+		});
+		assert.equal(failedUpdate.status, 500);
+		assert.equal(sessions[0].questionSnapshotVersion, 1);
+		assert.equal(sessions[0].questionSnapshotsSyncedVersion, 0);
+		assert.deepEqual(
+			assignments.map((assignment) => assignment.questionSnapshotVersion),
+			[1, 0],
+		);
+
+		const started = await request(server.baseUrl, '/quiz/recoverable-quiz/start', {
+			method: 'POST',
+			token: studentToken,
+		});
+		assert.equal(started.status, 200);
+		assert.equal(started.body.questions[0].questionId, nextId);
+		assert.equal(assignments[1].questionSnapshotVersion, 1);
+
+		const settingsUpdate = await request(server.baseUrl, '/quiz/recoverable-quiz', {
+			method: 'PATCH',
+			token: teacherToken,
+			body: { isActive: false },
+		});
+		assert.equal(settingsUpdate.status, 200);
+		assert.equal(settingsUpdate.body.isActive, false);
+		assert.equal(sessions[0].questionSnapshotsSyncedVersion, 1);
+
+		const reconciled = await request(
+			server.baseUrl,
+			'/quiz/recoverable-quiz/snapshots/reconcile',
+			{ method: 'POST', token: teacherToken },
+		);
+		assert.deepEqual(reconciled, {
+			status: 200,
+			body: {
+				quizId: 'recoverable-quiz',
+				questionSnapshotVersion: 1,
+				synchronized: true,
+			},
+		});
+		assert.equal(sessions[0].questionSnapshotsSyncedVersion, 1);
+		assert.ok(assignments.every((assignment) => assignment.questionSnapshotVersion === 1));
+	});
+
+	it('reconciles an assignment created concurrently with a question snapshot edit', async () => {
+		const firstId = 'e'.repeat(24);
+		const nextId = 'f'.repeat(24);
+		bankQuestions = [
+			{ _id: firstId, text: 'First question', options: ['A', 'B'], topic: 'math' },
+			{ _id: nextId, text: 'Replacement question', options: ['C', 'D'], topic: 'math' },
+		];
+		await request(server.baseUrl, '/quiz', {
+			method: 'POST',
+			token: teacherToken,
+			body: {
+				quizId: 'concurrent-quiz',
+				questionCount: 1,
+				topic: 'math',
+				questionIds: [firstId],
+			},
+		});
+		afterAssignmentCreate = async () => {
+			const session = sessions.find((item) => item.quizId === 'concurrent-quiz');
+			session.questionIds = [nextId];
+			session.questionSnapshotVersion = 1;
+			session.questionSnapshots = [{
+				questionId: nextId,
+				text: 'Replacement question',
+				options: ['C', 'D'],
+			}];
+			session.__v += 1;
+		};
+
+		const assigned = await request(server.baseUrl, '/quiz/concurrent-quiz/assign', {
+			method: 'POST',
+			token: teacherToken,
+			body: { studentEmails: ['student@example.com'] },
+		});
+		assert.equal(assigned.status, 201);
+		assert.equal(assignments[0].questionSnapshotVersion, 1);
+		assert.equal(assignments[0].questions[0].questionId, nextId);
 	});
 
 	it('loads and caches the question service URL from SSM when no local override is set', async () => {

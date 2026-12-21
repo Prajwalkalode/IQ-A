@@ -23,6 +23,7 @@ const {
 	isValidationError,
 	normalize,
 	questionSnapshots,
+	quizSessionResponse,
 	sendRouteError,
 } = require('../services/quizPresentation');
 
@@ -60,6 +61,88 @@ function teacherDoesNotOwnSession(user, session) {
 	return user.role === 'teacher' && session.createdBy !== user.email;
 }
 
+function snapshotVersion(session) {
+	return session.questionSnapshotVersion || 0;
+}
+
+function assignmentSnapshotVersion(assignment) {
+	return assignment.questionSnapshotVersion || 0;
+}
+
+async function snapshotsForSession(session) {
+	if (Array.isArray(session.questionSnapshots)) {
+		return session.questionSnapshots;
+	}
+	if (Array.isArray(session.questionIds)) {
+		const questions = await getQuestionsByIds(
+			session.questionIds,
+			session.organizationId,
+		);
+		if (questions.length === session.questionCount) {
+			return questionSnapshots(questions);
+		}
+	}
+	throw new Error(`Quiz ${session.quizId} has no recoverable question snapshot`);
+}
+
+async function synchronizeAssignmentSnapshot(assignment, session) {
+	const version = snapshotVersion(session);
+	if (assignmentSnapshotVersion(assignment) >= version) {
+		return assignment;
+	}
+
+	const snapshots = await snapshotsForSession(session);
+	const updated = await quizAssignmentRepository.updateQuestions(
+		assignment.quizId,
+		assignment.studentEmail,
+		snapshots,
+		version,
+	);
+	if (updated) {
+		return updated;
+	}
+
+	const current = await quizAssignmentRepository.findByQuizAndStudent(
+		assignment.quizId,
+		assignment.studentEmail,
+	);
+	if (!current || assignmentSnapshotVersion(current) < version) {
+		throw new Error(
+			`Failed to synchronize question snapshot for ${assignment.quizId}/${assignment.studentEmail}`,
+		);
+	}
+	return current;
+}
+
+async function reconcileQuizSnapshots(quizId, initialSession) {
+	let session = initialSession;
+	for (let attempt = 0; attempt < 3; attempt += 1) {
+		const version = snapshotVersion(session);
+		const assignments = await quizAssignmentRepository.listByQuiz(quizId);
+		for (const assignment of assignments) {
+			if (assignmentSnapshotVersion(assignment) < version) {
+				await synchronizeAssignmentSnapshot(assignment, session);
+			}
+		}
+
+		if ((session.questionSnapshotsSyncedVersion || 0) >= version) {
+			return session;
+		}
+		const synchronized = await quizSessionRepository.markQuestionSnapshotSynced(
+			quizId,
+			version,
+		);
+		if (synchronized) {
+			return synchronized;
+		}
+		session = await quizSessionRepository.findByQuizId(quizId);
+		if (!session) {
+			throw new Error(`Quiz ${quizId} was deleted during snapshot reconciliation`);
+		}
+	}
+	throw new Error(`Quiz ${quizId} changed repeatedly during snapshot reconciliation`);
+}
+
 function requestedOrganizationScope(query) {
 	return typeof query.organizationId === 'string' && query.organizationId.trim()
 		? normalize(query.organizationId)
@@ -74,7 +157,7 @@ router.get('/internal/assignment', internalOnly, async (req, res) => {
 			return res.status(400).json({ error: 'quizId and studentEmail are required' });
 		}
 
-		const assignment = await quizAssignmentRepository.findByQuizAndStudent(
+		let assignment = await quizAssignmentRepository.findByQuizAndStudent(
 			quizId,
 			studentEmail,
 		);
@@ -93,6 +176,7 @@ router.get('/internal/assignment', internalOnly, async (req, res) => {
 		) {
 			return res.status(404).json({ error: 'Assignment not found' });
 		}
+		assignment = await synchronizeAssignmentSnapshot(assignment, session);
 
 		let assignedByName =
 			assignment.assignedByName ||
@@ -243,7 +327,7 @@ router.post('/', ...quizManager, async (req, res) => {
 		}
 
 		const createdSession = await quizSessionRepository.create(session);
-		return res.status(201).json(createdSession);
+		return res.status(201).json(quizSessionResponse(createdSession));
 	} catch (error) {
 		if (isDuplicateKeyError(error)) {
 			return res.status(409).json({ error: 'Quiz ID already exists' });
@@ -329,7 +413,7 @@ router.get('/', ...quizManager, async (req, res) => {
 				(session) => session.organizationId === req.user.organizationId,
 			);
 		}
-		return res.status(200).json(sessions);
+		return res.status(200).json(sessions.map(quizSessionResponse));
 	} catch (error) {
 		return sendRouteError(res, error, 'Failed to list quizzes');
 	}
@@ -373,31 +457,33 @@ router.post('/:quizId/assign', ...quizManager, async (req, res) => {
 			});
 		}
 
-		let questions;
-		const hasSelectedQuestions = Array.isArray(session.questionIds);
-		if (session.questionIds) {
-			questions = await getQuestionsByIds(
-				session.questionIds,
-				session.organizationId,
-			);
-		} else {
-			const randomResult = await getRandomQuestions(
-				session.questionCount,
-				session.topic,
-				session.organizationId,
-			);
-			questions = randomResult.questions;
+		let snapshots = session.questionSnapshots;
+		if (!Array.isArray(snapshots)) {
+			let questions;
+			const hasSelectedQuestions = Array.isArray(session.questionIds);
+			if (session.questionIds) {
+				questions = await getQuestionsByIds(
+					session.questionIds,
+					session.organizationId,
+				);
+			} else {
+				const randomResult = await getRandomQuestions(
+					session.questionCount,
+					session.topic,
+					session.organizationId,
+				);
+				questions = randomResult.questions;
+			}
+			if (
+				questions.length !== session.questionCount ||
+				(hasSelectedQuestions &&
+					session.topic &&
+					questions.some((question) => normalize(question.topic) !== session.topic))
+			) {
+				return res.status(409).json({ error: 'Quiz questions are no longer available' });
+			}
+			snapshots = questionSnapshots(questions);
 		}
-		if (
-			questions.length !== session.questionCount ||
-			(hasSelectedQuestions &&
-				session.topic &&
-				questions.some((question) => normalize(question.topic) !== session.topic))
-		) {
-			return res.status(409).json({ error: 'Quiz questions are no longer available' });
-		}
-
-		const snapshots = questionSnapshots(questions);
 		const assigned = [];
 		const alreadyAssigned = [];
 		for (let index = 0; index < recipients.length; index += 25) {
@@ -409,6 +495,7 @@ router.post('/:quizId/assign', ...quizManager, async (req, res) => {
 							studentEmail,
 							organizationId: session.organizationId,
 							questions: snapshots,
+							questionSnapshotVersion: snapshotVersion(session),
 							assignedByEmail: req.user.email,
 							assignedByName: req.user.name || req.user.email,
 						});
@@ -421,6 +508,20 @@ router.post('/:quizId/assign', ...quizManager, async (req, res) => {
 			);
 			for (const result of batchResults) {
 				(result.assigned ? assigned : alreadyAssigned).push(result.studentEmail);
+			}
+		}
+
+		const latestSession = await quizSessionRepository.findByQuizId(quizId);
+		if (!latestSession) {
+			return res.status(404).json({ error: 'Quiz not found' });
+		}
+		for (const studentEmail of recipients) {
+			const assignment = await quizAssignmentRepository.findByQuizAndStudent(
+				quizId,
+				studentEmail,
+			);
+			if (assignment) {
+				await synchronizeAssignmentSnapshot(assignment, latestSession);
 			}
 		}
 
@@ -452,12 +553,23 @@ router.post('/:quizId/start', ...studentOnly, async (req, res) => {
 		}
 
 		const studentEmail = normalize(req.user.email);
-		const existingAssignment =
+		let existingAssignment =
 			await quizAssignmentRepository.findByQuizAndStudent(quizId, studentEmail);
 		if (existingAssignment && existingAssignment.organizationId !== session.organizationId) {
 			return res.status(404).json({ error: 'Quiz not found' });
 		}
 		if (existingAssignment) {
+			const currentSession = await quizSessionRepository.findByQuizId(quizId);
+			if (
+				!currentSession ||
+				!userCanAccessOrganization(req.user, currentSession.organizationId)
+			) {
+				return res.status(404).json({ error: 'Quiz not found' });
+			}
+			existingAssignment = await synchronizeAssignmentSnapshot(
+				existingAssignment,
+				currentSession,
+			);
 			if (existingAssignment.status === 'completed') {
 				return res.status(409).json({ error: 'Quiz already completed' });
 			}
@@ -470,48 +582,59 @@ router.post('/:quizId/start', ...studentOnly, async (req, res) => {
 			);
 		}
 
-		let questions;
-		if (session.questionIds) {
-			const selectedQuestions = await getQuestionsByIds(
-				session.questionIds,
-				session.organizationId,
-			);
-			if (
-				selectedQuestions.length !== session.questionCount ||
-				(session.topic &&
-					selectedQuestions.some((question) => normalize(question.topic) !== session.topic))
-			) {
-				return res.status(409).json({
-					error: 'Selected questions are no longer available',
-				});
+		let assignedQuestions = session.questionSnapshots;
+		if (!Array.isArray(assignedQuestions)) {
+			let questions;
+			if (session.questionIds) {
+				const selectedQuestions = await getQuestionsByIds(
+					session.questionIds,
+					session.organizationId,
+				);
+				if (
+					selectedQuestions.length !== session.questionCount ||
+					(session.topic &&
+						selectedQuestions.some((question) => normalize(question.topic) !== session.topic))
+				) {
+					return res.status(409).json({
+						error: 'Selected questions are no longer available',
+					});
+				}
+				questions = selectedQuestions;
+			} else {
+				const randomResult = await getRandomQuestions(
+					session.questionCount,
+					session.topic,
+					session.organizationId,
+				);
+				if (Object.prototype.hasOwnProperty.call(randomResult, 'available')) {
+					return res.status(409).json({
+						error: 'Not enough questions available right now',
+					});
+				}
+				questions = randomResult.questions;
 			}
-			questions = selectedQuestions;
-		} else {
-			const randomResult = await getRandomQuestions(
-				session.questionCount,
-				session.topic,
-				session.organizationId,
-			);
-			if (Object.prototype.hasOwnProperty.call(randomResult, 'available')) {
-				return res.status(409).json({
-					error: 'Not enough questions available right now',
-				});
-			}
-			questions = randomResult.questions;
+			assignedQuestions = questionSnapshots(questions);
 		}
-
-		const assignedQuestions = questionSnapshots(questions);
 		const assignment = quizAssignmentSchema.parse({
 			quizId,
 			studentEmail,
 			organizationId: session.organizationId,
 			questions: assignedQuestions,
+			questionSnapshotVersion: snapshotVersion(session),
 			startedAt: new Date(),
 		});
 
 		try {
-			await quizAssignmentRepository.create(assignment);
-			return res.status(201).json(assignmentResponse(assignment));
+			let createdAssignment = await quizAssignmentRepository.create(assignment);
+			const latestSession = await quizSessionRepository.findByQuizId(quizId);
+			if (!latestSession) {
+				return res.status(404).json({ error: 'Quiz not found' });
+			}
+			createdAssignment = await synchronizeAssignmentSnapshot(
+				createdAssignment,
+				latestSession,
+			);
+			return res.status(201).json(assignmentResponse(createdAssignment));
 		} catch (error) {
 			if (!isDuplicateKeyError(error)) {
 				throw error;
@@ -526,7 +649,11 @@ router.post('/:quizId/start', ...studentOnly, async (req, res) => {
 				return res.status(409).json({ error: 'Quiz already completed' });
 			}
 
-			return res.status(200).json(assignmentResponse(concurrentAssignment));
+			const currentAssignment = await synchronizeAssignmentSnapshot(
+				concurrentAssignment,
+				session,
+			);
+			return res.status(200).json(assignmentResponse(currentAssignment));
 		}
 	} catch (error) {
 		return sendRouteError(res, error, 'Failed to start quiz');
@@ -542,7 +669,7 @@ router.get('/:quizId', ...quizManager, async (req, res) => {
 			return res.status(404).json({ error: 'Quiz not found' });
 		}
 
-		return res.status(200).json(session);
+		return res.status(200).json(quizSessionResponse(session));
 	} catch (error) {
 		return sendRouteError(res, error, 'Failed to retrieve quiz');
 	}
@@ -592,25 +719,63 @@ router.patch('/:quizId', ...quizManager, async (req, res) => {
 				}
 				snapshots = questionSnapshots(selectedQuestions);
 			}
-			const updatedSession = await quizSessionRepository.update(quizId, validatedUpdates);
-			if (!updatedSession) {
-				return res.status(404).json({ error: 'Quiz not found' });
-			}
-			if (snapshots) {
-				const assignments = await quizAssignmentRepository.listByQuiz(quizId);
-				for (const assignment of assignments) {
-					await quizAssignmentRepository.updateQuestions(
-						quizId,
-						assignment.studentEmail,
-						snapshots,
-					);
+			let updatedSession;
+			const questionIdsChanged = snapshots && JSON.stringify(validatedUpdates.questionIds) !==
+				JSON.stringify(session.questionIds || []);
+			if (questionIdsChanged) {
+				const version = snapshotVersion(session) + 1;
+				updatedSession = await quizSessionRepository.update(
+					quizId,
+					{
+						...validatedUpdates,
+						questionSnapshotVersion: version,
+						questionSnapshots: snapshots,
+					},
+					session.__v || 0,
+				);
+				if (!updatedSession) {
+					return res.status(409).json({ error: 'Quiz changed; retry the update' });
+				}
+				updatedSession = await reconcileQuizSnapshots(quizId, updatedSession);
+			} else {
+				updatedSession = await quizSessionRepository.update(quizId, validatedUpdates);
+				if (!updatedSession) {
+					return res.status(404).json({ error: 'Quiz not found' });
+				}
+				if (
+					snapshotVersion(updatedSession) >
+					(updatedSession.questionSnapshotsSyncedVersion || 0)
+				) {
+					updatedSession = await reconcileQuizSnapshots(quizId, updatedSession);
 				}
 			}
-			return res.status(200).json(updatedSession);
+			return res.status(200).json(quizSessionResponse(updatedSession));
 		}
-		return res.status(200).json(session);
+		const currentSession =
+			snapshotVersion(session) > (session.questionSnapshotsSyncedVersion || 0)
+				? await reconcileQuizSnapshots(quizId, session)
+				: session;
+		return res.status(200).json(quizSessionResponse(currentSession));
 	} catch (error) {
 		return sendRouteError(res, error, 'Failed to update quiz');
+	}
+});
+
+router.post('/:quizId/snapshots/reconcile', ...quizManager, async (req, res) => {
+	try {
+		const quizId = normalize(req.params.quizId);
+		const session = await quizSessionRepository.findByQuizId(quizId);
+		if (!session || !userCanManageSession(req.user, session)) {
+			return res.status(404).json({ error: 'Quiz not found' });
+		}
+		const reconciledSession = await reconcileQuizSnapshots(quizId, session);
+		return res.status(200).json({
+			quizId,
+			questionSnapshotVersion: snapshotVersion(reconciledSession),
+			synchronized: true,
+		});
+	} catch (error) {
+		return sendRouteError(res, error, 'Failed to reconcile quiz snapshots');
 	}
 });
 
