@@ -122,7 +122,7 @@ async function markStarted(quizId, studentEmail) {
 	return result.Attributes || null;
 }
 
-async function updateQuestions(quizId, studentEmail, questions) {
+async function updateQuestions(quizId, studentEmail, questions, questionSnapshotVersion) {
 	const now = new Date().toISOString();
 	try {
 		const result = await documentClient.send(
@@ -130,17 +130,20 @@ async function updateQuestions(quizId, studentEmail, questions) {
 				TableName: TABLE_NAME(),
 				Key: { quizId, studentEmail },
 				UpdateExpression:
-					'SET #questions = :questions, #updatedAt = :updatedAt, #version = #version + :one',
-				ConditionExpression: 'attribute_exists(#quizId) AND attribute_exists(#studentEmail)',
+					'SET #questions = :questions, #snapshotVersion = :snapshotVersion, #updatedAt = :updatedAt, #version = #version + :one',
+				ConditionExpression:
+					'attribute_exists(#quizId) AND attribute_exists(#studentEmail) AND (attribute_not_exists(#snapshotVersion) OR #snapshotVersion < :snapshotVersion)',
 				ExpressionAttributeNames: {
 					'#quizId': 'quizId',
 					'#studentEmail': 'studentEmail',
 					'#questions': 'questions',
+					'#snapshotVersion': 'questionSnapshotVersion',
 					'#updatedAt': 'updatedAt',
 					'#version': '__v',
 				},
 				ExpressionAttributeValues: {
 					':questions': questions,
+					':snapshotVersion': questionSnapshotVersion,
 					':updatedAt': now,
 					':one': 1,
 				},

@@ -1720,6 +1720,50 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /quiz/{quizId}/snapshots/reconcile:
+    post:
+      tags: [Quiz]
+      summary: Retry synchronization of a quiz's question snapshots
+      description: Requires an administrator, organization administrator, or teacher JWT. Teachers can reconcile only their own quizzes. Synchronization is idempotent and only advances assignments to the quiz's current question snapshot version.
+      servers:
+        - url: https://replace-with-quiz-api-id.execute-api.ap-south-1.amazonaws.com
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: quizId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        '200':
+          description: All existing assignments match the current quiz snapshot version.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [quizId, questionSnapshotVersion, synchronized]
+                properties:
+                  quizId:
+                    type: string
+                  questionSnapshotVersion:
+                    type: integer
+                  synchronized:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Quiz not found or not owned by the teacher.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /quiz/{quizId}:
     parameters:
       - name: quizId
@@ -1758,7 +1802,7 @@ paths:
     patch:
       tags: [Quiz]
       summary: Update quiz settings or selected questions
-      description: Requires an administrator or teacher JWT. Teachers can only update their own quizzes. When questionIds change, every existing assignment snapshot, including started and completed assignments, is updated.
+      description: Requires an administrator or teacher JWT. Teachers can only update their own quizzes. When questionIds change, every existing assignment snapshot, including started and completed assignments, is updated before success is returned. A partial failure leaves a retryable snapshot version; use POST /quiz/{quizId}/snapshots/reconcile to resume synchronization. Students cannot start an assignment whose snapshot is stale.
       servers:
         - url: https://replace-with-quiz-api-id.execute-api.ap-south-1.amazonaws.com
       security:
@@ -1794,6 +1838,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
           description: Selected questions are unavailable or do not match the quiz subject.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Quiz changed concurrently; retry the update.
           content:
             application/json:
               schema:

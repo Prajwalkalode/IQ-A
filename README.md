@@ -325,12 +325,12 @@ questions, quizzes, or submissions. Teachers retain their quiz ownership
 restrictions. Internal service requests carry the owning
 organization's scope.
 
-Questions, quizzes, assignments, and submissions that predate organization
-ownership and have no `organizationId` are not automatically assigned to an
-organization. They remain available only through product-wide administration
-or unscoped legacy accounts; organization accounts cannot access them until a
-product admin maps them. No account email or academic record migration is
-performed automatically.
+The user confirmed that unlinked records were removed from the current
+environment and fresh users were created with organization links, so a
+legacy-record mapping migration is not needed there. Unscoped records present
+in older backups are still not automatically assigned to an organization and
+must remain unavailable to organization accounts unless a migration is
+explicitly planned.
 
 ## Roles and UI
 
@@ -491,18 +491,22 @@ candidate boundaries and design gates in
   Membership additions affect later group assignments only; removals and group
   deletion do not revoke existing student assignments. Identity and Quiz route/
   repository tests plus UI tests, lint, and build pass for this feature.
-  Browser-native Back/Forward navigation across frontend views, including
-  mobile device Back behavior, remains tracked as 1.3 work.
+  Quiz question edits now persist a versioned target snapshot and reconcile
+  assignment updates idempotently. If a partial failure occurs, an authorized
+  quiz manager can retry with `POST /quiz/{quizId}/snapshots/reconcile`;
+  starting a stale assignment repairs it before returning the questions.
   Organizations now have unique locked email domains; account-provisioning
   forms collect only the local part and Identity enforces the full domain.
   Question, quiz, assignment, and submission access is organization-scoped.
-  Existing account emails are preserved, and unscoped legacy academic records
-  remain unavailable to organization roles until explicitly mapped. Focused
+  Existing account emails are preserved. The current environment's unlinked
+  records were removed and users recreated with organization links, so legacy
+  mapping is not needed there; unscoped records in older backups remain
+  unavailable to organization roles unless explicitly migrated. Focused
   service tests and all four service lint suites pass; UI lint, tests, and
   production build also pass. Group-based quiz assignment is a separate
   workstream from organization-role setup and is implemented. Imports, tags/search,
-  Docker packaging, domain ownership verification, and browser-native
-  Back/Forward navigation also remain tracked as pending in the roadmap.
+  Docker packaging, and domain ownership verification remain tracked as pending
+  in the roadmap.
 - **1.4 - Proposed:** Cross-cloud submission evaluation and student feedback
   using four Azure NestJS services, Azure Blob, and Kafka; raw submissions and
   feedback remain AWS-owned. A student-facing AWS GET service will sit behind
@@ -511,8 +515,10 @@ candidate boundaries and design gates in
   provisioning and live password-match feedback on the first-login password
   form, plus clearer selected-versus-new subject behavior when adding a
   question and a unified search interface for selecting students and groups
-  when assigning quizzes. Details and backend authorization requirements are
-  tracked in the roadmap.
+  when assigning quizzes. Browser Back/Forward navigation across frontend
+  screens, including mobile device Back behavior, is also tracked as a 1.4 UI
+  enhancement. Details and backend authorization requirements are tracked in
+  the roadmap.
 - **1.5+ - Optional learning tracks:** Python/RAG, AI-assisted question review
   and feedback, and bounded ECS/Kubernetes experiments. Bulk account
   provisioning and exceptional post-deadline attempts are deferred.

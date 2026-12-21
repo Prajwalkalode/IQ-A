@@ -40,6 +40,8 @@ async function create(input) {
 		_id: randomUUID().replaceAll('-', '').slice(0, 24),
 		__v: 0,
 		...data,
+		questionSnapshotVersion: 0,
+		questionSnapshotsSyncedVersion: 0,
 		isActive: true,
 		createdAt: now,
 		updatedAt: now,
@@ -103,7 +105,7 @@ async function listByOrganization(organizationId) {
 	);
 }
 
-async function update(quizId, updates) {
+async function update(quizId, updates, expectedVersion) {
 	const now = new Date().toISOString();
 	const updateEntries = Object.entries({ ...updates, updatedAt: now });
 	const ExpressionAttributeNames = {};
@@ -118,6 +120,13 @@ async function update(quizId, updates) {
 	ExpressionAttributeNames['#quizId'] = 'quizId';
 	ExpressionAttributeNames['#version'] = '__v';
 	ExpressionAttributeValues[':one'] = 1;
+	let ConditionExpression = 'attribute_exists(#quizId)';
+	if (expectedVersion !== undefined) {
+		ConditionExpression +=
+			' AND (#version = :expectedVersion OR (attribute_not_exists(#version) AND :expectedVersion = :zero))';
+		ExpressionAttributeValues[':expectedVersion'] = expectedVersion;
+		ExpressionAttributeValues[':zero'] = 0;
+	}
 
 	try {
 		const result = await documentClient.send(
@@ -125,13 +134,48 @@ async function update(quizId, updates) {
 				TableName: TABLE_NAME(),
 				Key: { quizId },
 				UpdateExpression,
-				ConditionExpression: 'attribute_exists(#quizId)',
+				ConditionExpression,
 				ExpressionAttributeNames,
 				ExpressionAttributeValues,
 				ReturnValues: 'ALL_NEW',
 			}),
 		);
 		return result.Attributes;
+	} catch (error) {
+		if (error.name === 'ConditionalCheckFailedException') {
+			return null;
+		}
+		throw error;
+	}
+}
+
+async function markQuestionSnapshotSynced(quizId, version) {
+	const now = new Date().toISOString();
+	try {
+		const result = await documentClient.send(
+			new UpdateCommand({
+				TableName: TABLE_NAME(),
+				Key: { quizId },
+				UpdateExpression:
+					'SET #syncedVersion = :version, #updatedAt = :updatedAt, #version = #version + :one',
+				ConditionExpression:
+					'attribute_exists(#quizId) AND #snapshotVersion = :version',
+				ExpressionAttributeNames: {
+					'#quizId': 'quizId',
+					'#snapshotVersion': 'questionSnapshotVersion',
+					'#syncedVersion': 'questionSnapshotsSyncedVersion',
+					'#updatedAt': 'updatedAt',
+					'#version': '__v',
+				},
+				ExpressionAttributeValues: {
+					':version': version,
+					':updatedAt': now,
+					':one': 1,
+				},
+				ReturnValues: 'ALL_NEW',
+			}),
+		);
+		return result.Attributes || null;
 	} catch (error) {
 		if (error.name === 'ConditionalCheckFailedException') {
 			return null;
@@ -156,5 +200,6 @@ module.exports = {
 	listAll: scanAll,
 	listByCreator,
 	listByOrganization,
+	markQuestionSnapshotSynced,
 	update,
 };

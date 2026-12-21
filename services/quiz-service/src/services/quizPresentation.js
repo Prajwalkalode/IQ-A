@@ -66,6 +66,14 @@ function assignmentListResponse(assignment, session = null) {
 	};
 }
 
+function quizSessionResponse(session) {
+	const response = { ...session };
+	delete response.questionSnapshotVersion;
+	delete response.questionSnapshots;
+	delete response.questionSnapshotsSyncedVersion;
+	return response;
+}
+
 function questionSnapshots(questions) {
 	return questions.map(({ _id, text, options }) => ({
 		questionId: String(_id),
@@ -81,5 +89,6 @@ module.exports = {
 	isValidationError,
 	normalize,
 	questionSnapshots,
+	quizSessionResponse,
 	sendRouteError,
 };

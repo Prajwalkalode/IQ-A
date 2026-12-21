@@ -87,6 +87,7 @@ const quizAssignmentRequestSchema = z.object({
 const quizAssignmentSchema = z.object({
 	quizId: z.string().min(1).toLowerCase(),
 	studentEmail: z.string().min(1).toLowerCase(),
+	questionSnapshotVersion: z.number().int().nonnegative().default(0),
 	organizationId: z.string().trim().toLowerCase().min(1).optional(),
 	assignedByEmail: z.string().min(1).toLowerCase().optional(),
 	assignedByName: z.string().trim().min(1).optional(),
