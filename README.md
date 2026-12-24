@@ -91,7 +91,7 @@ Install Docker Desktop, then in PowerShell:
 Copy-Item compose.env.example compose.env
 # Edit compose.env: set AWS_PROFILE, AWS_CONFIG_DIR, and local-only secrets.
 # For an SSO profile, authenticate first: aws sso login --profile <profile>
-docker compose --env-file compose.env up --build -d
+docker compose --env-file compose.env up --build --pull always -d
 docker compose --env-file compose.env ps
 ```
 
@@ -486,9 +486,12 @@ candidate boundaries and design gates in
   work. The existing Identity service remains the authentication boundary;
   provider migration is not a current 1.3 requirement.
   Lambda-compatible Dockerfiles, local Compose, Terraform ECR/Lambda support,
-  and CI build/scan/deploy workflows are implemented. Compose configuration
-  and Terraform validation pass; Docker image builds and AWS deployment,
-  health, rollback, and quiz-flow verification remain pending.
+  and CI build/scan/deploy workflows are implemented. The Dockerfiles now
+  refresh Amazon Linux packages and remove the bundled npm build tool after
+  installing production dependencies. The initial Trivy run found HIGH
+  findings in those base-image components, so a rescan and Docker image build
+  remain pending. AWS deployment, health, rollback, and quiz-flow verification
+  also remain pending.
   The 1.3 role model gives the product `admin` platform-wide setup authority,
   `org_admin` full authority inside one organization, `org_manager` teacher/
   student account management, `teacher` question/quiz management, and `student`

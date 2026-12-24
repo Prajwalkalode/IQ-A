@@ -112,6 +112,7 @@ jobs:
 
           for service in identity question quiz submission; do
             docker build \
+              --pull \
               --platform linux/amd64 \
               --tag "iq-a/${service}:${CONTAINER_IMAGE_TAG}" \
               "services/${service}-service"

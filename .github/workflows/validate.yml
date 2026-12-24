@@ -65,6 +65,7 @@ jobs:
       - name: Build Lambda container image
         run: |
           docker build \
+            --pull \
             --platform linux/amd64 \
             --tag "iq-a/${{ matrix.service }}:${{ github.sha }}" \
             "services/${{ matrix.service }}-service"

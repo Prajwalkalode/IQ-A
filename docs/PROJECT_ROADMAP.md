@@ -582,6 +582,9 @@ assignment remain separate workstreams.
   Terraform formatting and validation pass.
 - [x] Add CI image builds and vulnerability scans plus the deployment workflow
   for image publishing, runtime secret injection, API smoke tests, and rollback.
+- [ ] Rebuild and rescan after refreshing Amazon Linux packages and removing
+  the Lambda image's bundled npm build tool. The initial scan reported HIGH
+  findings in both; the local Docker Engine was unavailable to verify the fix.
 - [ ] Build and start all images, verify Compose health checks, and run the
   AWS deployment/rollback and end-to-end quiz flow. Docker Engine was not
   running during local validation; no AWS deployment was performed.
