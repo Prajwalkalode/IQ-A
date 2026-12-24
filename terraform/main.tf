@@ -214,14 +214,15 @@ module "submission" {
 }
 
 module "identity_lambda" {
-  source               = "./modules/lambda"
-  function_name        = "${var.project_name}-${var.environment}-identity"
-  description          = "IQ-A identity service for registration, authentication, profiles, student rosters, and refresh sessions."
-  package_path         = data.archive_file.lambda_placeholder.output_path
-  source_code_hash     = data.archive_file.lambda_placeholder.output_base64sha256
-  container_image_uri  = "${aws_ecr_repository.services["identity"].repository_url}:${var.container_image_tag}"
-  use_container_images = var.use_container_images
-  depends_on           = [aws_ecr_repository_policy.services]
+  source                    = "./modules/lambda"
+  function_name             = "${var.project_name}-${var.environment}-identity"
+  description               = "IQ-A identity service for registration, authentication, profiles, student rosters, and refresh sessions."
+  package_path              = data.archive_file.lambda_placeholder.output_path
+  source_code_hash          = data.archive_file.lambda_placeholder.output_base64sha256
+  container_image_uri       = "${aws_ecr_repository.services["identity"].repository_url}:${var.container_image_tag}"
+  create_container_function = var.create_container_functions
+  use_container_images      = var.use_container_images
+  depends_on                = [aws_ecr_repository_policy.services]
   dynamodb_table_permissions = [
     {
       table_arn = module.identity.users_table_arn
@@ -272,14 +273,15 @@ module "identity_lambda" {
 }
 
 module "question_lambda" {
-  source               = "./modules/lambda"
-  function_name        = "${var.project_name}-${var.environment}-question"
-  description          = "IQ-A question service for creating, retrieving, updating, and deleting quiz questions."
-  package_path         = data.archive_file.lambda_placeholder.output_path
-  source_code_hash     = data.archive_file.lambda_placeholder.output_base64sha256
-  container_image_uri  = "${aws_ecr_repository.services["question"].repository_url}:${var.container_image_tag}"
-  use_container_images = var.use_container_images
-  depends_on           = [aws_ecr_repository_policy.services]
+  source                    = "./modules/lambda"
+  function_name             = "${var.project_name}-${var.environment}-question"
+  description               = "IQ-A question service for creating, retrieving, updating, and deleting quiz questions."
+  package_path              = data.archive_file.lambda_placeholder.output_path
+  source_code_hash          = data.archive_file.lambda_placeholder.output_base64sha256
+  container_image_uri       = "${aws_ecr_repository.services["question"].repository_url}:${var.container_image_tag}"
+  create_container_function = var.create_container_functions
+  use_container_images      = var.use_container_images
+  depends_on                = [aws_ecr_repository_policy.services]
   dynamodb_table_arns = [
     module.question.questions_table_arn,
   ]
@@ -297,14 +299,15 @@ module "question_lambda" {
 }
 
 module "quiz_lambda" {
-  source               = "./modules/lambda"
-  function_name        = "${var.project_name}-${var.environment}-quiz"
-  description          = "IQ-A quiz service for managing quiz sessions and assignments."
-  package_path         = data.archive_file.lambda_placeholder.output_path
-  source_code_hash     = data.archive_file.lambda_placeholder.output_base64sha256
-  container_image_uri  = "${aws_ecr_repository.services["quiz"].repository_url}:${var.container_image_tag}"
-  use_container_images = var.use_container_images
-  depends_on           = [aws_ecr_repository_policy.services]
+  source                    = "./modules/lambda"
+  function_name             = "${var.project_name}-${var.environment}-quiz"
+  description               = "IQ-A quiz service for managing quiz sessions and assignments."
+  package_path              = data.archive_file.lambda_placeholder.output_path
+  source_code_hash          = data.archive_file.lambda_placeholder.output_base64sha256
+  container_image_uri       = "${aws_ecr_repository.services["quiz"].repository_url}:${var.container_image_tag}"
+  create_container_function = var.create_container_functions
+  use_container_images      = var.use_container_images
+  depends_on                = [aws_ecr_repository_policy.services]
   dynamodb_table_arns = [
     module.quiz.quiz_sessions_table_arn,
     module.quiz.quiz_assignments_table_arn,
@@ -330,14 +333,15 @@ module "quiz_lambda" {
 }
 
 module "submission_lambda" {
-  source               = "./modules/lambda"
-  function_name        = "${var.project_name}-${var.environment}-submission"
-  description          = "IQ-A submission service for recording and retrieving quiz responses."
-  package_path         = data.archive_file.lambda_placeholder.output_path
-  source_code_hash     = data.archive_file.lambda_placeholder.output_base64sha256
-  container_image_uri  = "${aws_ecr_repository.services["submission"].repository_url}:${var.container_image_tag}"
-  use_container_images = var.use_container_images
-  depends_on           = [aws_ecr_repository_policy.services]
+  source                    = "./modules/lambda"
+  function_name             = "${var.project_name}-${var.environment}-submission"
+  description               = "IQ-A submission service for recording and retrieving quiz responses."
+  package_path              = data.archive_file.lambda_placeholder.output_path
+  source_code_hash          = data.archive_file.lambda_placeholder.output_base64sha256
+  container_image_uri       = "${aws_ecr_repository.services["submission"].repository_url}:${var.container_image_tag}"
+  create_container_function = var.create_container_functions
+  use_container_images      = var.use_container_images
+  depends_on                = [aws_ecr_repository_policy.services]
   dynamodb_table_arns = [
     module.submission.submissions_table_arn,
   ]

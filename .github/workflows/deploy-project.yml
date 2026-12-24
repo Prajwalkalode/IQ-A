@@ -32,7 +32,7 @@ jobs:
     env:
       AWS_REGION: ap-south-1
       DYNAMODB_BACKUP_BUCKET: ${{ vars.DYNAMODB_BACKUP_BUCKET || secrets.DYNAMODB_BACKUP_BUCKET }}
-      CONTAINER_IMAGE_TAG: sha-${{ github.sha }}-${{ github.run_attempt }}
+      CONTAINER_IMAGE_TAG: sha-${{ github.sha }}-${{ github.run_number }}-${{ github.run_attempt }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -88,12 +88,16 @@ jobs:
               if [[ -z "$function_name" ]]; then
                 continue
               fi
-              image_uri="$(aws lambda get-function \
+              function_error="$RUNNER_TEMP/${service}-get-function.err"
+              if function_json="$(aws lambda get-function \
                 --function-name "$function_name" \
-                --query 'Code.ImageUri' \
-                --output text)"
-              if [[ "$image_uri" == "None" || "$image_uri" == "null" ]]; then
+                --output json 2>"$function_error")"; then
+                image_uri="$(jq -r '.Code.ImageUri // ""' <<< "$function_json")"
+              elif grep -Fq 'ResourceNotFoundException' "$function_error"; then
                 image_uri=""
+              else
+                cat "$function_error" >&2
+                exit 1
               fi
               jq --arg service "$service" --arg image_uri "$image_uri" \
                 '. + {($service): $image_uri}' \
@@ -111,9 +115,12 @@ jobs:
           set -euo pipefail
 
           for service in identity question quiz submission; do
-            docker build \
+            docker buildx build \
               --pull \
               --platform linux/amd64 \
+              --provenance=false \
+              --sbom=false \
+              --load \
               --tag "iq-a/${service}:${CONTAINER_IMAGE_TAG}" \
               "services/${service}-service"
           done
@@ -294,7 +301,8 @@ jobs:
               -input=false \
               -auto-approve \
               -var="container_image_tag=$CONTAINER_IMAGE_TAG" \
-              -var="use_container_images=false"
+              -var="use_container_images=false" \
+              -var="create_container_functions=false"
             echo "Routed the common API back to the retained legacy ZIP Lambdas." >> "$GITHUB_STEP_SUMMARY"
           fi
 

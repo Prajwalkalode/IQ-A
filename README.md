@@ -25,18 +25,18 @@ Use the manually triggered **Deploy project** workflow to build, scan, and push
 the four immutable images before Terraform creates or updates the image-based
 Lambda functions. Direct `terraform apply` requires all four images to already
 exist in ECR and a `container_image_tag` in the
-`sha-<40-character-commit>-<run-attempt>` format. Terraform outputs
-`container_image_push_policy_arn`, a least-privilege policy for publishing to
-the four repositories; attach it to the deployment identity after the initial
-infrastructure deployment. The deployment identity still needs the Terraform,
-Lambda, API Gateway, DynamoDB, S3, CloudFront, and IAM permissions described
-below.
+`sha-<40-character-commit>-<run-number>-<run-attempt>` format. Terraform
+outputs `container_image_push_policy_arn`, a least-privilege policy for
+publishing to the four repositories; attach it to the deployment identity
+after the initial infrastructure deployment. The deployment identity still
+needs the Terraform, Lambda, API Gateway, DynamoDB, S3, CloudFront, and IAM
+permissions described below.
 
 To remove the application stack, including its ECR repositories, DynamoDB
 tables, and hosted UI:
 
 ```powershell
-$imageTag = "sha-$(git rev-parse HEAD)-1"
+$imageTag = "sha-$(git rev-parse HEAD)-1-1"
 terraform destroy -var="container_image_tag=$imageTag"
 ```
 
@@ -488,10 +488,13 @@ candidate boundaries and design gates in
   Lambda-compatible Dockerfiles, local Compose, Terraform ECR/Lambda support,
   and CI build/scan/deploy workflows are implemented. The Dockerfiles now
   update Amazon Linux packages from the latest AL2023 release and remove the
-  bundled npm build tool after installing production dependencies. The initial
-  Trivy run found HIGH findings in those base-image components, so a rescan and
-  Docker image build remain pending. AWS deployment, health, rollback, and
-  quiz-flow verification also remain pending.
+  bundled npm build tool after installing production dependencies; CI image
+  vulnerability validation now passes. CI and deploy builds disable BuildKit
+  provenance/SBOM attestations and load single-platform images for Lambda
+  compatibility. The first AWS attempt was rejected for an unsupported image
+  manifest. The failure path now skips the rejected container functions when
+  routing back to ZIP Lambdas; deployment, health, rollback, and quiz-flow
+  verification remain pending.
   The 1.3 role model gives the product `admin` platform-wide setup authority,
   `org_admin` full authority inside one organization, `org_manager` teacher/
   student account management, `teacher` question/quiz management, and `student`

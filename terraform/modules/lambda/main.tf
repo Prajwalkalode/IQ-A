@@ -57,6 +57,11 @@ resource "aws_iam_role_policy" "ssm" {
   })
 }
 
+moved {
+  from = aws_lambda_function.container
+  to   = aws_lambda_function.container[0]
+}
+
 resource "aws_lambda_function" "service" {
   function_name    = var.function_name
   description      = var.description
@@ -88,6 +93,8 @@ resource "aws_lambda_function" "service" {
 }
 
 resource "aws_lambda_function" "container" {
+  count = var.create_container_function ? 1 : 0
+
   function_name = "${var.function_name}-container"
   description   = var.description
   role          = aws_iam_role.execution.arn

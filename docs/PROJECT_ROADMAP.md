@@ -582,13 +582,14 @@ assignment remain separate workstreams.
   Terraform formatting and validation pass.
 - [x] Add CI image builds and vulnerability scans plus the deployment workflow
   for image publishing, runtime secret injection, API smoke tests, and rollback.
-- [ ] Rebuild and rescan after updating from the latest AL2023 repository
-  release and removing the Lambda image's bundled npm build tool. The initial
-  scan reported HIGH findings in both; the local Docker Engine was unavailable
-  to verify the fix.
-- [ ] Build and start all images, verify Compose health checks, and run the
-  AWS deployment/rollback and end-to-end quiz flow. Docker Engine was not
-  running during local validation; no AWS deployment was performed.
+- [x] Make immutable ECR image tags unique across workflow runs and reruns.
+- [x] Update from the latest AL2023 repository release and remove the Lambda
+  image's bundled npm build tool; CI vulnerability validation now passes.
+- [ ] Verify the Buildx single-platform, no-attestation image format with a
+  successful Lambda deployment. The first AWS attempt rejected the manifest;
+  the initial-migration rollback now skips container-function creation and
+  returns API routing to ZIP Lambdas. Then verify Compose health checks,
+  rollback, and the end-to-end quiz flow.
 
 ### 1.2 baseline and migration notes
 

@@ -23,6 +23,12 @@ variable "container_image_uri" {
   type        = string
 }
 
+variable "create_container_function" {
+  description = "Whether to create the Lambda container function."
+  type        = bool
+  default     = true
+}
+
 variable "use_container_images" {
   description = "Whether the public API should route to the container Lambda instead of the legacy ZIP function."
   type        = bool

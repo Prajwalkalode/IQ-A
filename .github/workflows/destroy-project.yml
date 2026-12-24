@@ -41,7 +41,7 @@ jobs:
     env:
       AWS_REGION: ap-south-1
       DYNAMODB_BACKUP_BUCKET: ${{ vars.DYNAMODB_BACKUP_BUCKET || secrets.DYNAMODB_BACKUP_BUCKET }}
-      CONTAINER_IMAGE_TAG: sha-${{ github.sha }}-${{ github.run_attempt }}
+      CONTAINER_IMAGE_TAG: sha-${{ github.sha }}-${{ github.run_number }}-${{ github.run_attempt }}
     steps:
       - name: Require explicit confirmation
         env:
