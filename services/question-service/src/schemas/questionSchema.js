@@ -1,5 +1,23 @@
 const { z } = require('zod');
 
+const questionTagSchema = z
+	.string()
+	.trim()
+	.toLowerCase()
+	.transform((tag) => tag.replace(/\s+/g, ' '))
+	.pipe(
+		z
+			.string()
+			.min(1)
+			.max(40)
+			.regex(/^[a-z0-9][a-z0-9 _.+#-]*$/, 'Tags may use letters, numbers, spaces, and _ . + # -'),
+	);
+
+const questionTagsSchema = z
+	.array(questionTagSchema)
+	.max(10)
+	.refine((tags) => new Set(tags).size === tags.length, 'Tags must be unique');
+
 const questionSchema = z.object({
 	text: z.string().trim().min(1),
 	options: z
@@ -11,6 +29,7 @@ const questionSchema = z.object({
 		z.number().int(),
 	),
 	topic: z.string().trim().toLowerCase().optional(),
+	tags: questionTagsSchema.default([]),
 	createdBy: z.string().min(1),
 	createdByName: z.string().trim().min(1).optional(),
 	organizationId: z.string().trim().toLowerCase().min(1).optional(),
@@ -24,4 +43,4 @@ const questionSchema = z.object({
 	}
 });
 
-module.exports = { questionSchema };
+module.exports = { questionSchema, questionTagsSchema };

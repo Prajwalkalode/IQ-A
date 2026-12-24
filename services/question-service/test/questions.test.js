@@ -73,19 +73,48 @@ questionRepository.findAnswersByIds = async (ids, organizationId) => {
 		)
 		.map(({ _id, correctIndex }) => ({ _id, correctIndex }));
 };
-questionRepository.list = async ({ topic, page, limit, organizationId }) => {
+questionRepository.list = async ({
+	topic,
+	search,
+	tags = [],
+	tagMatch = 'any',
+	page,
+	limit,
+	organizationId,
+}) => {
+	const searchTerm = search?.toLowerCase();
 	const filtered = questions
-		.filter(
-			(question) =>
+		.filter((question) => {
+			const matchesSearch =
+				!searchTerm || question.text.toLowerCase().includes(searchTerm);
+			const questionTags = question.tags || [];
+			const matchesTags = !tags.length || (
+				tagMatch === 'all'
+					? tags.every((tag) => questionTags.includes(tag))
+					: tags.some((tag) => questionTags.includes(tag))
+			);
+			return (
 				matchesTopic(question, topic) &&
-				matchesOrganization(question, organizationId),
-		)
+				matchesOrganization(question, organizationId) &&
+				matchesSearch &&
+				matchesTags
+			);
+		})
 		.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
 	return {
 		questions: filtered.slice((page - 1) * limit, page * limit),
 		total: filtered.length,
 	};
 };
+questionRepository.listTags = async (organizationId, topic) =>
+	[...new Set(
+		questions
+			.filter((question) =>
+				matchesOrganization(question, organizationId) &&
+				matchesTopic(question, topic),
+			)
+			.flatMap((question) => question.tags || []),
+	)].sort();
 questionRepository.listTopics = async (organizationId) =>
 	[...new Set(
 		questions
@@ -110,9 +139,22 @@ questionRepository.update = async (id, updates, organizationId) => {
 		...existingQuestion,
 		...updates,
 		updatedAt: new Date().toISOString(),
+		__v: (existingQuestion.__v || 0) + 1,
 	};
 	const index = questions.findIndex((item) => item._id === id.toLowerCase());
 	questions[index] = question;
+	return question;
+};
+questionRepository.updateTags = async (id, tags, organizationId, expectedVersion) => {
+	const question = await questionRepository.findById(id, organizationId);
+	if (!question || question.__v !== expectedVersion) {
+		return null;
+	}
+	Object.assign(question, {
+		tags,
+		updatedAt: new Date().toISOString(),
+		__v: (question.__v || 0) + 1,
+	});
 	return question;
 };
 questionRepository.deleteById = async (id, organizationId) => {
@@ -135,6 +177,10 @@ const studentToken = jwt.sign(
 	{ email: 'student@example.com', role: 'student' },
 	process.env.JWT_SECRET,
 );
+const adminToken = jwt.sign(
+	{ email: 'admin@example.com', role: 'admin' },
+	process.env.JWT_SECRET,
+);
 const orgManagerToken = jwt.sign(
 	{ email: 'manager@example.com', role: 'org_manager' },
 	process.env.JWT_SECRET,
@@ -145,6 +191,14 @@ const orgOneTeacherToken = jwt.sign(
 );
 const orgTwoTeacherToken = jwt.sign(
 	{ email: 'teacher@ghrce.org', role: 'teacher', organizationId: 'ghrce' },
+	process.env.JWT_SECRET,
+);
+const orgOneOtherTeacherToken = jwt.sign(
+	{ email: 'colleague@nims.com', role: 'teacher', organizationId: 'nims' },
+	process.env.JWT_SECRET,
+);
+const orgOneAdminToken = jwt.sign(
+	{ email: 'admin@nims.com', role: 'org_admin', organizationId: 'nims' },
 	process.env.JWT_SECRET,
 );
 
@@ -326,6 +380,150 @@ describe('question-service HTTP routes', () => {
 		assert.deepEqual(internalAnswers.body.map(({ _id }) => _id), [
 			nimsQuestion.body._id,
 		]);
+	});
+
+	it('normalizes, filters, and enforces organization-scoped question tag permissions', async () => {
+		const createTaggedQuestion = (text, tags) =>
+			request(server.baseUrl, '/questions', {
+				method: 'POST',
+				token: orgOneTeacherToken,
+				body: {
+					text,
+					options: ['A', 'B'],
+					correctIndex: 0,
+					topic: 'math',
+					tags,
+				},
+			});
+		const first = await createTaggedQuestion('Linear systems', [' Algebra ', 'core   skills']);
+		await createTaggedQuestion('Linear geometry', ['geometry']);
+		const both = await createTaggedQuestion('Linear mixed practice', ['algebra', 'geometry']);
+		assert.equal(first.status, 201);
+		assert.deepEqual(first.body.tags, ['algebra', 'core skills']);
+		assert.deepEqual(await request(server.baseUrl, '/questions/tags?topic=math', {
+			token: orgOneTeacherToken,
+		}), {
+			status: 200,
+			body: { tags: ['algebra', 'core skills', 'geometry'] },
+		});
+
+		const anyMatch = await request(
+			server.baseUrl,
+			'/questions?topic=math&search=LINEAR&tags=algebra&tags=geometry&tagMatch=any',
+			{ token: orgOneTeacherToken },
+		);
+		assert.equal(anyMatch.status, 200);
+		assert.equal(anyMatch.body.total, 3);
+		const allMatch = await request(
+			server.baseUrl,
+			'/questions?topic=math&search=linear&tags=algebra&tags=geometry&tagMatch=all',
+			{ token: orgOneTeacherToken },
+		);
+		assert.equal(allMatch.body.total, 1);
+		assert.equal(allMatch.body.questions[0]._id, both.body._id);
+		assert.equal((await request(
+			server.baseUrl,
+			'/questions?tags=algebra&tags=ALgebra',
+			{ token: orgOneTeacherToken },
+		)).status, 400);
+		assert.equal((await request(
+			server.baseUrl,
+			'/questions?tags=algebra&tagMatch=xor',
+			{ token: orgOneTeacherToken },
+		)).status, 400);
+
+		const questionPath = `/questions/${first.body._id}/tags`;
+		const colleagueAdd = await request(server.baseUrl, questionPath, {
+			method: 'PUT',
+			token: orgOneOtherTeacherToken,
+			body: { tags: ['algebra', 'core skills', 'review'] },
+		});
+		assert.equal(colleagueAdd.status, 200);
+		assert.deepEqual(colleagueAdd.body.tags, ['algebra', 'core skills', 'review']);
+		assert.equal((await request(server.baseUrl, questionPath, {
+			method: 'PUT',
+			token: orgOneOtherTeacherToken,
+			body: { tags: ['algebra'] },
+		})).status, 403);
+
+		const ownerRemove = await request(server.baseUrl, questionPath, {
+			method: 'PUT',
+			token: orgOneTeacherToken,
+			body: { tags: ['algebra', 'review'] },
+		});
+		assert.equal(ownerRemove.status, 200);
+		const textEdit = await request(
+			server.baseUrl,
+			`/questions/${first.body._id}`,
+			{
+				method: 'PUT',
+				token: orgOneTeacherToken,
+				body: { text: 'Updated linear systems' },
+			},
+		);
+		assert.equal(textEdit.status, 200);
+		assert.deepEqual(textEdit.body.tags, ['algebra', 'review']);
+		const adminRemove = await request(server.baseUrl, questionPath, {
+			method: 'PUT',
+			token: orgOneAdminToken,
+			body: { tags: ['algebra'] },
+		});
+		assert.equal(adminRemove.status, 200);
+		const productAdminRemove = await request(server.baseUrl, questionPath, {
+			method: 'PUT',
+			token: adminToken,
+			body: { tags: [] },
+		});
+		assert.equal(productAdminRemove.status, 403);
+		assert.equal((await request(server.baseUrl, '/questions', {
+			token: adminToken,
+		})).status, 403);
+		assert.equal((await request(server.baseUrl, '/questions/tags', {
+			token: adminToken,
+		})).status, 403);
+		assert.equal((await request(server.baseUrl, '/questions', {
+			method: 'POST',
+			token: adminToken,
+			body: {
+				text: 'Product admin question',
+				options: ['A', 'B'],
+				correctIndex: 0,
+			},
+		})).status, 403);
+		assert.deepEqual((await request(server.baseUrl, `/questions/${first.body._id}`, {
+			token: orgOneTeacherToken,
+		})).body.tags, ['algebra']);
+		assert.equal((await request(server.baseUrl, questionPath, {
+			method: 'PUT',
+			token: orgTwoTeacherToken,
+			body: { tags: ['other'] },
+		})).status, 404);
+		assert.equal((await request(server.baseUrl, '/questions/tags', {
+			token: orgTwoTeacherToken,
+		})).body.tags.includes('geometry'), false);
+
+		const invalidTags = await request(server.baseUrl, '/questions', {
+			method: 'POST',
+			token: orgOneTeacherToken,
+			body: {
+				text: 'Invalid tags',
+				options: ['A', 'B'],
+				correctIndex: 0,
+				tags: Array.from({ length: 11 }, (_, index) => `tag${index}`),
+			},
+		});
+		assert.equal(invalidTags.status, 400);
+		const unsupportedCharacters = await request(server.baseUrl, '/questions', {
+			method: 'POST',
+			token: orgOneTeacherToken,
+			body: {
+				text: 'Invalid tag characters',
+				options: ['A', 'B'],
+				correctIndex: 0,
+				tags: ['algebra/tag'],
+			},
+		});
+		assert.equal(unsupportedCharacters.status, 400);
 	});
 
 	it('protects internal APIs and never exposes correct answers in random questions', async () => {

@@ -571,26 +571,25 @@ decisions remain to be finalized.
 
 ### 4. Question tagging and search
 
-- [ ] Add optional normalized tags to the question model and repositories,
-  preserving existing questions through an empty-tag migration default.
-- [ ] Let teachers add, edit, and remove reusable tags when creating or updating
-  questions; restrict tag changes to the question owner or an organization
-  authorized role in the 1.3 authorization model.
-- [ ] Define tag normalization, limits, allowed characters, duplicate handling,
-  maximum tags per question, and case-insensitive matching.
-- [ ] Add tag filtering and text search to the existing-question browser; search
-  should match question text by a configurable pattern and update results as
-  the teacher types.
-- [ ] Apply the same tag and text filters while teachers select questions for
-  quiz creation and editing, instead of requiring them to browse the full bank.
-- [ ] Add tag facets or counts where practical, plus pagination and clear/reset
-  controls; preserve the selected questions outside the filtered result set.
-- [ ] Resolve tag and organization scope in repository queries; do not implement
-  tag filtering only in the UI or expose questions outside the teacher's
-  organization.
-- [ ] Add repository, API, and UI tests for tag normalization, filtering,
-  search-pattern matching, pagination, empty results, and existing
-  organization-migration compatibility.
+- [x] Add optional normalized tags to questions. Existing questions remain
+  untagged until a teacher explicitly adds tags; no tag backfill is performed.
+- [x] Let teachers add tags when creating questions and manage them from a
+  per-question “Show tagging” panel. Question creators may remove tags;
+  organization admins may also remove them. Other authorized teachers can add
+  tags but cannot remove existing tags. Product admins cannot access question
+  management or tags.
+- [x] Normalize tags to lowercase with collapsed whitespace; allow ASCII
+  letters, numbers, spaces, `_`, `.`, `+`, `#`, and `-`; allow up to 10
+  distinct tags per question and limit each tag to 40 characters.
+- [x] Add case-insensitive question-text search and tag filtering in the
+  question bank, quiz creation picker, and quiz question editor. Multiple
+  selected tags can match using teacher-selectable OR/AND behavior.
+- [x] Keep search/filter requests organization- and subject-scoped in the
+  Question repository and retain selected quiz questions across pages and
+  changing filters.
+- [x] Add repository, API, and frontend API tests covering tag normalization,
+  add/remove permissions, organization isolation, search, OR/AND filtering,
+  and pagination; Question-service and UI tests/lint pass.
 
 ### 5. Dockerized services
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { listOrganizationGroups, listStudents } from '../api/identityApi'
-import { getQuestions } from '../api/questionApi'
+import { getQuestions, getQuestionTags } from '../api/questionApi'
 import {
   assignQuiz,
   getTeacherQuizzes,
@@ -11,6 +11,7 @@ import { getUserFacingMessage } from '../api/userFacingErrors'
 import AccountMenu from '../components/AccountMenu'
 import Brand from '../components/Brand'
 import LoadingSpinner from '../components/LoadingSpinner'
+import QuestionSearchFilters from '../components/QuestionSearchFilters'
 import SiteFooter from '../components/SiteFooter'
 import { toggleSelectedQuestion } from '../utils/quizDetails'
 import QuizSearchToolbar from '../components/QuizSearchToolbar'
@@ -46,6 +47,14 @@ function TeacherManageQuizPage({
   const [questionTotal, setQuestionTotal] = useState(0)
   const [questionPage, setQuestionPage] = useState(1)
   const [questionRetry, setQuestionRetry] = useState(0)
+  const [questionSearch, setQuestionSearch] = useState('')
+  const [debouncedQuestionSearch, setDebouncedQuestionSearch] = useState('')
+  const [availableQuestionTags, setAvailableQuestionTags] = useState([])
+  const [selectedQuestionTags, setSelectedQuestionTags] = useState([])
+  const [questionTagMatch, setQuestionTagMatch] = useState('any')
+  const [questionTagRetry, setQuestionTagRetry] = useState(0)
+  const [questionTagLoadError, setQuestionTagLoadError] = useState('')
+  const [isLoadingQuestionTags, setIsLoadingQuestionTags] = useState(false)
   const [isLoadingQuestions, setIsLoadingQuestions] = useState(false)
   const [questionError, setQuestionError] = useState('')
   const [selectedStudents, setSelectedStudents] = useState([])
@@ -142,12 +151,23 @@ function TeacherManageQuizPage({
   const activeQuizTopic = quizzes.find((quiz) => quiz.quizId === activeQuizId)?.topic
 
   useEffect(() => {
+    const timer = setTimeout(
+      () => setDebouncedQuestionSearch(questionSearch.trim()),
+      250,
+    )
+    return () => clearTimeout(timer)
+  }, [questionSearch])
+
+  useEffect(() => {
     if (!activeQuizId || panel?.type !== 'questions') {
       return undefined
     }
     let active = true
     getQuestions(token, {
       topic: activeQuizTopic,
+      search: debouncedQuestionSearch,
+      tags: selectedQuestionTags,
+      tagMatch: questionTagMatch,
       page: questionPage,
       limit: PAGE_SIZE,
     })
@@ -174,7 +194,42 @@ function TeacherManageQuizPage({
     return () => {
       active = false
     }
-  }, [activeQuizId, activeQuizTopic, panel?.type, questionPage, questionRetry, token])
+  }, [
+    activeQuizId,
+    activeQuizTopic,
+    debouncedQuestionSearch,
+    panel?.type,
+    questionPage,
+    questionRetry,
+    questionTagMatch,
+    selectedQuestionTags,
+    token,
+  ])
+
+  useEffect(() => {
+    if (!activeQuizId || panel?.type !== 'questions') {
+      return undefined
+    }
+    let active = true
+    setQuestionTagLoadError('')
+    getQuestionTags(token, activeQuizTopic)
+      .then((tags) => {
+        if (active) setAvailableQuestionTags(tags)
+      })
+      .catch((error) => {
+        if (active) {
+          setQuestionTagLoadError(
+            getUserFacingMessage(error, "We couldn't load question tags right now. Please try again."),
+          )
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingQuestionTags(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [activeQuizId, activeQuizTopic, panel?.type, questionTagRetry, token])
 
   const visibleStudents = useMemo(() => {
     const search = studentSearch.trim().toLowerCase()
@@ -226,10 +281,15 @@ function TeacherManageQuizPage({
     setSelectedQuestionIds(quiz.questionIds || [])
     setQuestionPage(1)
     setQuestionRetry(0)
+    setQuestionSearch('')
+    setDebouncedQuestionSearch('')
+    setSelectedQuestionTags([])
+    setQuestionTagMatch('any')
     setQuestionTotal(0)
     setQuestions([])
     setQuestionError('')
     setIsLoadingQuestions(true)
+    setIsLoadingQuestionTags(true)
     setActionError('')
     setFeedback('')
     setSelectedStudents([])
@@ -278,12 +338,15 @@ function TeacherManageQuizPage({
   const closePanel = () => {
     setPanel(null)
     setQuestionError('')
+    setQuestionTagLoadError('')
     setActionError('')
   }
 
   const changeQuestionPage = (nextPage) => {
     setIsLoadingQuestions(true)
     setQuestionError('')
+    setQuestions([])
+    setQuestionTotal(0)
     setQuestionPage(nextPage)
   }
 
@@ -565,6 +628,40 @@ function TeacherManageQuizPage({
                       <p className="quiz-selection-count" aria-live="polite">
                         Questions selected: {selectedQuestionIds.length}/{quiz.questionCount}
                       </p>
+                      <QuestionSearchFilters
+                        search={questionSearch}
+                        onSearchChange={(value) => {
+                          setQuestionSearch(value)
+                          setQuestionPage(1)
+                          setIsLoadingQuestions(true)
+                          setQuestions([])
+                          setQuestionTotal(0)
+                        }}
+                        availableTags={availableQuestionTags}
+                        selectedTags={selectedQuestionTags}
+                        onSelectedTagsChange={(value) => {
+                          setSelectedQuestionTags(value)
+                          setQuestionPage(1)
+                          setIsLoadingQuestions(true)
+                          setQuestions([])
+                          setQuestionTotal(0)
+                        }}
+                        tagMatch={questionTagMatch}
+                        onTagMatchChange={(value) => {
+                          setQuestionTagMatch(value)
+                          setQuestionPage(1)
+                          setIsLoadingQuestions(true)
+                          setQuestions([])
+                          setQuestionTotal(0)
+                        }}
+                        isLoadingTags={isLoadingQuestionTags}
+                        tagError={questionTagLoadError}
+                        onRetryTags={() => {
+                          setIsLoadingQuestionTags(true)
+                          setQuestionTagRetry((count) => count + 1)
+                        }}
+                        disabled={isSavingPanel}
+                      />
                       {isLoadingQuestions ? (
                         <div className="existing-questions-loading" role="status">
                           <LoadingSpinner label="Loading questions…" />
@@ -584,7 +681,9 @@ function TeacherManageQuizPage({
                       ) : null}
                       {!isLoadingQuestions && !questionError && !questionTotal ? (
                         <p className="existing-questions-empty" role="status">
-                          No questions are available for this quiz’s subject.
+                          {questionSearch || selectedQuestionTags.length
+                            ? 'No questions match these filters for this quiz’s subject.'
+                            : 'No questions are available for this quiz’s subject.'}
                         </p>
                       ) : null}
                       {questions.length > 0 ? (
