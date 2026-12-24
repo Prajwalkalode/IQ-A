@@ -6,6 +6,7 @@ const {
 	GetCommand,
 	PutCommand,
 	ScanCommand,
+	TransactWriteCommand,
 	UpdateCommand,
 } = require('@aws-sdk/lib-dynamodb');
 const { mockClient } = require('aws-sdk-client-mock');
@@ -53,6 +54,62 @@ describe('question repository', () => {
 		assert.deepEqual(input.ExpressionAttributeNames, {
 			'#questionId': 'questionId',
 		});
+	});
+
+	it('atomically imports normalized four-option questions with tenant metadata', async () => {
+		documentClientMock.on(TransactWriteCommand).resolves({});
+		const imported = await questionRepository.createMany([
+			{
+				text: '  First question? ',
+				options: [' A ', 'B', 'C', 'D'],
+				correctIndex: 2,
+				topic: ' Math ',
+				tags: [' Algebra '],
+				createdBy: 'teacher@example.com',
+				createdByName: '  Question Teacher  ',
+				organizationId: ' NIMS ',
+			},
+			{
+				text: 'Second question?',
+				options: ['A', 'B', 'C', 'D'],
+				correctIndex: 0,
+				topic: 'math',
+				createdBy: 'teacher@example.com',
+				organizationId: 'nims',
+			},
+		]);
+
+		assert.equal(imported.length, 2);
+		assert.equal(imported[0].text, 'First question?');
+		assert.deepEqual(imported[0].tags, ['algebra']);
+		assert.equal(imported[0].organizationId, 'nims');
+		assert.equal(imported[0].createdByName, 'Question Teacher');
+		assert.equal(imported[0].createdAt, imported[0].updatedAt);
+		assert.equal(imported[0].createdAt, imported[1].createdAt);
+
+		const transaction = documentClientMock.commandCalls(TransactWriteCommand)[0].args[0].input;
+		assert.equal(transaction.TransactItems.length, 2);
+		assert.ok(transaction.TransactItems.every(({ Put }) =>
+			Put.TableName === 'questions-test' &&
+			Put.ConditionExpression === 'attribute_not_exists(#questionId)' &&
+			Put.ExpressionAttributeNames['#questionId'] === 'questionId',
+		));
+	});
+
+	it('rejects invalid bulk questions before issuing a DynamoDB transaction', async () => {
+		await assert.rejects(questionRepository.createMany([{
+			text: 'Invalid options',
+			options: ['A', 'B', 'C'],
+			correctIndex: 0,
+			createdBy: 'teacher@example.com',
+		}]));
+		await assert.rejects(questionRepository.createMany([{
+			text: 'x'.repeat(350_000),
+			options: ['A', 'B', 'C', 'D'],
+			correctIndex: 0,
+			createdBy: 'teacher@example.com',
+		}]));
+		assert.equal(documentClientMock.commandCalls(TransactWriteCommand).length, 0);
 	});
 
 	it('rejects invalid question data', async () => {

@@ -6,6 +6,7 @@ import {
   getQuestionSubjects,
   getQuestions,
   getQuestionTags,
+  importQuestions,
   updateQuestionTags,
 } from '../src/api/questionApi.js'
 import { UserFacingError } from '../src/api/userFacingErrors.js'
@@ -63,6 +64,28 @@ describe('question API', () => {
     }, () => createQuestion('teacher-token', input))
 
     assert.equal(result._id, 'question-id')
+  })
+
+  it('imports multiple questions with the selected topic in one authenticated request', async () => {
+    const questions = [
+      { text: 'First', options: ['A', 'B', 'C', 'D'], correctIndex: 0, tags: [] },
+      { text: 'Second', options: ['A', 'B', 'C', 'D'], correctIndex: 3, tags: ['science'] },
+    ]
+    const imported = await withMockedApi(async (url, options) => {
+      assert.equal(new URL(url).pathname, '/questions/bulk')
+      assert.equal(options.method, 'POST')
+      assert.equal(options.headers.Authorization, 'Bearer teacher-token')
+      assert.deepEqual(JSON.parse(options.body), { topic: 'science', questions })
+      return createResponse(201, {
+        questions: questions.map((question, index) => ({
+          _id: `question-${index}`,
+          ...question,
+          topic: 'science',
+        })),
+      })
+    }, () => importQuestions('teacher-token', 'science', questions))
+
+    assert.deepEqual(imported.map(({ _id }) => _id), ['question-0', 'question-1'])
   })
 
   it('loads one subject page with authenticated, encoded pagination parameters', async () => {
@@ -150,6 +173,30 @@ describe('question API', () => {
           assert.equal(error.message.includes('sensitive backend details'), false)
           return true
         })
+      },
+    )
+  })
+
+  it('does not expose raw API errors when importing questions fails', async () => {
+    await withMockedApi(
+      async () => createResponse(500, { error: 'sensitive backend details' }),
+      async () => {
+        await assert.rejects(
+          importQuestions('teacher-token', 'math', [{
+            text: 'Question',
+            options: ['A', 'B', 'C', 'D'],
+            correctIndex: 0,
+          }]),
+          (error) => {
+            assert.ok(error instanceof UserFacingError)
+            assert.equal(
+              error.message,
+              "We couldn't import these questions right now. Please try again.",
+            )
+            assert.equal(error.message.includes('sensitive backend details'), false)
+            return true
+          },
+        )
       },
     )
   })

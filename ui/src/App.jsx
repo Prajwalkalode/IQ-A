@@ -23,6 +23,7 @@ import TeacherDashboardPage from './pages/TeacherDashboardPage'
 import TeacherManageQuizPage from './pages/TeacherManageQuizPage'
 import TeacherQuizDetailsPage from './pages/TeacherQuizDetailsPage'
 import TeacherQuizQuestionsPage from './pages/TeacherQuizQuestionsPage'
+import { getInitialQuestionSelection } from './utils/quizDetails'
 
 function App() {
   const dispatch = useDispatch()
@@ -157,9 +158,21 @@ function App() {
         token={user.session.token}
         initialDraft={quizDraft}
         onLogout={handleLogout}
-        onDashboard={() => dispatch(setPage('dashboard'))}
-        onNext={(draft) => {
-          dispatch(setQuizDraft(draft))
+        onDashboard={() => {
+          dispatch(clearQuizDraft())
+          dispatch(setPage('dashboard'))
+        }}
+        onNext={(draft, importedQuestionIds) => {
+          const selectedQuestionIds = getInitialQuestionSelection(
+            importedQuestionIds,
+            draft.questionCount,
+            quizDraft?.selectedQuestionIds,
+          )
+          dispatch(setQuizDraft({
+            ...draft,
+            importedQuestionIds,
+            selectedQuestionIds,
+          }))
           dispatch(setPage('teacher-quiz-questions'))
         }}
       />

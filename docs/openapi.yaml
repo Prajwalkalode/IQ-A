@@ -1169,6 +1169,53 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /questions/bulk:
+    post:
+      tags: [Questions]
+      summary: Import questions from a CSV batch
+      description: Requires an organization administrator or teacher JWT. Product admins cannot access questions. The service validates the full batch and writes all questions atomically to the caller's organization. Creator identity is derived from the token; the topic is selected in quiz setup.
+      servers:
+        - url: https://replace-with-question-api-id.execute-api.ap-south-1.amazonaws.com
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuestionImportBatch'
+      responses:
+        '201':
+          description: All questions were imported into the question bank.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [questions]
+                properties:
+                  questions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Question'
+        '400':
+          description: Invalid topic, batch size, or question data. No questions were written.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The database transaction was canceled; no questions were written.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /questions/tags:
     get:
       tags: [Questions]
@@ -2616,6 +2663,42 @@ components:
         topic:
           type: string
           description: Optional; trimmed and lowercased by the service.
+        tags:
+          $ref: '#/components/schemas/QuestionTags'
+    QuestionImportBatch:
+      type: object
+      required: [topic, questions]
+      properties:
+        topic:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Selected quiz subject; trimmed and lowercased by the service.
+        questions:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/QuestionImportInput'
+    QuestionImportInput:
+      type: object
+      required: [text, options, correctIndex]
+      properties:
+        text:
+          type: string
+          minLength: 1
+        options:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            type: string
+            minLength: 1
+        correctIndex:
+          type: integer
+          minimum: 0
+          maximum: 3
+          description: Zero-based index of the option marked A, B, C, or D in the CSV.
         tags:
           $ref: '#/components/schemas/QuestionTags'
     QuestionUpdate:

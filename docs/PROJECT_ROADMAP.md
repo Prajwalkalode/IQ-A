@@ -554,20 +554,27 @@ decisions remain to be finalized.
 
 ### 3. Spreadsheet question import
 
-- [ ] Decide whether the first release accepts CSV only, native `.xlsx`, or
-  both; provide an Excel-compatible downloadable template.
-- [ ] Define required columns and mapping for subject, question text, answer
-  choices, and correct answer; derive creator identity from the authenticated
-  teacher, never from uploaded cells.
-- [ ] Validate file type, size, row/column limits, required values, answer
-  choice rules, and subject membership before writing questions.
-- [ ] Provide an import preview and row-level validation feedback so teachers
-  can correct errors before saving.
-- [ ] Define duplicate detection and all-or-nothing versus partial-import
-  behavior; report created and rejected rows clearly without exposing raw
-  server errors.
-- [ ] Add focused tests for valid imports, malformed rows/files, duplicate
-  questions, limits, and authorization; keep database access in repositories.
+- [x] Use CSV for the first release and provide an Excel-compatible template
+  with 10 numbered rows and the required question, four option, correct-option,
+  and optional tags columns.
+- [x] Start quiz creation with CSV download/upload; show quiz details only after
+  the file passes validation. Prefill question count from valid CSV rows, allow
+  teachers to adjust it, suggest existing subjects, and allow a new subject.
+  Derive creator and organization identity from the authenticated teacher.
+- [x] Validate `.csv` type, 1 MB file size, 100-question limit, exact headers,
+  sequential question numbers, required question/option values, A–D correct
+  options (case-insensitive), normalized optional tags, and duplicate question
+  text within the upload. Show row/field errors in a popup and do not write an
+  invalid upload.
+- [x] After quiz details are submitted, import the complete valid batch into
+  the question bank in one DynamoDB transaction before opening question
+  selection. If uploaded questions exceed quiz question count, teachers choose
+  the desired questions; if fewer, they can add bank questions.
+- [ ] Decide whether identical question text already present in the question
+  bank should block an import; currently only duplicates within one CSV upload
+  are rejected.
+- [x] Add focused parser, API, route, repository, authorization, and selection
+  tests; keep database access in the Question repository.
 
 ### 4. Question tagging and search
 

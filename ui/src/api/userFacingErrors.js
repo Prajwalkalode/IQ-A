@@ -31,6 +31,10 @@ const messages = {
     network: "We couldn't save your question right now. Please try again.",
     unexpected: "We couldn't save your question right now. Please try again.",
   },
+  questionImport: {
+    network: "We couldn't import these questions right now. Please try again.",
+    unexpected: "We couldn't import these questions right now. Please try again.",
+  },
   questionBrowse: {
     network: "We couldn't load questions right now. Please try again.",
     unexpected: "We couldn't load questions right now. Please try again.",
@@ -126,6 +130,7 @@ export function getHttpErrorMessage(operation, status) {
   if (
     (operation === 'questionList' ||
       operation === 'questionCreate' ||
+      operation === 'questionImport' ||
       operation === 'questionBrowse' ||
       operation === 'questionTagUpdate') &&
     status === 401
@@ -141,14 +146,18 @@ export function getHttpErrorMessage(operation, status) {
   if (
     (operation === 'questionList' ||
       operation === 'questionCreate' ||
+      operation === 'questionImport' ||
       operation === 'questionBrowse' ||
       operation === 'questionTagUpdate') &&
     status === 403
   ) {
     if (operation === 'questionTagUpdate') {
-      return 'Only the question creator or an organization/product admin can remove its tags.'
+      return 'Only the question creator or an organization admin can remove its tags.'
     }
     return 'Your account does not have permission to manage questions.'
+  }
+  if (operation === 'questionImport' && status === 409) {
+    return "The questions couldn't be imported as a batch. Please try again.";
   }
   if (operation === 'quizCreate' && status === 401) {
     return 'Your session has expired. Please sign in again.'

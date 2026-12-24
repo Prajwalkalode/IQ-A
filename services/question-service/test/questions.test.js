@@ -12,6 +12,7 @@ const { request, startServer } = require('../http-helper');
 const questions = [];
 let server;
 let failCount = false;
+let createManyCalls = 0;
 let nextId = 1;
 
 function matchesTopic(question, topic) {
@@ -36,6 +37,10 @@ questionRepository.create = async (data) => {
 	};
 	questions.push(question);
 	return question;
+};
+questionRepository.createMany = async (data) => {
+	createManyCalls += 1;
+	return Promise.all(data.map((question) => questionRepository.create(question)));
 };
 
 questionRepository.countByTopic = async (topic, organizationId) => {
@@ -215,6 +220,7 @@ describe('question-service HTTP routes', () => {
 		questions.length = 0;
 		nextId = 1;
 		failCount = false;
+		createManyCalls = 0;
 	});
 
 	it('creates, filters, updates, and deletes questions with owner from token', async () => {
@@ -380,6 +386,74 @@ describe('question-service HTTP routes', () => {
 		assert.deepEqual(internalAnswers.body.map(({ _id }) => _id), [
 			nimsQuestion.body._id,
 		]);
+	});
+
+	it('validates a question batch before importing it under the authenticated teacher', async () => {
+		const imported = await request(server.baseUrl, '/questions/bulk', {
+			method: 'POST',
+			token: orgOneTeacherToken,
+			body: {
+				topic: ' Math ',
+				questions: [
+					{
+						text: 'First CSV question',
+						options: ['A', 'B', 'C', 'D'],
+						correctIndex: 1,
+						tags: ['Algebra'],
+						createdBy: 'attacker@example.com',
+					},
+					{
+						text: 'Second CSV question',
+						options: ['A', 'B', 'C', 'D'],
+						correctIndex: 3,
+					},
+				],
+			},
+		});
+		assert.equal(imported.status, 201);
+		assert.equal(imported.body.questions.length, 2);
+		assert.deepEqual(imported.body.questions.map(({ text, topic, createdBy, organizationId }) => ({
+			text,
+			topic,
+			createdBy,
+			organizationId,
+		})), [
+			{
+				text: 'First CSV question',
+				topic: 'math',
+				createdBy: 'teacher@nims.com',
+				organizationId: 'nims',
+			},
+			{
+				text: 'Second CSV question',
+				topic: 'math',
+				createdBy: 'teacher@nims.com',
+				organizationId: 'nims',
+			},
+		]);
+
+		const invalidBatch = await request(server.baseUrl, '/questions/bulk', {
+			method: 'POST',
+			token: orgOneTeacherToken,
+			body: {
+				topic: 'math',
+				questions: [
+					{
+						text: 'Would be valid alone',
+						options: ['A', 'B', 'C', 'D'],
+						correctIndex: 0,
+					},
+					{
+						text: 'Invalid option count',
+						options: ['A', 'B', 'C'],
+						correctIndex: 0,
+					},
+				],
+			},
+		});
+		assert.equal(invalidBatch.status, 400);
+		assert.equal(createManyCalls, 1);
+		assert.equal(questions.length, 2);
 	});
 
 	it('normalizes, filters, and enforces organization-scoped question tag permissions', async () => {

@@ -509,9 +509,14 @@ candidate boundaries and design gates in
   Tags are optional and hidden until teachers open a question's tagging panel;
   creators and organization admins can remove them, and teachers can filter by
   any/all selected tags or search question text. Product admins cannot access
-  question management or tags.
-  Spreadsheet import, Docker packaging, and domain ownership verification
-  remain tracked as pending in the roadmap.
+  question management or tags. Quiz creation now starts with a downloadable
+  10-row CSV question template; teachers upload and validate questions before
+  entering quiz details. On continuing, the batch is added to the question
+  bank before question selection. CSV validation reports row-level errors, and
+  batch imports are all-or-nothing. Duplicate text within a CSV is rejected;
+  matching questions already in the bank are not currently deduplicated.
+  Docker packaging and domain ownership verification remain tracked as pending
+  in the roadmap.
 - **1.4 - Proposed:** Cross-cloud submission evaluation and student feedback
   using four Azure NestJS services, Azure Blob, and Kafka; raw submissions and
   feedback remain AWS-owned. A student-facing AWS GET service will sit behind

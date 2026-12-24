@@ -175,6 +175,7 @@ module "question_lambda" {
     "dynamodb:GetItem",
     "dynamodb:PutItem",
     "dynamodb:Scan",
+    "dynamodb:TransactWriteItems",
     "dynamodb:UpdateItem",
   ]
   environment_variables = {

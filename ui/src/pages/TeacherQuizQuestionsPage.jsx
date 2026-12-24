@@ -194,6 +194,15 @@ function TeacherQuizQuestionsPage({
                 <p className="quiz-selection-count" aria-live="polite">
                   Questions selected: {selectedQuestionIds.length}/{draft.questionCount}
                 </p>
+                {draft.importedQuestionIds?.length ? (
+                  <p className="question-helper">
+                    {draft.importedQuestionIds.length > draft.questionCount
+                      ? `${draft.importedQuestionIds.length} uploaded questions are in your question bank. Select ${draft.questionCount} for this quiz.`
+                      : draft.importedQuestionIds.length < draft.questionCount
+                        ? `${draft.importedQuestionIds.length} uploaded questions are selected. Add ${draft.questionCount - draft.importedQuestionIds.length} more from your question bank.`
+                        : 'Your uploaded questions are selected. You can change the selection before creating the quiz.'}
+                  </p>
+                ) : null}
               </div>
 
               <QuestionSearchFilters
