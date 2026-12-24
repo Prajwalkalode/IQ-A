@@ -32,6 +32,7 @@ jobs:
     env:
       AWS_REGION: ap-south-1
       DYNAMODB_BACKUP_BUCKET: ${{ vars.DYNAMODB_BACKUP_BUCKET || secrets.DYNAMODB_BACKUP_BUCKET }}
+      CONTAINER_IMAGE_TAG: sha-${{ github.sha }}-${{ github.run_attempt }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -65,44 +66,132 @@ jobs:
         working-directory: terraform
         run: terraform init -input=false -lockfile=readonly
 
-      - name: Plan infrastructure
-        working-directory: terraform
-        run: terraform plan -input=false -out="$RUNNER_TEMP/terraform.tfplan"
-
-      - name: Apply infrastructure
-        working-directory: terraform
-        run: terraform apply -input=false "$RUNNER_TEMP/terraform.tfplan"
-
-      - name: Package service artifacts
+      - name: Create ECR repositories
         run: |
           set -euo pipefail
 
-          deployment_dir="$RUNNER_TEMP/iq-a-lambda-packages"
-          mkdir -p "$deployment_dir"
+          terraform -chdir=terraform apply \
+            -input=false \
+            -auto-approve \
+            -target=aws_ecr_repository.services \
+            -var="container_image_tag=$CONTAINER_IMAGE_TAG"
+
+      - name: Capture current container images for rollback
+        run: |
+          set -euo pipefail
+
+          rollback_file="$RUNNER_TEMP/iq-a-image-rollback.json"
+          printf '{}' > "$rollback_file"
+          if terraform -chdir=terraform output -json container_lambda_function_names > "$RUNNER_TEMP/container-lambda-names.json" 2>/dev/null; then
+            for service in identity question quiz submission; do
+              function_name="$(jq -r --arg service "$service" '.[$service] // empty' "$RUNNER_TEMP/container-lambda-names.json")"
+              if [[ -z "$function_name" ]]; then
+                continue
+              fi
+              image_uri="$(aws lambda get-function \
+                --function-name "$function_name" \
+                --query 'Code.ImageUri' \
+                --output text)"
+              if [[ "$image_uri" == "None" || "$image_uri" == "null" ]]; then
+                image_uri=""
+              fi
+              jq --arg service "$service" --arg image_uri "$image_uri" \
+                '. + {($service): $image_uri}' \
+                "$rollback_file" > "$rollback_file.tmp"
+              mv "$rollback_file.tmp" "$rollback_file"
+            done
+          fi
+          echo "IMAGE_ROLLBACK_FILE=$rollback_file" >> "$GITHUB_ENV"
+
+      - name: Log in to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build Lambda container images
+        run: |
+          set -euo pipefail
 
           for service in identity question quiz submission; do
-            service_dir="services/${service}-service"
-            npm ci --omit=dev --prefix "$service_dir"
-            (
-              cd "$service_dir"
-              zip -qr "$deployment_dir/${service}.zip" src node_modules package.json
-            )
+            docker build \
+              --platform linux/amd64 \
+              --tag "iq-a/${service}:${CONTAINER_IMAGE_TAG}" \
+              "services/${service}-service"
           done
 
+      - name: Scan identity image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: "iq-a/identity:${{ env.CONTAINER_IMAGE_TAG }}"
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
+      - name: Scan question image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: "iq-a/question:${{ env.CONTAINER_IMAGE_TAG }}"
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
+      - name: Scan quiz image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: "iq-a/quiz:${{ env.CONTAINER_IMAGE_TAG }}"
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
+      - name: Scan submission image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: "iq-a/submission:${{ env.CONTAINER_IMAGE_TAG }}"
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
+      - name: Publish immutable service images
+        run: |
+          set -euo pipefail
+
+          repositories="$(terraform -chdir=terraform output -json container_image_repository_urls)"
+          for service in identity question quiz submission; do
+            repository="$(jq -r --arg service "$service" '.[$service]' <<< "$repositories")"
+            image_uri="${repository}:${CONTAINER_IMAGE_TAG}"
+            docker tag "iq-a/${service}:${CONTAINER_IMAGE_TAG}" "$image_uri"
+            docker push "$image_uri"
+          done
+
+      - name: Plan infrastructure and Lambda container deployment
+        working-directory: terraform
+        run: terraform plan -input=false -var="container_image_tag=$CONTAINER_IMAGE_TAG" -out="$RUNNER_TEMP/terraform.tfplan"
+
+      - name: Apply infrastructure and route API to container Lambdas
+        id: terraform_apply
+        working-directory: terraform
+        run: terraform apply -input=false "$RUNNER_TEMP/terraform.tfplan"
+
       - name: Configure Lambda application secrets
+        id: configure_lambda_secrets
         env:
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
           INTERNAL_API_KEY: ${{ secrets.INTERNAL_API_KEY }}
         run: |
           set -euo pipefail
 
-          deployment_dir="$RUNNER_TEMP/iq-a-lambda-packages"
           refresh_tokens_table="$(terraform -chdir=terraform output -raw identity_refresh_tokens_table_name)"
           for service in identity question quiz submission; do
             function_name="$(terraform -chdir=terraform output -raw "${service}_lambda_function_name")"
-            current_env="$deployment_dir/${service}-current.json"
-            merged_env="$deployment_dir/${service}-merged.json"
-            lambda_env="$deployment_dir/${service}-environment.json"
+            current_env="$RUNNER_TEMP/${service}-current.json"
+            merged_env="$RUNNER_TEMP/${service}-merged.json"
+            lambda_env="$RUNNER_TEMP/${service}-environment.json"
 
             aws lambda get-function-configuration \
               --function-name "$function_name" \
@@ -127,20 +216,23 @@ jobs:
             aws lambda wait function-updated --function-name "$function_name"
           done
 
-      - name: Deploy service packages
+      - name: Deploy service container images
+        id: deploy_service_images
         run: |
           set -euo pipefail
 
-          deployment_dir="$RUNNER_TEMP/iq-a-lambda-packages"
+          repositories="$(terraform -chdir=terraform output -json container_image_repository_urls)"
           for service in identity question quiz submission; do
             function_name="$(terraform -chdir=terraform output -raw "${service}_lambda_function_name")"
+            repository="$(jq -r --arg service "$service" '.[$service]' <<< "$repositories")"
             aws lambda update-function-code \
               --function-name "$function_name" \
-              --zip-file "fileb://$deployment_dir/${service}.zip" > /dev/null
+              --image-uri "${repository}:${CONTAINER_IMAGE_TAG}" > /dev/null
             aws lambda wait function-updated --function-name "$function_name"
           done
 
       - name: Smoke test common API Gateway routes
+        id: smoke_routes
         run: |
           set -euo pipefail
 
@@ -177,6 +269,33 @@ jobs:
             exit 1
           fi
           echo "identity refresh-token storage and route passed"
+
+      - name: Roll back service image deployment after failed checks
+        if: ${{ failure() && (steps.terraform_apply.outcome == 'failure' || steps.configure_lambda_secrets.outcome == 'failure' || steps.deploy_service_images.outcome == 'failure' || steps.smoke_routes.outcome == 'failure') }}
+        run: |
+          set -euo pipefail
+
+          rollback_file="${IMAGE_ROLLBACK_FILE:?Missing captured image rollback data}"
+          previous_image_count="$(jq '[.[] | select(length > 0)] | length' "$rollback_file")"
+          if [[ "$previous_image_count" == "4" ]]; then
+            function_names="$(terraform -chdir=terraform output -json container_lambda_function_names)"
+            for service in identity question quiz submission; do
+              function_name="$(jq -r --arg service "$service" '.[$service]' <<< "$function_names")"
+              image_uri="$(jq -r --arg service "$service" '.[$service]' "$rollback_file")"
+              aws lambda update-function-code \
+                --function-name "$function_name" \
+                --image-uri "$image_uri" > /dev/null
+              aws lambda wait function-updated --function-name "$function_name"
+            done
+            echo "Restored the previously deployed container image tags." >> "$GITHUB_STEP_SUMMARY"
+          else
+            terraform -chdir=terraform apply \
+              -input=false \
+              -auto-approve \
+              -var="container_image_tag=$CONTAINER_IMAGE_TAG" \
+              -var="use_container_images=false"
+            echo "Routed the common API back to the retained legacy ZIP Lambdas." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Build frontend
         run: |
@@ -282,7 +401,3 @@ jobs:
         env:
           SNAPSHOT_ID: ${{ inputs.snapshot_id || 'latest' }}
         run: python .github/scripts/dynamodb_data.py reseed --snapshot-id "$SNAPSHOT_ID"
-
-      - name: Clean up deployment packages
-        if: always()
-        run: rm -rf "$RUNNER_TEMP/iq-a-lambda-packages"

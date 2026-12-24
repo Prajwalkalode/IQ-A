@@ -69,13 +69,43 @@ output "submission_table_arn" {
 }
 
 output "identity_lambda_function_name" {
-  description = "Name of the identity service Lambda function."
+  description = "Name of the active identity service Lambda function."
   value       = module.identity_lambda.function_name
 }
 
 output "identity_lambda_function_arn" {
-  description = "ARN of the identity service Lambda function."
+  description = "ARN of the active identity service Lambda function."
   value       = module.identity_lambda.function_arn
+}
+
+output "container_lambda_function_names" {
+  description = "Names of the Lambda container functions, keyed by service."
+  value = {
+    identity   = module.identity_lambda.container_function_name
+    question   = module.question_lambda.container_function_name
+    quiz       = module.quiz_lambda.container_function_name
+    submission = module.submission_lambda.container_function_name
+  }
+}
+
+output "legacy_lambda_function_names" {
+  description = "Names of the legacy ZIP Lambda functions kept for rollback."
+  value = {
+    identity   = module.identity_lambda.legacy_function_name
+    question   = module.question_lambda.legacy_function_name
+    quiz       = module.quiz_lambda.legacy_function_name
+    submission = module.submission_lambda.legacy_function_name
+  }
+}
+
+output "container_image_repository_urls" {
+  description = "ECR image repository URLs keyed by service."
+  value       = { for service, repository in aws_ecr_repository.services : service => repository.repository_url }
+}
+
+output "container_image_push_policy_arn" {
+  description = "Least-privilege IAM policy ARN for pushing service images to ECR."
+  value       = aws_iam_policy.container_image_push.arn
 }
 
 output "api_endpoint" {
@@ -99,31 +129,31 @@ output "ui_url" {
 }
 
 output "question_lambda_function_name" {
-  description = "Name of the question service Lambda function."
+  description = "Name of the active question service Lambda function."
   value       = module.question_lambda.function_name
 }
 
 output "question_lambda_function_arn" {
-  description = "ARN of the question service Lambda function."
+  description = "ARN of the active question service Lambda function."
   value       = module.question_lambda.function_arn
 }
 
 output "quiz_lambda_function_name" {
-  description = "Name of the quiz service Lambda function."
+  description = "Name of the active quiz service Lambda function."
   value       = module.quiz_lambda.function_name
 }
 
 output "quiz_lambda_function_arn" {
-  description = "ARN of the quiz service Lambda function."
+  description = "ARN of the active quiz service Lambda function."
   value       = module.quiz_lambda.function_arn
 }
 
 output "submission_lambda_function_name" {
-  description = "Name of the submission service Lambda function."
+  description = "Name of the active submission service Lambda function."
   value       = module.submission_lambda.function_name
 }
 
 output "submission_lambda_function_arn" {
-  description = "ARN of the submission service Lambda function."
+  description = "ARN of the active submission service Lambda function."
   value       = module.submission_lambda.function_arn
 }

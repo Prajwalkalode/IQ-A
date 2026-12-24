@@ -3,11 +3,12 @@ Institute Quiz - Application
 
 ## Terraform
 
-The Terraform configuration in `terraform/` provisions DynamoDB tables,
-Lambda functions, and API Gateway HTTP APIs for the identity, question, quiz,
-and submission services. It also hosts the compiled React UI in a private S3
-bucket served through CloudFront. It requires Terraform 1.11 or newer and the
-AWS provider 6.x.
+The Terraform configuration in `terraform/` provisions DynamoDB tables, ECR
+repositories, Lambda functions, and an API Gateway HTTP API for the identity,
+question, quiz, and submission services. Service Lambdas use Lambda-compatible
+container images. It also hosts the compiled React UI in a private S3 bucket
+served through CloudFront. It requires Terraform 1.11 or newer and the AWS
+provider 6.x.
 
 Terraform state is stored in the `iq-a-state-bucket` S3 bucket at
 `iq-a/terraform.tfstate`, with S3 lockfile locking enabled. Keep this bucket
@@ -18,13 +19,25 @@ development, set `AWS_PROFILE=iq-a`.
 ```powershell
 cd terraform
 terraform init
-terraform apply
 ```
 
-To remove the application stack, including its DynamoDB tables and hosted UI:
+Use the manually triggered **Deploy project** workflow to build, scan, and push
+the four immutable images before Terraform creates or updates the image-based
+Lambda functions. Direct `terraform apply` requires all four images to already
+exist in ECR and a `container_image_tag` in the
+`sha-<40-character-commit>-<run-attempt>` format. Terraform outputs
+`container_image_push_policy_arn`, a least-privilege policy for publishing to
+the four repositories; attach it to the deployment identity after the initial
+infrastructure deployment. The deployment identity still needs the Terraform,
+Lambda, API Gateway, DynamoDB, S3, CloudFront, and IAM permissions described
+below.
+
+To remove the application stack, including its ECR repositories, DynamoDB
+tables, and hosted UI:
 
 ```powershell
-terraform destroy
+$imageTag = "sha-$(git rev-parse HEAD)-1"
+terraform destroy -var="container_image_tag=$imageTag"
 ```
 
 This destroys the application stack, including its tables and data, UI bucket,
@@ -35,10 +48,13 @@ The root configuration defaults `project_name` to `quiz-app` and
 `environment` to `dev`; the AWS region is `ap-south-1`.
 
 The manually triggered GitHub Actions workflow in
-`.github/workflows/deploy-project.yml` validates the project, applies
-infrastructure, packages and deploys the services, builds and publishes the
-UI, and smoke-tests both APIs and the hosted frontend. Its run summary shows
-the CloudFront URL. Configure these GitHub Actions secrets:
+`.github/workflows/deploy-project.yml` validates the project, builds and scans
+the four Lambda container images, publishes immutable ECR tags, applies
+infrastructure, deploys the services, builds and publishes the UI, and
+smoke-tests the API and hosted frontend. It keeps the existing ZIP Lambdas as
+rollback targets; setting Terraform's `use_container_images` to `false` routes
+the common API back to them. Its run summary shows the CloudFront URL.
+Configure these GitHub Actions secrets:
 
 - `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for the deployment IAM user.
 - `JWT_SECRET` and `INTERNAL_API_KEY` for application authentication.
@@ -46,21 +62,46 @@ the CloudFront URL. Configure these GitHub Actions secrets:
 The deployment IAM user also needs CloudFront distribution and origin-access
 control permissions, including `cloudfront:CreateOriginAccessControl`, plus
 invalidation permissions and S3 bucket configuration/object upload/delete
-permissions for the Terraform-managed UI bucket.
+permissions for the Terraform-managed UI bucket. The first deployment also
+needs permission to create the ECR repositories and their policies; thereafter
+the published ECR push policy can be attached to the deployment identity for
+scoped image publishing.
 The UI bucket is a third, Terraform-managed bucket; it is created when the
 manual deployment workflow is run. The state and external backup buckets remain
 separate and survive project destruction.
 
 Static AWS access keys are long-lived credentials. Keep the deployment user
-dedicated to this repository and rotate its keys periodically.
-Terraform also maintains descriptive text for each service Lambda; the next
-Terraform apply updates the placeholder descriptions shown in the AWS console.
+dedicated to this repository and rotate its keys periodically. Terraform
+maintains descriptive text for both the container and legacy ZIP service
+Lambdas.
 
 The manually triggered `.github/workflows/destroy-project.yml` workflow
 requires selecting `destroy` to confirm removal. It deletes the project
-infrastructure, including DynamoDB tables and their data, but leaves the
-separate Terraform state bucket in place. Configure the GitHub `destroy`
+infrastructure, including ECR images, DynamoDB tables and their data, but
+leaves the separate Terraform state bucket in place. Configure the GitHub `destroy`
 environment with any desired branch restrictions or approval requirements.
+
+## Local Docker Compose
+
+The root `compose.yaml` builds and runs all four services using their
+Lambda-compatible images, with `local-server.js` as the local entry point.
+Install Docker Desktop, then in PowerShell:
+
+```powershell
+Copy-Item compose.env.example compose.env
+# Edit compose.env: set AWS_PROFILE, AWS_CONFIG_DIR, and local-only secrets.
+# For an SSO profile, authenticate first: aws sso login --profile <profile>
+docker compose --env-file compose.env up --build -d
+docker compose --env-file compose.env ps
+```
+
+Set `AWS_CONFIG_DIR` to the host AWS configuration directory (for example
+`C:/Users/<you>/.aws`) and `AWS_PROFILE` to a profile with access to the
+development DynamoDB tables named in `compose.env`. Compose mounts that
+directory read-only; it does not start a local DynamoDB emulator and requests
+will use the configured AWS account. Keep it pointed at development data.
+The services bind only to localhost on ports 4001–4004 and have `/health`
+checks. Stop the stack with `docker compose --env-file compose.env down`.
 
 ## DynamoDB backup and restore
 
@@ -137,13 +178,14 @@ chain; set `AWS_PROFILE` for local development.
 ## Identity service
 
 The identity service uses DynamoDB tables provisioned by the Terraform
-identity module. Configure `AWS_REGION`, `USERS_TABLE`,
-`REFRESH_TOKENS_TABLE`, and `ORGANIZATION_GROUPS_TABLE` in the service
+identity module. Configure `AWS_REGION`, `USERS_TABLE`, `REFRESH_TOKENS_TABLE`,
+`ORGANIZATIONS_TABLE`, and `ORGANIZATION_GROUPS_TABLE` in the service
 environment. With the default Terraform variables, these tables are
-`quiz-app-dev-users`, `quiz-app-dev-refresh-tokens`, and
-`quiz-app-dev-organization-groups`. The AWS SDK uses its default credential
-provider chain; copy `services/identity-service/.env.example` to `.env` and set
-`AWS_PROFILE` for local development.
+`quiz-app-dev-users`, `quiz-app-dev-refresh-tokens`,
+`quiz-app-dev-organizations`, and `quiz-app-dev-organization-groups`. The AWS
+SDK uses its default credential provider chain; copy
+`services/identity-service/.env.example` to `.env` and set `AWS_PROFILE` for
+local development.
 
 The identity API issues a one-hour JWT access token and a rotating refresh
 credential with a 30-day absolute lifetime. `POST /auth/refresh` atomically
@@ -162,24 +204,22 @@ refresh attempts and replace both returned tokens together.
 ## Running services on AWS Lambda
 
 Each service exports an API Gateway-compatible Lambda handler from
-`src/handler.js`. When configuring a Lambda function, use the service directory
-as the deployment package root and set the handler to `src/handler.handler`.
-Use an API Gateway HTTP API (payload format 2.0) and grant the Lambda execution
-role access to that service's DynamoDB tables. For local development, continue
-to run `npm start`; it starts the Express app from `src/app.js` using
+`src/handler.js`. Its Dockerfile uses the AWS Lambda Node.js 26 base image and
+sets `src/handler.handler` as the image command. For local development,
+`compose.yaml` overrides the entry point to run the Express app from
 `local-server.js`.
 
-The Terraform root creates one Lambda function per service, with names
-`quiz-app-dev-identity`, `quiz-app-dev-question`, `quiz-app-dev-quiz`, and
-`quiz-app-dev-submission` by default. These functions initially contain a
-placeholder handler that returns HTTP 503 until the deployment pipeline uploads
-the service package. Terraform outputs each function's name and ARN for use by
-that pipeline; Terraform ignores later package changes so it will not overwrite
-code deployed by the pipeline. It also ignores subsequent Lambda environment
-changes so the workflow can inject application secrets without storing them in
-Terraform state. The functions have CloudWatch Logs access and DynamoDB access
-limited to their service tables. The quiz and submission functions also have
-narrowly scoped SSM access to the service URL parameters they need.
+The Terraform root retains ZIP functions named `quiz-app-dev-identity`,
+`quiz-app-dev-question`, `quiz-app-dev-quiz`, and
+`quiz-app-dev-submission` as rollback targets, and adds image functions with a
+`-container` suffix. The common API routes to the image functions by default.
+Terraform provisions encrypted, immutable ECR repositories, scans images on
+push, and retains up to 30 `sha-` deployment tags per repository. The deploy
+workflow injects application secrets directly into Lambda after Terraform
+applies, without storing those values in Terraform state. Both function types
+have CloudWatch Logs access and DynamoDB access limited to their service
+tables. The quiz and submission functions also have narrowly scoped SSM access
+to the service URL parameters they need.
 
 Terraform provisions one common API Gateway HTTP API and routes the existing
 `/auth`, `/questions`, `/quiz`, and `/submissions` paths directly to their
@@ -445,6 +485,10 @@ candidate boundaries and design gates in
   work. Organization-domain ownership verification is deferred to future
   work. The existing Identity service remains the authentication boundary;
   provider migration is not a current 1.3 requirement.
+  Lambda-compatible Dockerfiles, local Compose, Terraform ECR/Lambda support,
+  and CI build/scan/deploy workflows are implemented. Compose configuration
+  and Terraform validation pass; Docker image builds and AWS deployment,
+  health, rollback, and quiz-flow verification remain pending.
   The 1.3 role model gives the product `admin` platform-wide setup authority,
   `org_admin` full authority inside one organization, `org_manager` teacher/
   student account management, `teacher` question/quiz management, and `student`

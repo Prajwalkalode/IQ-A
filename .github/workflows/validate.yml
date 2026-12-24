@@ -47,6 +47,38 @@ jobs:
       - name: Run tests
         run: npm test
 
+  container-images:
+    name: Build and scan ${{ matrix.service }} image
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - identity
+          - question
+          - quiz
+          - submission
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build Lambda container image
+        run: |
+          docker build \
+            --platform linux/amd64 \
+            --tag "iq-a/${{ matrix.service }}:${{ github.sha }}" \
+            "services/${{ matrix.service }}-service"
+
+      - name: Scan image for vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: "iq-a/${{ matrix.service }}:${{ github.sha }}"
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
   frontend:
     name: Validate frontend
     runs-on: ubuntu-latest
