@@ -1064,7 +1064,7 @@ paths:
     get:
       tags: [Questions]
       summary: List questions
-      description: Requires an administrator or teacher JWT.
+      description: Requires an organization administrator or teacher JWT. Product admins cannot access questions.
       servers:
         - url: https://replace-with-question-api-id.execute-api.ap-south-1.amazonaws.com
       security:
@@ -1089,6 +1089,33 @@ paths:
           description: Optional topic filter; trimmed and lowercased by the service.
           schema:
             type: string
+        - name: search
+          in: query
+          description: Case-insensitive substring match against question text.
+          schema:
+            type: string
+            maxLength: 200
+        - name: tags
+          in: query
+          description: Repeat for multiple normalized tags to match.
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 10
+            uniqueItems: true
+            items:
+              type: string
+              minLength: 1
+              maxLength: 40
+              pattern: '^[a-zA-Z0-9][a-zA-Z0-9 _.+#-]*$'
+        - name: tagMatch
+          in: query
+          description: Use any (OR) or all (AND) when multiple tags are selected.
+          schema:
+            type: string
+            enum: [any, all]
+            default: any
       responses:
         '200':
           description: Page of questions and total matching count.
@@ -1097,7 +1124,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/QuestionPage'
         '400':
-          description: Page and limit must be positive integers.
+          description: Invalid pagination, search, or tag filters.
           content:
             application/json:
               schema:
@@ -1111,7 +1138,7 @@ paths:
     post:
       tags: [Questions]
       summary: Create a question
-      description: Requires an administrator or teacher JWT. The creator is taken from the token.
+      description: Requires an organization administrator or teacher JWT. Product admins cannot access questions; the creator is taken from the token.
       servers:
         - url: https://replace-with-question-api-id.execute-api.ap-south-1.amazonaws.com
       security:
@@ -1142,6 +1169,39 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /questions/tags:
+    get:
+      tags: [Questions]
+      summary: List tags available for filtering
+      description: Requires an organization administrator or teacher JWT. Product admins cannot access questions. Results are scoped to the caller's organization; an optional topic limits the facets to that subject.
+      servers:
+        - url: https://replace-with-question-api-id.execute-api.ap-south-1.amazonaws.com
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: topic
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Unique normalized tags available within the scope.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tags]
+                properties:
+                  tags:
+                    type: array
+                    items:
+                      type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /questions/internal/random:
     get:
       tags: [Questions]
@@ -1300,6 +1360,65 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /questions/{id}/tags:
+    put:
+      tags: [Questions]
+      summary: Replace a question's tags
+      description: Requires an organization administrator or teacher JWT; product admins cannot access questions or tags. A question's creator may add or remove tags. Other authorized teachers may add tags but cannot remove them. Organization admins may also remove tags. Updates are organization-scoped and use optimistic concurrency.
+      servers:
+        - url: https://replace-with-question-api-id.execute-api.ap-south-1.amazonaws.com
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 24-character hexadecimal question ID.
+          schema:
+            type: string
+            pattern: '^[a-fA-F0-9]{24}$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuestionTagsUpdate'
+      responses:
+        '200':
+          description: Updated question tags.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Question'
+        '400':
+          description: Invalid question ID or tag data.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: The caller lacks question-management access or permission to remove tags.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Question not found in the caller's scope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The question changed while the tags were being edited.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /questions/{id}:
     parameters:
       - name: id
@@ -1312,6 +1431,7 @@ paths:
     get:
       tags: [Questions]
       summary: Get a question by ID
+      description: Requires an organization administrator or teacher JWT. Product admins cannot access questions.
       servers:
         - url: https://replace-with-question-api-id.execute-api.ap-south-1.amazonaws.com
       security:
@@ -1344,7 +1464,7 @@ paths:
     put:
       tags: [Questions]
       summary: Update a question
-      description: Requires an administrator or teacher JWT. Only supplied fields are updated; `createdBy` cannot be changed. An empty object is valid and leaves question content unchanged.
+      description: Requires an organization administrator or teacher JWT. Product admins cannot access questions. Only supplied fields are updated; `createdBy` cannot be changed. An empty object is valid and leaves question content unchanged.
       servers:
         - url: https://replace-with-question-api-id.execute-api.ap-south-1.amazonaws.com
       security:
@@ -1382,6 +1502,7 @@ paths:
     delete:
       tags: [Questions]
       summary: Delete a question
+      description: Requires an organization administrator or teacher JWT. Product admins cannot access questions.
       servers:
         - url: https://replace-with-question-api-id.execute-api.ap-south-1.amazonaws.com
       security:
@@ -2495,6 +2616,8 @@ components:
         topic:
           type: string
           description: Optional; trimmed and lowercased by the service.
+        tags:
+          $ref: '#/components/schemas/QuestionTags'
     QuestionUpdate:
       type: object
       properties:
@@ -2514,6 +2637,24 @@ components:
             - type: string
         topic:
           type: string
+        tags:
+          $ref: '#/components/schemas/QuestionTags'
+    QuestionTagsUpdate:
+      type: object
+      required: [tags]
+      properties:
+        tags:
+          $ref: '#/components/schemas/QuestionTags'
+    QuestionTags:
+      type: array
+      maxItems: 10
+      uniqueItems: true
+      description: Optional tags normalized to lowercase with collapsed whitespace. Tags may use letters, numbers, spaces, underscores, periods, plus signs, hashes, and hyphens. Existing questions remain untagged until a teacher adds tags.
+      items:
+        type: string
+        minLength: 1
+        maxLength: 40
+        pattern: '^[a-zA-Z0-9][a-zA-Z0-9 _.+#-]*$'
     Question:
       type: object
       required: [_id, text, options, correctIndex, createdBy, createdAt, updatedAt]
@@ -2532,6 +2673,8 @@ components:
           minimum: 0
         topic:
           type: string
+        tags:
+          $ref: '#/components/schemas/QuestionTags'
         createdBy:
           type: string
         createdAt:

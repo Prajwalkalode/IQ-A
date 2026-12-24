@@ -33,6 +33,7 @@ describe('question repository', () => {
 			options: [' A ', 'B'],
 			correctIndex: '0',
 			topic: ' Math ',
+			tags: [' Algebra ', 'core   skills'],
 			createdBy: 'teacher@example.com',
 			createdByName: '  Question Teacher  ',
 		});
@@ -42,6 +43,7 @@ describe('question repository', () => {
 		assert.deepEqual(question.options, ['A', 'B']);
 		assert.equal(question.correctIndex, 0);
 		assert.equal(question.topic, 'math');
+		assert.deepEqual(question.tags, ['algebra', 'core skills']);
 		assert.equal(question.createdByName, 'Question Teacher');
 		assert.equal(question._id, input.Item.questionId);
 		assert.equal(typeof question.createdAt, 'string');
@@ -63,6 +65,62 @@ describe('question repository', () => {
 			}),
 		);
 		assert.equal(documentClientMock.commandCalls(PutCommand).length, 0);
+	});
+
+	it('filters question pages by case-insensitive text and any/all normalized tags', async () => {
+		documentClientMock.on(ScanCommand).resolves({
+			Items: [
+				{
+					questionId: '1',
+					text: 'Linear algebra',
+					tags: ['algebra', 'core'],
+					createdAt: '2025-01-03',
+				},
+				{
+					questionId: '2',
+					text: 'Linear geometry',
+					tags: ['geometry'],
+					createdAt: '2025-01-02',
+				},
+				{
+					questionId: '3',
+					text: 'Linear mix',
+					tags: ['algebra', 'geometry'],
+					createdAt: '2025-01-01',
+				},
+			],
+		});
+
+		const any = await questionRepository.list({
+			search: 'LINEAR',
+			tags: ['algebra', 'geometry'],
+			tagMatch: 'any',
+			page: 1,
+			limit: 10,
+		});
+		assert.equal(any.total, 3);
+		const all = await questionRepository.list({
+			search: 'linear',
+			tags: ['algebra', 'geometry'],
+			tagMatch: 'all',
+			page: 1,
+			limit: 10,
+		});
+		assert.deepEqual(all.questions.map(({ _id }) => _id), ['3']);
+		assert.equal(all.total, 1);
+	});
+
+	it('lists unique tags using tenant and subject-scoped consistent scans', async () => {
+		documentClientMock.on(ScanCommand).resolves({
+			Items: [
+				{ questionId: '1', topic: 'math', organizationId: 'nims', tags: ['algebra', 'core'] },
+				{ questionId: '2', topic: 'math', organizationId: 'nims', tags: ['core'] },
+			],
+		});
+		assert.deepEqual(await questionRepository.listTags('nims', 'math'), ['algebra', 'core']);
+		const input = documentClientMock.commandCalls(ScanCommand)[0].args[0].input;
+		assert.equal(input.ConsistentRead, true);
+		assert.equal(input.FilterExpression, '#topic = :topic AND #organizationId = :organizationId');
 	});
 
 	it('reads by id consistently and maps the DynamoDB key to the API id', async () => {
@@ -196,6 +254,33 @@ describe('question repository', () => {
 		assert.equal(input.ExpressionAttributeNames['#field3'], 'topic');
 		assert.equal(input.ExpressionAttributeNames['#updatedAt'], 'updatedAt');
 		assert.equal(input.ExpressionAttributeNames['#version'], '__v');
+	});
+
+	it('updates tags with optimistic version and organization conditions', async () => {
+		documentClientMock.on(UpdateCommand).resolves({
+			Attributes: {
+				questionId: 'a'.repeat(24),
+				tags: ['algebra'],
+				__v: 1,
+			},
+		});
+		const updated = await questionRepository.updateTags(
+			'a'.repeat(24),
+			[' Algebra '],
+			'nims',
+			0,
+		);
+		assert.deepEqual(updated.tags, ['algebra']);
+		const input = documentClientMock.commandCalls(UpdateCommand)[0].args[0].input;
+		assert.equal(
+			input.ConditionExpression,
+			'attribute_exists(#questionId) AND #organizationId = :organizationId AND #version = :expectedVersion',
+		);
+		assert.equal(input.ExpressionAttributeNames['#tags'], 'tags');
+		assert.equal(input.ExpressionAttributeNames['#updatedAt'], 'updatedAt');
+		assert.equal(input.ExpressionAttributeNames['#version'], '__v');
+		assert.equal(input.ExpressionAttributeValues[':expectedVersion'], 0);
+		assert.match(input.UpdateExpression, /#version = if_not_exists/);
 	});
 
 	it('conditionally deletes a question and returns the removed item', async () => {

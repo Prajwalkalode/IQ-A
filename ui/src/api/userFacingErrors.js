@@ -35,6 +35,10 @@ const messages = {
     network: "We couldn't load questions right now. Please try again.",
     unexpected: "We couldn't load questions right now. Please try again.",
   },
+  questionTagUpdate: {
+    network: "We couldn't update question tags right now. Please try again.",
+    unexpected: "We couldn't update question tags right now. Please try again.",
+  },
   studentList: {
     network: "We couldn't load the student list right now. Please try again.",
     unexpected: "We couldn't load the student list right now. Please try again.",
@@ -122,7 +126,8 @@ export function getHttpErrorMessage(operation, status) {
   if (
     (operation === 'questionList' ||
       operation === 'questionCreate' ||
-      operation === 'questionBrowse') &&
+      operation === 'questionBrowse' ||
+      operation === 'questionTagUpdate') &&
     status === 401
   ) {
     return 'Your session has expired. Please sign in again.'
@@ -136,9 +141,13 @@ export function getHttpErrorMessage(operation, status) {
   if (
     (operation === 'questionList' ||
       operation === 'questionCreate' ||
-      operation === 'questionBrowse') &&
+      operation === 'questionBrowse' ||
+      operation === 'questionTagUpdate') &&
     status === 403
   ) {
+    if (operation === 'questionTagUpdate') {
+      return 'Only the question creator or an organization/product admin can remove its tags.'
+    }
     return 'Your account does not have permission to manage questions.'
   }
   if (operation === 'quizCreate' && status === 401) {
@@ -185,6 +194,12 @@ export function getHttpErrorMessage(operation, status) {
   }
   if (operation === 'questionBrowse' && status === 400) {
     return 'We could not load questions for this subject. Please try again.'
+  }
+  if (operation === 'questionTagUpdate' && status === 409) {
+    return 'This question changed while you were editing its tags. Reload it and try again.'
+  }
+  if (operation === 'questionTagUpdate' && status === 400) {
+    return 'Use up to 10 distinct tags, with each tag no longer than 40 characters.'
   }
   if (operation === 'questionCreate' && status === 400) {
     return 'Please check the question, answers, and correct answer.'

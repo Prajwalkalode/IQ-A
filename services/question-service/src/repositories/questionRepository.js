@@ -7,7 +7,7 @@ const {
 	UpdateCommand,
 } = require('@aws-sdk/lib-dynamodb');
 const documentClient = require('./dynamoClient');
-const { questionSchema } = require('../schemas/questionSchema');
+const { questionSchema, questionTagsSchema } = require('../schemas/questionSchema');
 
 function tableName() {
 	const name = process.env.QUESTIONS_TABLE;
@@ -22,7 +22,11 @@ function toQuestion(item) {
 		return null;
 	}
 	const { questionId, ...question } = item;
-	return { ...question, _id: item._id || questionId };
+	return {
+		...question,
+		...(Array.isArray(item.tags) ? { tags: item.tags } : {}),
+		_id: item._id || questionId,
+	};
 }
 
 async function scanQuestions(topic, organizationId) {
@@ -119,13 +123,49 @@ async function findAnswersByIds(ids, organizationId) {
 		.map(({ _id, correctIndex }) => ({ _id, correctIndex }));
 }
 
-async function list({ topic, page, limit, organizationId }) {
+async function list({
+	topic,
+	search,
+	tags = [],
+	tagMatch = 'any',
+	page,
+	limit,
+	organizationId,
+}) {
 	const questions = await scanQuestions(topic, organizationId);
-	questions.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+	const normalizedSearch = search?.trim().toLowerCase();
+	const selectedTags = tags.map((tag) => tag.trim().toLowerCase());
+	const filteredQuestions = questions.filter((question) => {
+		if (normalizedSearch && !question.text.toLowerCase().includes(normalizedSearch)) {
+			return false;
+		}
+		if (selectedTags.length) {
+			const questionTags = new Set(question.tags || []);
+			const matches = tagMatch === 'all'
+				? selectedTags.every((tag) => questionTags.has(tag))
+				: selectedTags.some((tag) => questionTags.has(tag));
+			if (!matches) {
+				return false;
+			}
+		}
+		return true;
+	});
+	filteredQuestions.sort((left, right) =>
+		(right.createdAt || '').localeCompare(left.createdAt || ''),
+	);
 	return {
-		questions: questions.slice((page - 1) * limit, page * limit),
-		total: questions.length,
+		questions: filteredQuestions.slice((page - 1) * limit, page * limit),
+		total: filteredQuestions.length,
 	};
+}
+
+async function listTags(organizationId, topic) {
+	const questions = await scanQuestions(topic, organizationId);
+	return [
+		...new Set(
+			questions.flatMap((question) => question.tags || []),
+		),
+	].sort((left, right) => left.localeCompare(right));
 }
 
 async function listTopics(organizationId) {
@@ -174,6 +214,7 @@ async function update(id, updates, organizationId) {
 			? updates.correctIndex
 			: existing.correctIndex,
 		topic: Object.hasOwn(updates, 'topic') ? updates.topic : existing.topic,
+		tags: Object.hasOwn(updates, 'tags') ? updates.tags : existing.tags,
 		createdBy: existing.createdBy,
 		createdByName: existing.createdByName,
 		organizationId: existing.organizationId,
@@ -213,6 +254,57 @@ async function update(id, updates, organizationId) {
 				ConditionExpression,
 				ExpressionAttributeNames,
 				ExpressionAttributeValues,
+				ReturnValues: 'ALL_NEW',
+			}),
+		);
+		return toQuestion(result.Attributes);
+	} catch (error) {
+		if (error.name === 'ConditionalCheckFailedException') {
+			return null;
+		}
+		throw error;
+	}
+}
+
+async function updateTags(id, tags, organizationId, expectedVersion) {
+	const validatedTags = questionTagsSchema.parse(tags);
+	const ExpressionAttributeNames = {
+		'#questionId': 'questionId',
+		'#tags': 'tags',
+		'#updatedAt': 'updatedAt',
+		'#version': '__v',
+	};
+	const ExpressionAttributeValues = {
+		':tags': validatedTags,
+		':updatedAt': new Date().toISOString(),
+		':one': 1,
+	};
+	let ConditionExpression = 'attribute_exists(#questionId)';
+	if (organizationId === null) {
+		ExpressionAttributeNames['#organizationId'] = 'organizationId';
+		ConditionExpression += ' AND attribute_not_exists(#organizationId)';
+	} else if (organizationId) {
+		ExpressionAttributeNames['#organizationId'] = 'organizationId';
+		ExpressionAttributeValues[':organizationId'] = organizationId;
+		ConditionExpression += ' AND #organizationId = :organizationId';
+	}
+	if (expectedVersion === undefined) {
+		ConditionExpression += ' AND attribute_not_exists(#version)';
+	} else {
+		ExpressionAttributeValues[':expectedVersion'] = expectedVersion;
+		ConditionExpression += ' AND #version = :expectedVersion';
+	}
+
+	try {
+		const result = await documentClient.send(
+			new UpdateCommand({
+				TableName: tableName(),
+				Key: { questionId: id.toLowerCase() },
+				UpdateExpression:
+					'SET #tags = :tags, #updatedAt = :updatedAt, #version = if_not_exists(#version, :zero) + :one',
+				ConditionExpression,
+				ExpressionAttributeNames,
+				ExpressionAttributeValues: { ...ExpressionAttributeValues, ':zero': 0 },
 				ReturnValues: 'ALL_NEW',
 			}),
 		);
@@ -268,6 +360,8 @@ module.exports = {
 	findByIds,
 	findRandomByTopic,
 	list,
+	listTags,
 	listTopics,
+	updateTags,
 	update,
 };

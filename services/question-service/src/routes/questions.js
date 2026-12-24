@@ -1,7 +1,7 @@
 const express = require('express');
 const { ZodError } = require('zod');
 const questionRepository = require('../repositories/questionRepository');
-const { questionSchema } = require('../schemas/questionSchema');
+const { questionSchema, questionTagsSchema } = require('../schemas/questionSchema');
 const internalOnly = require('../middleware/internalOnly');
 const requireRole = require('../middleware/requireRole');
 const verifyToken = require('../middleware/verifyToken');
@@ -16,7 +16,7 @@ function requireOrganizationScopeForAdmins(req, res, next) {
 
 const questionManager = [
 	verifyToken,
-	requireRole('admin', 'org_admin', 'teacher'),
+	requireRole('org_admin', 'teacher'),
 	requireOrganizationScopeForAdmins,
 ];
 const questionIdPattern = /^[a-f\d]{24}$/i;
@@ -44,6 +44,15 @@ function internalOrganizationId(scope) {
 function userOrganizationScope(user) {
 	if (user.role === 'admin') return undefined;
 	return user.organizationId || null;
+}
+
+function normalizedEmail(email) {
+	return typeof email === 'string' ? email.trim().toLowerCase() : '';
+}
+
+function requestTags(value) {
+	if (value === undefined) return [];
+	return Array.isArray(value) ? value : [value];
 }
 
 router.get('/internal/random', internalOnly, async (req, res) => {
@@ -152,6 +161,23 @@ router.get('/subjects', ...questionManager, async (req, res) => {
 	}
 });
 
+router.get('/tags', ...questionManager, async (req, res) => {
+	try {
+		const topic =
+			typeof req.query.topic === 'string' && req.query.topic.trim()
+				? req.query.topic.trim().toLowerCase()
+				: undefined;
+		const tags = await questionRepository.listTags(
+			userOrganizationScope(req.user),
+			topic,
+		);
+		return res.status(200).json({ tags });
+	} catch (error) {
+		console.error('Failed to list question tags', error);
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
 router.post('/', ...questionManager, async (req, res) => {
 	try {
 		const body = req.body || {};
@@ -160,6 +186,7 @@ router.post('/', ...questionManager, async (req, res) => {
 			options: body.options,
 			correctIndex: body.correctIndex,
 			topic: body.topic,
+			tags: body.tags,
 			createdBy: req.user.email,
 			createdByName: req.user.name,
 			organizationId: req.user.organizationId,
@@ -194,8 +221,23 @@ router.get('/', ...questionManager, async (req, res) => {
 			typeof req.query.topic === 'string' && req.query.topic.trim()
 				? req.query.topic.trim().toLowerCase()
 				: undefined;
+		const search =
+			typeof req.query.search === 'string' ? req.query.search.trim() : '';
+		const tagsResult = questionTagsSchema.safeParse(requestTags(req.query.tags));
+		if (!tagsResult.success || search.length > 200) {
+			return res.status(400).json({
+				error: 'search or tags contain invalid values',
+			});
+		}
+		const tagMatch = req.query.tagMatch === undefined ? 'any' : req.query.tagMatch;
+		if (tagMatch !== 'any' && tagMatch !== 'all') {
+			return res.status(400).json({ error: 'tagMatch must be any or all' });
+		}
 		const { questions, total } = await questionRepository.list({
 			topic,
+			search,
+			tags: tagsResult.data,
+			tagMatch,
 			page,
 			limit,
 			organizationId: userOrganizationScope(req.user),
@@ -204,6 +246,63 @@ router.get('/', ...questionManager, async (req, res) => {
 		return res.status(200).json({ questions, total, page, limit });
 	} catch (error) {
 		console.error('Failed to list questions', error);
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
+router.put('/:id/tags', ...questionManager, async (req, res) => {
+	try {
+		if (!isQuestionId(req.params.id)) {
+			return res.status(400).json({ error: 'Invalid question ID' });
+		}
+
+		const parsedTags = questionTagsSchema.safeParse(req.body?.tags);
+		if (!parsedTags.success) {
+			return res.status(400).json({ error: parsedTags.error.message });
+		}
+		const organizationId = userOrganizationScope(req.user);
+		const existingQuestion = await questionRepository.findById(
+			req.params.id,
+			organizationId,
+		);
+		if (!existingQuestion) {
+			return res.status(404).json({ error: 'Question not found' });
+		}
+
+		const currentTags = existingQuestion.tags || [];
+		const nextTags = parsedTags.data;
+		const removedTags = currentTags.filter((tag) => !nextTags.includes(tag));
+		const isQuestionOwner =
+			normalizedEmail(existingQuestion.createdBy) === normalizedEmail(req.user.email);
+		const canRemoveTags = isQuestionOwner || req.user.role === 'org_admin';
+		if (removedTags.length && !canRemoveTags) {
+			return res.status(403).json({
+				error: 'Only the question creator or an organization admin can remove tags',
+			});
+		}
+
+		if (
+			currentTags.length === nextTags.length &&
+			currentTags.every((tag, index) => tag === nextTags[index])
+		) {
+			return res.status(200).json(existingQuestion);
+		}
+
+		const updatedQuestion = await questionRepository.updateTags(
+			req.params.id,
+			nextTags,
+			organizationId,
+			existingQuestion.__v,
+		);
+		if (!updatedQuestion) {
+			return res.status(409).json({ error: 'Question changed; reload and try again' });
+		}
+		return res.status(200).json(updatedQuestion);
+	} catch (error) {
+		if (error instanceof ZodError) {
+			return res.status(400).json({ error: error.message });
+		}
+		console.error('Failed to update question tags', error);
 		return res.status(500).json({ error: 'Internal server error' });
 	}
 });
@@ -259,6 +358,7 @@ router.put('/:id', ...questionManager, async (req, res) => {
 				? updates.correctIndex
 				: existingQuestion.correctIndex,
 			topic: Object.hasOwn(updates, 'topic') ? updates.topic : existingQuestion.topic,
+			tags: existingQuestion.tags || [],
 			createdBy: existingQuestion.createdBy,
 			createdByName: existingQuestion.createdByName,
 		});

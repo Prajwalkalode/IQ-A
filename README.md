@@ -504,9 +504,14 @@ candidate boundaries and design gates in
   unavailable to organization roles unless explicitly migrated. Focused
   service tests and all four service lint suites pass; UI lint, tests, and
   production build also pass. Group-based quiz assignment is a separate
-  workstream from organization-role setup and is implemented. Imports, tags/search,
-  Docker packaging, and domain ownership verification remain tracked as pending
-  in the roadmap.
+  workstream from organization-role setup and is implemented. Question tagging
+  and search are available in the question bank and quiz question pickers.
+  Tags are optional and hidden until teachers open a question's tagging panel;
+  creators and organization admins can remove them, and teachers can filter by
+  any/all selected tags or search question text. Product admins cannot access
+  question management or tags.
+  Spreadsheet import, Docker packaging, and domain ownership verification
+  remain tracked as pending in the roadmap.
 - **1.4 - Proposed:** Cross-cloud submission evaluation and student feedback
   using four Azure NestJS services, Azure Blob, and Kafka; raw submissions and
   feedback remain AWS-owned. A student-facing AWS GET service will sit behind

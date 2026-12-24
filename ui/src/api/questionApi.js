@@ -55,10 +55,24 @@ export async function getQuestionSubjects(token) {
     .sort((left, right) => left.localeCompare(right))
 }
 
-export async function getQuestions(token, { topic, page = 1, limit = 10 }) {
+export async function getQuestions(token, {
+  topic,
+  search,
+  tags = [],
+  tagMatch = 'any',
+  page = 1,
+  limit = 10,
+}) {
   const query = new URLSearchParams({ page: String(page), limit: String(limit) })
   if (typeof topic === 'string' && topic.trim()) {
     query.set('topic', topic.trim())
+  }
+  if (typeof search === 'string' && search.trim()) {
+    query.set('search', search.trim())
+  }
+  tags.forEach((tag) => query.append('tags', tag))
+  if (tags.length) {
+    query.set('tagMatch', tagMatch)
   }
   const body = await requestQuestions(
     token,
@@ -81,6 +95,30 @@ export async function getQuestions(token, { topic, page = 1, limit = 10 }) {
   return body
 }
 
+export async function getQuestionTags(token, topic) {
+  const query = new URLSearchParams()
+  if (typeof topic === 'string' && topic.trim()) {
+    query.set('topic', topic.trim())
+  }
+  const queryString = query.toString()
+  const body = await requestQuestions(
+    token,
+    { method: 'GET' },
+    'questionBrowse',
+    `/tags${queryString ? `?${queryString}` : ''}`,
+  )
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    !Array.isArray(body.tags) ||
+    body.tags.some((tag) => typeof tag !== 'string')
+  ) {
+    throw new UserFacingError(getUnexpectedResponseMessage('questionBrowse'))
+  }
+  return [...new Set(body.tags.map((tag) => tag.trim().toLowerCase()).filter(Boolean))]
+    .sort((left, right) => left.localeCompare(right))
+}
+
 export async function createQuestion(token, question) {
   return requestQuestions(
     token,
@@ -91,4 +129,26 @@ export async function createQuestion(token, question) {
     },
     'questionCreate',
   )
+}
+
+export async function updateQuestionTags(token, questionId, tags) {
+  const body = await requestQuestions(
+    token,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tags }),
+    },
+    'questionTagUpdate',
+    `/${encodeURIComponent(questionId)}/tags`,
+  )
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    body._id !== questionId ||
+    !Array.isArray(body.tags)
+  ) {
+    throw new UserFacingError(getUnexpectedResponseMessage('questionTagUpdate'))
+  }
+  return body
 }

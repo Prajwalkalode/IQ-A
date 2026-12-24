@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { apiConfig } from '../src/config.js'
-import { createQuestion, getQuestionSubjects, getQuestions } from '../src/api/questionApi.js'
+import {
+  createQuestion,
+  getQuestionSubjects,
+  getQuestions,
+  getQuestionTags,
+  updateQuestionTags,
+} from '../src/api/questionApi.js'
 import { UserFacingError } from '../src/api/userFacingErrors.js'
 
 function createResponse(status, body) {
@@ -45,6 +51,7 @@ describe('question API', () => {
       options: ['3', '4'],
       correctIndex: 1,
       topic: 'mathematics',
+      tags: ['algebra'],
     }
 
     const result = await withMockedApi(async (url, options) => {
@@ -80,10 +87,57 @@ describe('question API', () => {
         page: 2,
         limit: 10,
       })
-    }, () => getQuestions('teacher-token', { topic: 'world history', page: 2, limit: 10 }))
+    }, () => getQuestions('teacher-token', {
+      topic: 'world history',
+      search: 'Ancient',
+      tags: ['history', 'classical'],
+      tagMatch: 'all',
+      page: 2,
+      limit: 10,
+    }))
 
     assert.equal(result.total, 11)
     assert.equal(result.questions[0].options[result.questions[0].correctIndex], 'Later')
+  })
+
+  it('encodes text and any/all tag filters in question list requests', async () => {
+    await withMockedApi(async (url) => {
+      const requestUrl = new URL(url)
+      assert.equal(requestUrl.searchParams.get('search'), 'Linear algebra')
+      assert.deepEqual(requestUrl.searchParams.getAll('tags'), ['algebra', 'geometry'])
+      assert.equal(requestUrl.searchParams.get('tagMatch'), 'any')
+      return createResponse(200, {
+        questions: [],
+        total: 0,
+        page: 1,
+        limit: 10,
+      })
+    }, () => getQuestions('teacher-token', {
+      search: 'Linear algebra',
+      tags: ['algebra', 'geometry'],
+      tagMatch: 'any',
+    }))
+  })
+
+  it('loads unique normalized tags for the selected subject', async () => {
+    const tags = await withMockedApi(async (url) => {
+      const requestUrl = new URL(url)
+      assert.equal(requestUrl.pathname, '/questions/tags')
+      assert.equal(requestUrl.searchParams.get('topic'), 'math')
+      return createResponse(200, { tags: ['Algebra', ' algebra ', 'Geometry'] })
+    }, () => getQuestionTags('teacher-token', 'math'))
+    assert.deepEqual(tags, ['algebra', 'geometry'])
+  })
+
+  it('updates tags for a question with the authenticated teacher token', async () => {
+    const result = await withMockedApi(async (url, options) => {
+      assert.equal(new URL(url).pathname, '/questions/question-id/tags')
+      assert.equal(options.method, 'PUT')
+      assert.equal(options.headers.Authorization, 'Bearer teacher-token')
+      assert.deepEqual(JSON.parse(options.body), { tags: ['algebra', 'core'] })
+      return createResponse(200, { _id: 'question-id', tags: ['algebra', 'core'] })
+    }, () => updateQuestionTags('teacher-token', 'question-id', ['algebra', 'core']))
+    assert.deepEqual(result.tags, ['algebra', 'core'])
   })
 
   it('does not expose raw API errors when listing subjects fails', async () => {
