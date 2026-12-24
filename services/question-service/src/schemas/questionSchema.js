@@ -18,7 +18,7 @@ const questionTagsSchema = z
 	.max(10)
 	.refine((tags) => new Set(tags).size === tags.length, 'Tags must be unique');
 
-const questionSchema = z.object({
+const questionFields = {
 	text: z.string().trim().min(1),
 	options: z
 		.array(z.string().trim().min(1, 'Options must not be empty'))
@@ -33,7 +33,9 @@ const questionSchema = z.object({
 	createdBy: z.string().min(1),
 	createdByName: z.string().trim().min(1).optional(),
 	organizationId: z.string().trim().toLowerCase().min(1).optional(),
-}).superRefine((question, context) => {
+};
+
+function validateCorrectIndex(question, context) {
 	if (question.correctIndex < 0 || question.correctIndex >= question.options.length) {
 		context.addIssue({
 			code: 'custom',
@@ -41,6 +43,43 @@ const questionSchema = z.object({
 			message: 'correctIndex must be a valid index into options',
 		});
 	}
+}
+
+const questionSchema = z.object(questionFields).superRefine(validateCorrectIndex);
+
+const questionImportInputSchema = z.object({
+	text: questionFields.text,
+	options: z.array(z.string().trim().min(1, 'Options must not be empty')).length(4),
+	correctIndex: z.number().int().min(0).max(3),
+	tags: questionTagsSchema.default([]),
 });
 
-module.exports = { questionSchema, questionTagsSchema };
+const questionImportSchema = questionImportInputSchema.extend({
+	topic: z.string().trim().toLowerCase().min(1).max(100),
+	createdBy: questionFields.createdBy,
+	createdByName: questionFields.createdByName,
+	organizationId: questionFields.organizationId,
+});
+const questionImportBatchSchema = z
+	.array(questionImportSchema)
+	.min(1)
+	.max(100)
+	.superRefine((questions, context) => {
+		questions.forEach((question, index) => {
+			if (Buffer.byteLength(JSON.stringify(question), 'utf8') > 350_000) {
+				context.addIssue({
+					code: 'custom',
+					path: [index, 'text'],
+					message: 'A question must be smaller than 350 KB to import.',
+				});
+			}
+		});
+	});
+
+module.exports = {
+	questionImportBatchSchema,
+	questionImportInputSchema,
+	questionImportSchema,
+	questionSchema,
+	questionTagsSchema,
+};

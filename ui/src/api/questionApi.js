@@ -131,6 +131,29 @@ export async function createQuestion(token, question) {
   )
 }
 
+export async function importQuestions(token, topic, questions) {
+  const body = await requestQuestions(
+    token,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topic, questions }),
+    },
+    'questionImport',
+    '/bulk',
+  )
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    !Array.isArray(body.questions) ||
+    body.questions.length !== questions.length ||
+    body.questions.some((question) => typeof question?._id !== 'string')
+  ) {
+    throw new UserFacingError(getUnexpectedResponseMessage('questionImport'))
+  }
+  return body.questions
+}
+
 export async function updateQuestionTags(token, questionId, tags) {
   const body = await requestQuestions(
     token,

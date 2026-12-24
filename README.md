@@ -214,9 +214,10 @@ scope derived from their authenticated account; product admins must provide
 the organization ID. Public student self-signup is disabled
 (`POST /auth/signup` returns 410). Self-signup currently does not verify control
 of the submitted email domain, so registrants must only claim domains they are
-authorized to manage; domain ownership verification remains a production
-follow-up. Students can sign in with their email and password, see assigned
-tests, start/resume and submit them, view their profile, and log out. Assigned
+authorized to manage; domain ownership verification is deferred beyond the
+current 1.3 hardening scope. Students can sign in with their email and
+password, see assigned tests, start/resume and submit them, view their profile,
+and log out. Assigned
 tests and Test history open
 dedicated full-page views with their records in tables. The Results card stays
 on the dashboard and shows submissions from the last 24 hours, with scores only
@@ -365,8 +366,8 @@ Quiz service resolves current group membership through an authenticated
 internal Identity endpoint and creates the existing per-student assignment records.
 Individual assignment remains available. Adding a member does not retroactively
 assign previously assigned group quizzes, and removing a member preserves
-existing attempts. Group deadlines, secure account recovery, and a reviewed
-process for mapping unscoped legacy academic records remain planned work.
+existing attempts. Secure account recovery and a reviewed process for mapping
+unscoped legacy academic records remain future follow-up.
 
 ## Current and proposed service architecture
 
@@ -437,16 +438,13 @@ candidate boundaries and design gates in
   remains in memory while the rotating refresh token is kept in per-tab
   `sessionStorage` to restore the session after reload. API errors are mapped
   to safe, user-friendly messages.
-- **1.3 - In progress:** Organization setup and organization-scoped
-  `org_admin`/`org_manager` roles are one workstream; student groups and
-  group-based quiz assignment are a separate feature, not a role division.
-  Other priorities are spreadsheet
-  question import, question tags and pattern search in the existing-question
-  browser and quiz builder, and Dockerized services. Supporting work includes
-  secure onboarding/admin bootstrap, service-to-service security, and stronger
-  release checks. CSV versus native Excel format and the identity-provider
-  choice remain design decisions. The roadmap records current 1.2 behavior and
-  migration notes for existing accounts, quizzes, and individual assignments.
+- **1.3 - In progress:** Organization setup and scoped roles, student groups
+  and group-based assignment, optional CSV question import, and question
+  tagging/search are implemented. Docker migration is the only remaining 1.3
+  implementation. Supporting operations are not tracked as remaining 1.3
+  work. Organization-domain ownership verification is deferred to future
+  work. The existing Identity service remains the authentication boundary;
+  provider migration is not a current 1.3 requirement.
   The 1.3 role model gives the product `admin` platform-wide setup authority,
   `org_admin` full authority inside one organization, `org_manager` teacher/
   student account management, `teacher` question/quiz management, and `student`
@@ -469,9 +467,9 @@ candidate boundaries and design gates in
   creates the organization, reserves its unique domain, and creates the
   registrant as the first org admin. Public student signup is disabled, while
   existing students can still sign in and organization admins can provision
-  student accounts. Domain ownership verification is not yet required and is
-  tracked as a production follow-up. Organization admins and managers create
-  students without submitting an organization ID; the API derives it from the
+  student accounts. Domain ownership verification is deferred to future work.
+  Organization admins and managers create students without submitting an
+  organization ID; the API derives it from the
   authenticated account, while product-admin requests still require an ID.
   Administrator- and manager-provisioned accounts must change their temporary
   password at first sign-in. That token is blocked from application APIs until
@@ -484,6 +482,11 @@ candidate boundaries and design gates in
   results at a time, and search for an organization when provisioning admins.
   CI runs lint checks for all four backend services; the Identity service lint
   failure in the organization-create route has been fixed.
+  Non-forced `npm audit fix` updates were applied to all four service lockfiles;
+  all service tests and lint pass. Production dependency audits report no
+  vulnerabilities. Full audits still report two moderate dev-only findings
+  through `nodemon`/`minimatch`; clearing them requires a forced `nodemon`
+  downgrade that was not applied.
   Organization admins, managers, and teachers can create organization-scoped
   student groups and manage membership. Managers and organization admins can
   rename groups; only organization admins can delete them. Teachers can assign
@@ -509,9 +512,12 @@ candidate boundaries and design gates in
   Tags are optional and hidden until teachers open a question's tagging panel;
   creators and organization admins can remove them, and teachers can filter by
   any/all selected tags or search question text. Product admins cannot access
-  question management or tags.
-  Spreadsheet import, Docker packaging, and domain ownership verification
-  remain tracked as pending in the roadmap.
+  question management or tags. Quiz creation retains its quiz-details-first
+  flow. CSV upload is optional: teachers can continue to the question bank
+  without a file, or download a template and import validated questions before
+  selection. CSV validation reports row-level errors, and batch imports are
+  all-or-nothing. Duplicate text within a CSV is rejected; matching questions
+  already in the bank are not currently deduplicated.
 - **1.4 - Proposed:** Cross-cloud submission evaluation and student feedback
   using four Azure NestJS services, Azure Blob, and Kafka; raw submissions and
   feedback remain AWS-owned. A student-facing AWS GET service will sit behind

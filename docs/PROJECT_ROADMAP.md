@@ -357,33 +357,14 @@ See the detailed infrastructure checklist in
   can see the deployment-wide student roster. Group-level access, assignment
   deadlines, and late-submission enforcement remain deferred.
 
-### Identity provider decision (supporting 1.3 design)
+## 1.3 - Organizations, question imports, tagging, and Docker migration
 
-- Cognito was previously identified as a possible long-term provider; it is
-  not required for the three primary 1.3 priorities. The existing Identity
-  service remains the application boundary for roles and organization
-  membership.
-- [ ] Decide whether to retain the current Identity implementation or adopt
-  Cognito; do not make provider migration a prerequisite for org-scoped login
-  unless the design demonstrates that need.
-- [ ] If Cognito is selected, design and test its UI redirect/callback flow,
-  sign-in/out, recovery, and token verification through the Identity service.
-- [ ] Define which identity data belongs in Cognito and which profile,
-  organization, and role data remains in the Identity service.
-- [ ] Preserve existing accounts and test `admin`, `org_admin`,
-  `org_manager`, `teacher`, and `student` authorization claims and organization
-  scope before migration.
+**Status: In progress; Docker migration is the only remaining implementation**
 
-## 1.3 - Organizations, question imports, question tagging, and Docker
-
-**Status: In progress; five primary focus areas**
-
-The 1.3 priorities are organization setup and role-scoped accounts, group-based
-quiz assignment, spreadsheet question imports, reusable question tags and
-search, and Docker-based service packaging. Organization roles and group-based
-quiz assignment are separate workstreams: the latter is not part of the role
-responsibility model. The detailed implementation sequence and compatibility
-decisions remain to be finalized.
+Organization setup and scoped roles, group-based quiz assignment, optional CSV
+question import, and question tagging/search are implemented. Supporting
+operations are not tracked as remaining 1.3 work. Organization roles and group
+assignment remain separate workstreams.
 
 ### 1. Organization setup and org-scoped login
 
@@ -462,8 +443,6 @@ decisions remain to be finalized.
 - [x] Replace public student signup with organization self-registration that
   atomically creates the organization, reserves its unique email domain, and
   creates the registrant as the first `org_admin`.
-- [ ] Add organization/domain ownership verification before production self-
-  registration; domain verification is intentionally not required yet.
 
 #### Role responsibility matrix
 
@@ -488,8 +467,7 @@ decisions remain to be finalized.
 - [x] Disable public student signup. Organization admins and managers provision
   student accounts with temporary passwords; first sign-in requires a verified
   password change before application APIs are available. Admin-initiated
-  password resets enforce the same requirement. Secure invitation and
-  account-recovery verification remain planned.
+  password resets enforce the same requirement.
 - [x] Design org-scoped login so Identity resolves membership from the
   authenticated account record and JWT; it does not trust a client-supplied
   organization ID. Organization email domains are unique and emails remain
@@ -540,8 +518,6 @@ decisions remain to be finalized.
   UI tests, lint, and production build pass.
 - [x] Include organization groups in backup/restore workflows and continue to
   accept pre-groups snapshots without requiring or modifying the new table.
-- [ ] Decide whether to add assignment deadlines, due-date timezone, and late-
-  submission behavior; these are not part of the current group-assignment flow.
 - [x] Make existing quiz-question snapshot synchronization recoverable. Quiz
   question changes persist a canonical, versioned target before assignment
   updates; assignment writes are monotonic and idempotent. Failed PATCH
@@ -554,20 +530,25 @@ decisions remain to be finalized.
 
 ### 3. Spreadsheet question import
 
-- [ ] Decide whether the first release accepts CSV only, native `.xlsx`, or
-  both; provide an Excel-compatible downloadable template.
-- [ ] Define required columns and mapping for subject, question text, answer
-  choices, and correct answer; derive creator identity from the authenticated
-  teacher, never from uploaded cells.
-- [ ] Validate file type, size, row/column limits, required values, answer
-  choice rules, and subject membership before writing questions.
-- [ ] Provide an import preview and row-level validation feedback so teachers
-  can correct errors before saving.
-- [ ] Define duplicate detection and all-or-nothing versus partial-import
-  behavior; report created and rejected rows clearly without exposing raw
-  server errors.
-- [ ] Add focused tests for valid imports, malformed rows/files, duplicate
-  questions, limits, and authorization; keep database access in repositories.
+- [x] Use CSV for the first release and provide an Excel-compatible template
+  with 10 numbered rows and the required question, four option, correct-option,
+  and optional tags columns.
+- [x] Keep the existing quiz-details step as the normal first step and make CSV
+  optional. Teachers can continue directly to the question bank without a CSV,
+  or upload one from the details form. The template row count follows the
+  entered question count (10 when unset); suggest existing subjects and allow a
+  new subject. Derive creator and organization identity from the teacher token.
+- [x] Validate `.csv` type, 1 MB file size, 100-question limit, exact headers,
+  sequential question numbers, required question/option values, A–D correct
+  options (case-insensitive), normalized optional tags, and duplicate question
+  text within the upload. Show row/field errors in a popup and do not write an
+  invalid upload.
+- [x] After quiz details and an optional CSV are submitted, import the complete
+  valid batch into the question bank in one DynamoDB transaction before opening
+  question selection. If uploaded questions exceed quiz question count,
+  teachers choose the desired questions; if fewer, they can add bank questions.
+- [x] Add focused parser, API, route, repository, authorization, and selection
+  tests; keep database access in the Question repository.
 
 ### 4. Question tagging and search
 
@@ -603,26 +584,6 @@ decisions remain to be finalized.
 - [ ] Verify image startup, service health, rollback, and end-to-end quiz
   creation, group assignment, student attempt, and submission.
 
-These are packaging changes to the four existing services, not a plan to add
-another IQ-A microservice. ECS/Kubernetes remain future optional learning
-tracks.
-
-### Supporting 1.3 work already in the plan
-
-- [ ] Provide a controlled first-platform-admin bootstrap, then expire or
-  disable the bootstrap path.
-- [ ] Document service trust boundaries; require TLS and evaluate AWS IAM/SigV4
-  or standard signed requests to replace the shared internal API key where
-  beneficial. Include replay protection and key rotation if signing is adopted.
-- [ ] Use AWS KMS for managed key operations where required; do not add custom
-  payload encryption without a threat-model need.
-- [ ] Extend release checks beyond health routes to authenticated reads,
-  service-to-service connectivity, post-restore reads, and isolated test data.
-- [ ] Report deployment failures clearly without logging credentials or
-  sensitive records.
-- [x] Build the student history/results and teacher management screens included
-  in the 1.2 release scope.
-
 ### 1.2 baseline and migration notes
 
 - The current Identity roles are `admin`, `teacher`, and `student`; the planned
@@ -652,8 +613,14 @@ tracks.
   import and question tagging should preserve the same validation and trusted
   creator behavior.
 - Service data currently resides in DynamoDB repositories behind the common
-  API Gateway and Lambda functions. Docker work should preserve this routing
-  and service behavior unless an architecture decision changes it.
+  API Gateway and Lambda functions. If Docker packaging is pursued later, it
+  should preserve this routing and service behavior unless an architecture
+  decision changes it.
+
+## Future backlog (not part of the current 1.3 scope)
+
+- Organization email-domain ownership verification is a future production
+  follow-up and is not required for the current release.
 
 ## 1.4 - Cross-cloud quiz evaluation and feedback
 

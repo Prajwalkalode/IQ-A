@@ -4,10 +4,15 @@ const {
 	GetCommand,
 	PutCommand,
 	ScanCommand,
+	TransactWriteCommand,
 	UpdateCommand,
 } = require('@aws-sdk/lib-dynamodb');
 const documentClient = require('./dynamoClient');
-const { questionSchema, questionTagsSchema } = require('../schemas/questionSchema');
+const {
+	questionImportBatchSchema,
+	questionSchema,
+	questionTagsSchema,
+} = require('../schemas/questionSchema');
 
 function tableName() {
 	const name = process.env.QUESTIONS_TABLE;
@@ -89,6 +94,37 @@ async function create(input) {
 		}),
 	);
 	return toQuestion(question);
+}
+
+async function createMany(inputs) {
+	const data = questionImportBatchSchema.parse(inputs);
+
+	const now = new Date().toISOString();
+	const questions = data.map((questionData) => {
+		const id = randomUUID().replaceAll('-', '').slice(0, 24);
+		return {
+			_id: id,
+			questionId: id,
+			__v: 0,
+			...questionData,
+			createdAt: now,
+			updatedAt: now,
+		};
+	});
+
+	await documentClient.send(
+		new TransactWriteCommand({
+			TransactItems: questions.map((question) => ({
+				Put: {
+					TableName: tableName(),
+					Item: question,
+					ConditionExpression: 'attribute_not_exists(#questionId)',
+					ExpressionAttributeNames: { '#questionId': 'questionId' },
+				},
+			})),
+		}),
+	);
+	return questions.map(toQuestion);
 }
 
 async function countByTopic(topic, organizationId) {
@@ -354,6 +390,7 @@ async function deleteById(id, organizationId) {
 module.exports = {
 	countByTopic,
 	create,
+	createMany,
 	deleteById,
 	findAnswersByIds,
 	findById,

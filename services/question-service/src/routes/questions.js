@@ -1,7 +1,12 @@
 const express = require('express');
 const { ZodError } = require('zod');
 const questionRepository = require('../repositories/questionRepository');
-const { questionSchema, questionTagsSchema } = require('../schemas/questionSchema');
+const {
+	questionImportInputSchema,
+	questionImportSchema,
+	questionSchema,
+	questionTagsSchema,
+} = require('../schemas/questionSchema');
 const internalOnly = require('../middleware/internalOnly');
 const requireRole = require('../middleware/requireRole');
 const verifyToken = require('../middleware/verifyToken');
@@ -174,6 +179,49 @@ router.get('/tags', ...questionManager, async (req, res) => {
 		return res.status(200).json({ tags });
 	} catch (error) {
 		console.error('Failed to list question tags', error);
+		return res.status(500).json({ error: 'Internal server error' });
+	}
+});
+
+router.post('/bulk', ...questionManager, async (req, res) => {
+	try {
+		const topic =
+			typeof req.body?.topic === 'string'
+				? req.body.topic.trim().toLowerCase()
+				: '';
+		const questions = req.body?.questions;
+		if (
+			!topic ||
+			topic.length > 100 ||
+			!Array.isArray(questions) ||
+			questions.length < 1 ||
+			questions.length > 100
+		) {
+			return res.status(400).json({
+				error: 'topic and 1 to 100 questions are required',
+			});
+		}
+
+		const parsedQuestions = questions.map((question) => questionImportInputSchema.parse(question));
+		const importedQuestions = parsedQuestions.map((question) =>
+			questionImportSchema.parse({
+				...question,
+				topic,
+				createdBy: req.user.email,
+				createdByName: req.user.name,
+				organizationId: req.user.organizationId,
+			}),
+		);
+		const created = await questionRepository.createMany(importedQuestions);
+		return res.status(201).json({ questions: created });
+	} catch (error) {
+		if (error instanceof ZodError) {
+			return res.status(400).json({ error: error.message });
+		}
+		if (error.name === 'TransactionCanceledException') {
+			return res.status(409).json({ error: 'Question import could not be completed; try again' });
+		}
+		console.error('Failed to import questions', error);
 		return res.status(500).json({ error: 'Internal server error' });
 	}
 });
