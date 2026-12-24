@@ -484,6 +484,11 @@ candidate boundaries and design gates in
   results at a time, and search for an organization when provisioning admins.
   CI runs lint checks for all four backend services; the Identity service lint
   failure in the organization-create route has been fixed.
+  Non-forced `npm audit fix` updates were applied to all four service lockfiles;
+  all service tests and lint pass. Production dependency audits report no
+  vulnerabilities. Full audits still report two moderate dev-only findings
+  through `nodemon`/`minimatch`; clearing them requires a forced `nodemon`
+  downgrade that was not applied.
   Organization admins, managers, and teachers can create organization-scoped
   student groups and manage membership. Managers and organization admins can
   rename groups; only organization admins can delete them. Teachers can assign

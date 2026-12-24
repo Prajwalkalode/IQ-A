@@ -617,6 +617,9 @@ tracks.
 
 ### Supporting 1.3 work already in the plan
 
+- [x] Apply non-forced `npm audit fix` updates to all four service lockfiles;
+  service tests and lint pass. Production dependency audits report no
+  vulnerabilities.
 - [ ] Provide a controlled first-platform-admin bootstrap, then expire or
   disable the bootstrap path.
 - [ ] Document service trust boundaries; require TLS and evaluate AWS IAM/SigV4
