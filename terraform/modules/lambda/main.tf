@@ -57,6 +57,11 @@ resource "aws_iam_role_policy" "ssm" {
   })
 }
 
+moved {
+  from = aws_lambda_function.container
+  to   = aws_lambda_function.container[0]
+}
+
 resource "aws_lambda_function" "service" {
   function_name    = var.function_name
   description      = var.description
@@ -82,6 +87,36 @@ resource "aws_lambda_function" "service" {
     ignore_changes = [
       filename,
       source_code_hash,
+      environment,
+    ]
+  }
+}
+
+resource "aws_lambda_function" "container" {
+  count = var.create_container_function ? 1 : 0
+
+  function_name = "${var.function_name}-container"
+  description   = var.description
+  role          = aws_iam_role.execution.arn
+  package_type  = "Image"
+  image_uri     = var.container_image_uri
+  architectures = ["x86_64"]
+  timeout       = 30
+  memory_size   = 256
+
+  environment {
+    variables = var.environment_variables
+  }
+
+  depends_on = [
+    aws_iam_role_policy_attachment.basic_execution,
+    aws_iam_role_policy.dynamodb,
+    aws_iam_role_policy.ssm,
+  ]
+
+  lifecycle {
+    ignore_changes = [
+      image_uri,
       environment,
     ]
   }

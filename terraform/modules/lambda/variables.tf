@@ -18,6 +18,23 @@ variable "source_code_hash" {
   type        = string
 }
 
+variable "container_image_uri" {
+  description = "Immutable ECR image URI used by the Lambda container function."
+  type        = string
+}
+
+variable "create_container_function" {
+  description = "Whether to create the Lambda container function."
+  type        = bool
+  default     = true
+}
+
+variable "use_container_images" {
+  description = "Whether the public API should route to the container Lambda instead of the legacy ZIP function."
+  type        = bool
+  default     = true
+}
+
 variable "environment_variables" {
   description = "Non-secret environment variables for the function."
   type        = map(string)

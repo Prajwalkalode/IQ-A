@@ -574,15 +574,22 @@ assignment remain separate workstreams.
 
 ### 5. Dockerized services
 
-- [ ] Implement and test Dockerfiles and local Compose for all four existing
-  services.
-- [ ] Keep Lambda-compatible container images as the default deployment target
-  so the existing API Gateway and Lambda architecture is preserved; document
-  an alternative before adopting ECS or another runtime.
-- [ ] Build, scan, publish, and deploy immutable images through CI with
-  least-privilege ECR permissions and runtime-only secret injection.
-- [ ] Verify image startup, service health, rollback, and end-to-end quiz
-  creation, group assignment, student attempt, and submission.
+- [x] Add Lambda-runtime Dockerfiles and local Compose for all four services;
+  validate Compose configuration and document development AWS profile/table
+  requirements.
+- [x] Configure immutable, encrypted ECR repositories, default API routing to
+  Lambda container functions, and retained ZIP functions as rollback targets.
+  Terraform formatting and validation pass.
+- [x] Add CI image builds and vulnerability scans plus the deployment workflow
+  for image publishing, runtime secret injection, API smoke tests, and rollback.
+- [x] Make immutable ECR image tags unique across workflow runs and reruns.
+- [x] Update from the latest AL2023 repository release and remove the Lambda
+  image's bundled npm build tool; CI vulnerability validation now passes.
+- [ ] Verify the Buildx single-platform, no-attestation image format with a
+  successful Lambda deployment. The first AWS attempt rejected the manifest;
+  the initial-migration rollback now skips container-function creation and
+  returns API routing to ZIP Lambdas. Then verify Compose health checks,
+  rollback, and the end-to-end quiz flow.
 
 ### 1.2 baseline and migration notes
 
@@ -612,10 +619,9 @@ assignment remain separate workstreams.
   subject/topic, prompt, choices, correct answer, and creator metadata. Bulk
   import and question tagging should preserve the same validation and trusted
   creator behavior.
-- Service data currently resides in DynamoDB repositories behind the common
-  API Gateway and Lambda functions. If Docker packaging is pursued later, it
-  should preserve this routing and service behavior unless an architecture
-  decision changes it.
+- Service data resides in DynamoDB repositories behind the common API Gateway
+  and Lambda functions. Container packaging preserves this routing and service
+  behavior; a runtime change requires a separate architecture decision.
 
 ## Future backlog (not part of the current 1.3 scope)
 
