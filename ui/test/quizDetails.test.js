@@ -62,6 +62,7 @@ describe('quiz details draft', () => {
 
   it('preselects imported questions when they fit and preserves an edited selection', () => {
     const imported = ['question-1', 'question-2']
+    assert.deepEqual(getInitialQuestionSelection([], 2), [])
     assert.deepEqual(getInitialQuestionSelection(imported, 3), imported)
     assert.deepEqual(getInitialQuestionSelection(imported, 1), [])
     assert.deepEqual(

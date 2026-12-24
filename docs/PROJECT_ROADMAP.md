@@ -557,19 +557,20 @@ decisions remain to be finalized.
 - [x] Use CSV for the first release and provide an Excel-compatible template
   with 10 numbered rows and the required question, four option, correct-option,
   and optional tags columns.
-- [x] Start quiz creation with CSV download/upload; show quiz details only after
-  the file passes validation. Prefill question count from valid CSV rows, allow
-  teachers to adjust it, suggest existing subjects, and allow a new subject.
-  Derive creator and organization identity from the authenticated teacher.
+- [x] Keep the existing quiz-details step as the normal first step and make CSV
+  optional. Teachers can continue directly to the question bank without a CSV,
+  or upload one from the details form. The template row count follows the
+  entered question count (10 when unset); suggest existing subjects and allow a
+  new subject. Derive creator and organization identity from the teacher token.
 - [x] Validate `.csv` type, 1 MB file size, 100-question limit, exact headers,
   sequential question numbers, required question/option values, A–D correct
   options (case-insensitive), normalized optional tags, and duplicate question
   text within the upload. Show row/field errors in a popup and do not write an
   invalid upload.
-- [x] After quiz details are submitted, import the complete valid batch into
-  the question bank in one DynamoDB transaction before opening question
-  selection. If uploaded questions exceed quiz question count, teachers choose
-  the desired questions; if fewer, they can add bank questions.
+- [x] After quiz details and an optional CSV are submitted, import the complete
+  valid batch into the question bank in one DynamoDB transaction before opening
+  question selection. If uploaded questions exceed quiz question count,
+  teachers choose the desired questions; if fewer, they can add bank questions.
 - [ ] Decide whether identical question text already present in the question
   bank should block an import; currently only duplicates within one CSV upload
   are rejected.

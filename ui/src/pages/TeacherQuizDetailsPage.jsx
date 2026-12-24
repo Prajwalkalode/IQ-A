@@ -40,8 +40,7 @@ function TeacherQuizDetailsPage({
   const existingImportedIds = Array.isArray(initialDraft?.importedQuestionIds)
     ? initialDraft.importedQuestionIds
     : []
-  const hasImportedQuestions = csvQuestions !== null || existingImportedIds.length > 0
-  const importedQuestionCount = csvQuestions?.length ?? existingImportedIds.length
+  const importedQuestionCount = (csvQuestions?.length || 0) + existingImportedIds.length
 
   useEffect(() => {
     let active = true
@@ -76,7 +75,12 @@ function TeacherQuizDetailsPage({
   }
 
   const downloadTemplate = () => {
-    const blob = new Blob([createQuestionCsvTemplate()], {
+    const requestedCount = Number(form.questionCount)
+    const rowCount =
+      Number.isInteger(requestedCount) && requestedCount >= 1 && requestedCount <= 100
+        ? requestedCount
+        : 10
+    const blob = new Blob([createQuestionCsvTemplate(rowCount)], {
       type: 'text/csv;charset=utf-8',
     })
     const url = URL.createObjectURL(blob)
@@ -114,7 +118,7 @@ function TeacherQuizDetailsPage({
         setCsvQuestions(result.questions)
         setForm((current) => ({
           ...current,
-          questionCount: String(result.questions.length),
+          questionCount: current.questionCount || String(result.questions.length),
         }))
       }
     } catch {
@@ -130,7 +134,7 @@ function TeacherQuizDetailsPage({
 
   const handleSubmit = async (event) => {
     event.preventDefault()
-    if (!hasImportedQuestions || isImporting) return
+    if (isImporting) return
     const details = normalizeQuizDetails(form)
     const error = validateQuizDetails(details)
     if (error) {
@@ -141,9 +145,11 @@ function TeacherQuizDetailsPage({
     setIsImporting(true)
     setImportError('')
     try {
-      const importedIds = csvQuestions
-        ? (await importQuestions(token, details.topic, csvQuestions)).map(({ _id }) => _id)
-        : existingImportedIds
+      const importedIds = [...existingImportedIds]
+      if (csvQuestions) {
+        const newImportedQuestions = await importQuestions(token, details.topic, csvQuestions)
+        importedIds.push(...newImportedQuestions.map(({ _id }) => _id))
+      }
       await onNext(details, importedIds)
     } catch (importFailure) {
       setImportError(
@@ -185,61 +191,13 @@ function TeacherQuizDetailsPage({
 
         <section className="question-builder" aria-labelledby="quiz-details-title">
           <div className="question-builder-heading">
-            {hasImportedQuestions ? (
-              <p className="eyebrow">
-                <span className="eyebrow-dot" aria-hidden="true" />
-                Quiz setup · Step 1
-              </p>
-            ) : null}
-            {!hasImportedQuestions ? (
-              <p className="eyebrow">
-                <span className="eyebrow-dot" aria-hidden="true" />
-                Create a quiz
-              </p>
-            ) : null}
-            <h1 id="quiz-details-title">
-              {hasImportedQuestions ? 'Set up your quiz.' : 'Start with your questions.'}
-            </h1>
-            <p>
-              {hasImportedQuestions
-                ? 'Your CSV passed validation. Now enter the quiz details before selecting questions.'
-                : 'Download the CSV template, fill in your questions, then upload it to continue.'}
+            <p className="eyebrow">
+              <span className="eyebrow-dot" aria-hidden="true" />
+              Quiz setup · Step 1
             </p>
+            <h1 id="quiz-details-title">Set up your quiz.</h1>
+            <p>Choose the quiz details first. You’ll select its questions in the next step.</p>
           </div>
-
-          {!hasImportedQuestions ? (
-            <div className="question-csv-start">
-              <div className="question-csv-actions">
-                <button
-                  className="button button-secondary"
-                  type="button"
-                  onClick={downloadTemplate}
-                >
-                  Download CSV template
-                </button>
-                <label className="question-field">
-                  <span>Upload completed CSV</span>
-                  <input
-                    type="file"
-                    accept=".csv,text/csv"
-                    onChange={handleCsvUpload}
-                    disabled={isImporting}
-                  />
-                </label>
-              </div>
-              <p className="question-helper">
-                The template has 10 numbered rows. Add or remove rows as needed, keep question
-                numbers sequential, and upload no more than 100 questions (1 MB). Tags are optional
-                and comma-separated in one CSV cell.
-              </p>
-            </div>
-          ) : (
-            <p className="question-feedback question-feedback-success" role="status">
-              {csvQuestions
-                ? `CSV validated: ${importedQuestionCount} questions ready to add to your question bank.`
-                : `${importedQuestionCount} questions are already imported in your question bank.`}
-            </p>
-          )}
 
           {csvErrors.length > 0 ? (
             <div className="question-csv-modal-backdrop">
@@ -271,40 +229,42 @@ function TeacherQuizDetailsPage({
             </div>
           ) : null}
 
-          {hasImportedQuestions ? (
-            <form className="question-builder-form" onSubmit={handleSubmit}>
-              <label className="question-field">
-                <span>Quiz ID</span>
-                <input
-                  type="text"
-                  value={form.quizId}
-                  onChange={(event) => updateForm('quizId', event.target.value.toLowerCase())}
-                  minLength={3}
-                  maxLength={40}
-                  pattern="[a-z0-9]+(-[a-z0-9]+)*"
-                  title="Use 3–40 lowercase letters, numbers, and single hyphens."
-                  placeholder="e.g. biology-midterm"
-                  autoComplete="off"
-                  required
-                />
-              </label>
-              <p className="question-helper">
-                Use a unique ID with lowercase letters, numbers, and hyphens. The ID is checked when
-                the completed quiz is created.
-              </p>
+          <form className="question-builder-form" onSubmit={handleSubmit}>
+            <label className="question-field">
+              <span>Quiz ID</span>
+              <input
+                type="text"
+                value={form.quizId}
+                onChange={(event) => updateForm('quizId', event.target.value.toLowerCase())}
+                disabled={isImporting}
+                minLength={3}
+                maxLength={40}
+                pattern="[a-z0-9]+(-[a-z0-9]+)*"
+                title="Use 3–40 lowercase letters, numbers, and single hyphens."
+                placeholder="e.g. biology-midterm"
+                autoComplete="off"
+                required
+              />
+            </label>
+            <p className="question-helper">
+              Use a unique ID with lowercase letters, numbers, and hyphens. The ID is checked when
+              the completed quiz is created.
+            </p>
 
-              <label className="question-field">
-                <span>Number of questions in the quiz</span>
-                <input
-                  type="number"
-                  value={form.questionCount}
-                  onChange={(event) => updateForm('questionCount', event.target.value)}
-                  min="1"
-                  max="100"
-                  step="1"
-                  required
-                />
-              </label>
+            <label className="question-field">
+              <span>Number of questions</span>
+              <input
+                type="number"
+                value={form.questionCount}
+                onChange={(event) => updateForm('questionCount', event.target.value)}
+                disabled={isImporting}
+                min="1"
+                max="100"
+                step="1"
+                required
+              />
+            </label>
+            {importedQuestionCount > 0 ? (
               <p className="question-helper">
                 {Number(form.questionCount) < importedQuestionCount
                   ? `You imported ${importedQuestionCount} questions. Choose which ${form.questionCount || 'selected'} to use in the next step.`
@@ -312,78 +272,126 @@ function TeacherQuizDetailsPage({
                     ? `You imported ${importedQuestionCount} questions. Add more from your question bank in the next step.`
                     : 'All imported questions will be selected initially; you can change the selection in the next step.'}
               </p>
+            ) : null}
 
-              <label className="question-field">
-                <span>Subject</span>
-                <input
-                  type="text"
-                  list="quiz-subject-suggestions"
-                  value={form.topic}
-                  onChange={(event) => updateForm('topic', event.target.value)}
-                  disabled={existingImportedIds.length > 0}
-                  maxLength={100}
-                  placeholder="e.g. Biology"
-                  autoComplete="off"
-                  required
-                />
-                <datalist id="quiz-subject-suggestions">
-                  {subjects.map((subject) => (
-                    <option key={subject} value={subject} />
-                  ))}
-                </datalist>
-              </label>
-              <p className="question-helper">
-                {existingImportedIds.length
-                  ? 'This subject is fixed because the imported questions are already saved in the question bank.'
-                  : 'Choose an existing subject or enter a new one. The uploaded questions will be saved under this subject.'}
+            <label className="question-field">
+              <span>Subject</span>
+              <input
+                type="text"
+                list="quiz-subject-suggestions"
+                value={form.topic}
+                onChange={(event) => updateForm('topic', event.target.value)}
+                disabled={isImporting || existingImportedIds.length > 0}
+                maxLength={100}
+                placeholder="e.g. Biology"
+                autoComplete="off"
+                required
+              />
+              <datalist id="quiz-subject-suggestions">
+                {subjects.map((subject) => (
+                  <option key={subject} value={subject} />
+                ))}
+              </datalist>
+            </label>
+            <p className="question-helper">
+              {existingImportedIds.length
+                ? 'This subject is fixed because the imported questions are already saved in the question bank.'
+                : 'Choose an existing subject or enter a new one. Questions from a CSV will be saved under this subject.'}
+            </p>
+
+            {isLoadingSubjects ? (
+              <p className="question-helper" role="status">
+                <LoadingSpinner label="Loading subject suggestions…" />
               </p>
+            ) : null}
+            {subjectsError ? (
+              <div className="question-feedback question-feedback-error" role="alert">
+                <span>{subjectsError} You can still enter a subject manually.</span>
+                <button className="question-text-button" type="button" onClick={retrySubjectLoad}>
+                  Try again
+                </button>
+              </div>
+            ) : null}
 
-              {isLoadingSubjects ? (
-                <p className="question-helper" role="status">
-                  <LoadingSpinner label="Loading subject suggestions…" />
-                </p>
-              ) : null}
-              {subjectsError ? (
-                <div className="question-feedback question-feedback-error" role="alert">
-                  <span>{subjectsError} You can still enter a subject manually.</span>
-                  <button className="question-text-button" type="button" onClick={retrySubjectLoad}>
-                    Try again
-                  </button>
-                </div>
-              ) : null}
-
-              <label className="quiz-score-toggle">
-                <input
-                  type="checkbox"
-                  checked={form.revealScore}
-                  onChange={(event) => updateForm('revealScore', event.target.checked)}
-                />
-                <span>
-                  <strong>Show the score after submission</strong>
-                  <small>Off by default. You can turn this on for this quiz.</small>
-                </span>
-              </label>
-
-              {formError ? (
-                <p className="question-error" role="alert">
-                  {formError}
-                </p>
-              ) : null}
-              {importError ? (
-                <p className="question-error" role="alert">
-                  {importError}
-                </p>
-              ) : null}
-
-              <button
-                className="button button-primary question-submit"
-                type="submit"
+            <label className="quiz-score-toggle">
+              <input
+                type="checkbox"
+                checked={form.revealScore}
+                onChange={(event) => updateForm('revealScore', event.target.checked)}
                 disabled={isImporting}
-              >
-                {isImporting ? 'Importing questions…' : 'Next'}
-              </button>
-            </form>
-          ) : null}
+              />
+              <span>
+                <strong>Show the score after submission</strong>
+                <small>Off by default. You can turn this on for this quiz.</small>
+              </span>
+            </label>
+
+            <fieldset className="question-csv-option">
+              <legend>Optional: Add questions from a CSV</legend>
+              <p className="question-helper">
+                You can skip this and choose questions from your question bank in the next step.
+                The template uses the current question count, or 10 rows if it is blank or invalid.
+              </p>
+              <div className="question-csv-actions">
+                <button
+                  className="button button-secondary"
+                  type="button"
+                  onClick={downloadTemplate}
+                  disabled={isImporting}
+                >
+                  Download CSV template
+                </button>
+                <label className="question-field">
+                  <span>Upload completed CSV (optional)</span>
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    onChange={handleCsvUpload}
+                    disabled={isImporting}
+                  />
+                </label>
+              </div>
+              <p className="question-helper">
+                CSVs may contain up to 100 questions and must be 1 MB or smaller. Keep question
+                numbers sequential. Tags are optional and comma-separated in one cell.
+              </p>
+              {csvQuestions ? (
+                <p className="question-feedback question-feedback-success" role="status">
+                  CSV validated: {csvQuestions.length} questions will be added to your question bank
+                  when you continue.
+                </p>
+              ) : null}
+              {existingImportedIds.length > 0 ? (
+                <p className="question-helper">
+                  {existingImportedIds.length} questions from this quiz draft are already in the
+                  question bank.
+                </p>
+              ) : null}
+            </fieldset>
+
+            {formError ? (
+              <p className="question-error" role="alert">
+                {formError}
+              </p>
+            ) : null}
+            {importError ? (
+              <p className="question-error" role="alert">
+                {importError}
+              </p>
+            ) : null}
+
+            <button
+              className="button button-primary question-submit"
+              type="submit"
+              disabled={isImporting}
+            >
+              {isImporting
+                ? csvQuestions
+                  ? 'Importing questions…'
+                  : 'Continuing…'
+                : 'Next'}
+            </button>
+          </form>
         </section>
       </main>
 
