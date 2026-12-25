@@ -203,29 +203,9 @@ async function complete(quizId, studentEmail, organizationId) {
 	}
 }
 
-async function existsByQuiz(quizId) {
-	const result = await documentClient.send(
-		new QueryCommand({
-			TableName: TABLE_NAME(),
-			KeyConditionExpression: '#quizId = :quizId',
-			ExpressionAttributeNames: {
-				'#quizId': 'quizId',
-			},
-			ExpressionAttributeValues: {
-				':quizId': quizId,
-			},
-			Limit: 1,
-			Select: 'COUNT',
-			ConsistentRead: true,
-		}),
-	);
-	return result.Count > 0;
-}
-
 module.exports = {
 	complete,
 	create,
-	existsByQuiz,
 	findByQuizAndStudent,
 	listByQuiz,
 	listByStudent,

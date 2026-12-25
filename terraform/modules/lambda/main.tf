@@ -62,38 +62,8 @@ moved {
   to   = aws_lambda_function.container[0]
 }
 
-resource "aws_lambda_function" "service" {
-  function_name    = var.function_name
-  description      = var.description
-  role             = aws_iam_role.execution.arn
-  runtime          = "nodejs26.x"
-  handler          = "src/handler.handler"
-  filename         = var.package_path
-  source_code_hash = var.source_code_hash
-  timeout          = 30
-  memory_size      = 256
-
-  environment {
-    variables = var.environment_variables
-  }
-
-  depends_on = [
-    aws_iam_role_policy_attachment.basic_execution,
-    aws_iam_role_policy.dynamodb,
-    aws_iam_role_policy.ssm,
-  ]
-
-  lifecycle {
-    ignore_changes = [
-      filename,
-      source_code_hash,
-      environment,
-    ]
-  }
-}
-
 resource "aws_lambda_function" "container" {
-  count = var.create_container_function ? 1 : 0
+  count = 1
 
   function_name = "${var.function_name}-container"
   description   = var.description

@@ -314,7 +314,18 @@ describe('identity-service HTTP routes', () => {
 		failFindOne = false;
 	});
 
-	it('disables public student signup and creates an organization with its first admin', async () => {
+	it('does not expose retired signup, identity, or organization detail routes', async () => {
+		for (const [path, method] of [
+			['/auth/signup', 'POST'],
+			['/auth/me', 'GET'],
+			['/auth/organizations/org-one', 'GET'],
+		]) {
+			const response = await fetch(`${server.baseUrl}${path}`, { method });
+			assert.equal(response.status, 404);
+		}
+	});
+
+	it('creates an organization with its first admin', async () => {
 		assert.deepEqual(await request(server.baseUrl, '/health'), {
 			status: 200,
 			body: { status: 'identity-service ok' },
@@ -323,16 +334,6 @@ describe('identity-service HTTP routes', () => {
 			status: 200,
 			body: { status: 'identity-service ok' },
 		});
-
-		const studentSignup = await request(server.baseUrl, '/auth/signup', {
-			method: 'POST',
-			body: {
-				email: 'student@example.com',
-				password: 'Pass12345',
-				name: 'Student',
-			},
-		});
-		assert.equal(studentSignup.status, 410);
 
 		const invalidSignup = await request(server.baseUrl, '/auth/organization-signup', {
 			method: 'POST',
@@ -402,7 +403,7 @@ describe('identity-service HTTP routes', () => {
 		});
 	});
 
-	it('login issues role claims and /me requires a valid bearer token', async () => {
+	it('login issues role claims and profile requires a valid bearer token', async () => {
 		const passwordHash = await bcrypt.hash('TeacherPass123', 10);
 		users.push({
 			_id: '000000000000000000000002',
@@ -444,13 +445,6 @@ describe('identity-service HTTP routes', () => {
 			refreshSessions.get(login.body.refreshToken.split('.')[0]).tokenHash,
 			refreshHash,
 		);
-		assert.equal((await request(server.baseUrl, '/auth/me')).status, 401);
-		assert.deepEqual(await request(server.baseUrl, '/auth/me', { token: login.body.token }), {
-			status: 200,
-			body: { email: 'teacher@example.com', role: 'teacher' },
-		});
-		assert.equal((await request(server.baseUrl, '/auth/me', { token: 'invalid' })).status, 401);
-
 		assert.deepEqual(await request(server.baseUrl, '/auth/profile', {
 			token: login.body.token,
 		}), {

@@ -51,9 +51,12 @@ The manually triggered GitHub Actions workflow in
 `.github/workflows/deploy-project.yml` validates the project, builds and scans
 the four Lambda container images, publishes immutable ECR tags, applies
 infrastructure, deploys the services, builds and publishes the UI, and
-smoke-tests the API and hosted frontend. It keeps the existing ZIP Lambdas as
-rollback targets; setting Terraform's `use_container_images` to `false` routes
-the common API back to them. Its run summary shows the CloudFront URL.
+smoke-tests the API and hosted frontend. It deploys only image-based Lambdas.
+If service deployment or API smoke checks fail, it restores the previous images
+when a complete set is available; otherwise it reports that automatic rollback
+is unavailable. Its run summary shows the CloudFront URL. Applying the updated
+Terraform removes the four ZIP handler-only functions; service data is
+unaffected.
 Configure these GitHub Actions secrets:
 
 - `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for the deployment IAM user.
@@ -71,9 +74,7 @@ manual deployment workflow is run. The state and external backup buckets remain
 separate and survive project destruction.
 
 Static AWS access keys are long-lived credentials. Keep the deployment user
-dedicated to this repository and rotate its keys periodically. Terraform
-maintains descriptive text for both the container and legacy ZIP service
-Lambdas.
+dedicated to this repository and rotate its keys periodically.
 
 The manually triggered `.github/workflows/destroy-project.yml` workflow
 requires selecting `destroy` to confirm removal. It deletes the project
@@ -209,17 +210,18 @@ sets `src/handler.handler` as the image command. For local development,
 `compose.yaml` overrides the entry point to run the Express app from
 `local-server.js`.
 
-The Terraform root retains ZIP functions named `quiz-app-dev-identity`,
-`quiz-app-dev-question`, `quiz-app-dev-quiz`, and
-`quiz-app-dev-submission` as rollback targets, and adds image functions with a
-`-container` suffix. The common API routes to the image functions by default.
-Terraform provisions encrypted, immutable ECR repositories, scans images on
-push, and retains up to 30 `sha-` deployment tags per repository. The deploy
-workflow injects application secrets directly into Lambda after Terraform
-applies, without storing those values in Terraform state. Both function types
-have CloudWatch Logs access and DynamoDB access limited to their service
-tables. The quiz and submission functions also have narrowly scoped SSM access
-to the service URL parameters they need.
+Terraform provisions only four image-based Lambda functions, named with a
+`-container` suffix, and routes the common API to them. It provisions
+encrypted, immutable ECR repositories, scans images on push, and retains up to
+30 `sha-` deployment tags per repository. The deploy workflow injects
+application secrets directly into Lambda after Terraform applies, without
+storing those values in Terraform state. The functions have CloudWatch Logs
+access and DynamoDB access limited to their service tables. The quiz and
+submission functions also have narrowly scoped SSM access to the service URL
+parameters they need. Failed deployments roll back only when all four previous
+image tags were captured; there is no ZIP-handler fallback. Terraform
+temporarily retains the archive provider to remove the old ZIP placeholder
+package data from state during migration.
 
 Terraform provisions one common API Gateway HTTP API and routes the existing
 `/auth`, `/questions`, `/quiz`, and `/submissions` paths directly to their
@@ -251,11 +253,11 @@ sign-up creates an organization and its first `org_admin` through
 `POST /auth/organization-signup`; organization administrators and managers
 provision student accounts through `POST /auth/students`, with organization
 scope derived from their authenticated account; product admins must provide
-the organization ID. Public student self-signup is disabled
-(`POST /auth/signup` returns 410). Self-signup currently does not verify control
-of the submitted email domain, so registrants must only claim domains they are
-authorized to manage; domain ownership verification is deferred beyond the
-current 1.3 hardening scope. Students can sign in with their email and
+the organization ID. There is no public student self-signup endpoint.
+Organization signup does not yet verify control of the submitted email domain,
+so registrants must only claim domains
+they are authorized to manage; domain ownership verification is deferred
+beyond the current 1.3 hardening scope. Students can sign in with their email and
 password, see assigned tests, start/resume and submit them, view their profile,
 and log out. Assigned
 tests and Test history open
@@ -485,16 +487,21 @@ candidate boundaries and design gates in
   work. Organization-domain ownership verification is deferred to future
   work. The existing Identity service remains the authentication boundary;
   provider migration is not a current 1.3 requirement.
-  Lambda-compatible Dockerfiles, local Compose, Terraform ECR/Lambda support,
-  and CI build/scan/deploy workflows are implemented. The Dockerfiles now
-  update Amazon Linux packages from the latest AL2023 release and remove the
+  Lambda-compatible Dockerfiles, local Compose, Terraform ECR/image-Lambda
+  support, and CI build/scan/deploy workflows are implemented. Terraform now
+  provisions only image-based Lambdas, not ZIP handler placeholders. The
+  Dockerfiles now update Amazon Linux packages from the latest AL2023 release
+  and remove the
   bundled npm build tool after installing production dependencies; CI image
   vulnerability validation now passes. CI and deploy builds disable BuildKit
   provenance/SBOM attestations and load single-platform images for Lambda
   compatibility. The first AWS attempt was rejected for an unsupported image
-  manifest. The failure path now skips the rejected container functions when
-  routing back to ZIP Lambdas; deployment, health, rollback, and quiz-flow
-  verification remain pending.
+  manifest. Deployment, health, image rollback, and quiz-flow verification
+  remain pending.
+  The frontend/backend API and dead-code audit removed browser-unused legacy
+  endpoints, orphaned handlers, an unused repository lookup and UI role helpers,
+  and unreferenced starter assets; health checks and service-to-service routes
+  remain.
   The 1.3 role model gives the product `admin` platform-wide setup authority,
   `org_admin` full authority inside one organization, `org_manager` teacher/
   student account management, `teacher` question/quiz management, and `student`
@@ -546,8 +553,9 @@ candidate boundaries and design gates in
   repository tests plus UI tests, lint, and build pass for this feature.
   Quiz question edits now persist a versioned target snapshot and reconcile
   assignment updates idempotently. If a partial failure occurs, an authorized
-  quiz manager can retry with `POST /quiz/{quizId}/snapshots/reconcile`;
-  starting a stale assignment repairs it before returning the questions.
+  quiz manager can retry synchronization with an empty
+  `PATCH /quiz/{quizId}`; starting a stale assignment repairs it before
+  returning the questions.
   Organizations now have unique locked email domains; account-provisioning
   forms collect only the local part and Identity enforces the full domain.
   Question, quiz, assignment, and submission access is organization-scoped.

@@ -1,6 +1,5 @@
 const { randomInt, randomUUID } = require('node:crypto');
 const {
-	DeleteCommand,
 	GetCommand,
 	PutCommand,
 	ScanCommand,
@@ -238,70 +237,6 @@ async function findByIds(ids, organizationId) {
 	return Promise.all(ids.map((id) => findById(id, organizationId)));
 }
 
-async function update(id, updates, organizationId) {
-	const existing = await findById(id, organizationId);
-	if (!existing) {
-		return null;
-	}
-	const validated = questionSchema.parse({
-		text: Object.hasOwn(updates, 'text') ? updates.text : existing.text,
-		options: Object.hasOwn(updates, 'options') ? updates.options : existing.options,
-		correctIndex: Object.hasOwn(updates, 'correctIndex')
-			? updates.correctIndex
-			: existing.correctIndex,
-		topic: Object.hasOwn(updates, 'topic') ? updates.topic : existing.topic,
-		tags: Object.hasOwn(updates, 'tags') ? updates.tags : existing.tags,
-		createdBy: existing.createdBy,
-		createdByName: existing.createdByName,
-		organizationId: existing.organizationId,
-	});
-	const entries = Object.entries(validated).filter(
-		([key, value]) =>
-			key !== 'createdBy' &&
-			key !== 'createdByName' &&
-			key !== 'organizationId' &&
-			value !== undefined,
-	);
-	const ExpressionAttributeNames = { '#questionId': 'questionId' };
-	const ExpressionAttributeValues = { ':updatedAt': new Date().toISOString(), ':one': 1 };
-	const assignments = entries.map(([key, value], index) => {
-		ExpressionAttributeNames[`#field${index}`] = key;
-		ExpressionAttributeValues[`:value${index}`] = value;
-		return `#field${index} = :value${index}`;
-	});
-	ExpressionAttributeNames['#updatedAt'] = 'updatedAt';
-	ExpressionAttributeNames['#version'] = '__v';
-	let ConditionExpression = 'attribute_exists(#questionId)';
-	if (organizationId === null) {
-		ExpressionAttributeNames['#organizationId'] = 'organizationId';
-		ConditionExpression += ' AND attribute_not_exists(#organizationId)';
-	} else if (organizationId) {
-		ExpressionAttributeNames['#organizationId'] = 'organizationId';
-		ExpressionAttributeValues[':organizationId'] = organizationId;
-		ConditionExpression += ' AND #organizationId = :organizationId';
-	}
-
-	try {
-		const result = await documentClient.send(
-			new UpdateCommand({
-				TableName: tableName(),
-				Key: { questionId: id.toLowerCase() },
-				UpdateExpression: `SET ${assignments.join(', ')}, #updatedAt = :updatedAt, #version = #version + :one`,
-				ConditionExpression,
-				ExpressionAttributeNames,
-				ExpressionAttributeValues,
-				ReturnValues: 'ALL_NEW',
-			}),
-		);
-		return toQuestion(result.Attributes);
-	} catch (error) {
-		if (error.name === 'ConditionalCheckFailedException') {
-			return null;
-		}
-		throw error;
-	}
-}
-
 async function updateTags(id, tags, organizationId, expectedVersion) {
 	const validatedTags = questionTagsSchema.parse(tags);
 	const ExpressionAttributeNames = {
@@ -353,45 +288,10 @@ async function updateTags(id, tags, organizationId, expectedVersion) {
 	}
 }
 
-async function deleteById(id, organizationId) {
-	const names = { '#questionId': 'questionId' };
-	let ConditionExpression = 'attribute_exists(#questionId)';
-	const values = {};
-	if (organizationId === null) {
-		names['#organizationId'] = 'organizationId';
-		ConditionExpression += ' AND attribute_not_exists(#organizationId)';
-	} else if (organizationId) {
-		names['#organizationId'] = 'organizationId';
-		values[':organizationId'] = organizationId;
-		ConditionExpression += ' AND #organizationId = :organizationId';
-	}
-	try {
-		const result = await documentClient.send(
-			new DeleteCommand({
-				TableName: tableName(),
-				Key: { questionId: id.toLowerCase() },
-				ConditionExpression,
-				ExpressionAttributeNames: names,
-				...(Object.keys(values).length
-					? { ExpressionAttributeValues: values }
-					: {}),
-				ReturnValues: 'ALL_OLD',
-			}),
-		);
-		return toQuestion(result.Attributes);
-	} catch (error) {
-		if (error.name === 'ConditionalCheckFailedException') {
-			return null;
-		}
-		throw error;
-	}
-}
-
 module.exports = {
 	countByTopic,
 	create,
 	createMany,
-	deleteById,
 	findAnswersByIds,
 	findById,
 	findByIds,
@@ -400,5 +300,4 @@ module.exports = {
 	listTags,
 	listTopics,
 	updateTags,
-	update,
 };

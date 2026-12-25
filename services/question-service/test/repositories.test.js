@@ -1,7 +1,6 @@
 const assert = require('node:assert/strict');
 const { after, beforeEach, describe, it } = require('node:test');
 const {
-	DeleteCommand,
 	DynamoDBDocumentClient,
 	GetCommand,
 	PutCommand,
@@ -275,44 +274,6 @@ describe('question repository', () => {
 		assert.equal('correctIndex' in result.questions[0], false);
 	});
 
-	it('uses aliased attributes in updates and returns the updated question', async () => {
-		documentClientMock.on(GetCommand).resolves({
-			Item: {
-				questionId: 'a'.repeat(24),
-				_id: 'a'.repeat(24),
-				text: 'Old question',
-				options: ['A', 'B'],
-				correctIndex: 0,
-				topic: 'math',
-				createdBy: 'teacher@example.com',
-				createdAt: '2025-01-01T00:00:00.000Z',
-				__v: 0,
-			},
-		});
-		documentClientMock.on(UpdateCommand).resolves({
-			Attributes: { questionId: 'a'.repeat(24), text: 'New question' },
-		});
-
-		assert.deepEqual(
-			await questionRepository.update('a'.repeat(24), {
-				text: 'New question',
-				options: ['A', 'B'],
-				correctIndex: 0,
-				topic: 'math',
-				createdBy: 'teacher@example.com',
-			}),
-			{ _id: 'a'.repeat(24), text: 'New question' },
-		);
-		const input = documentClientMock.commandCalls(UpdateCommand)[0].args[0].input;
-		assert.equal(input.ConditionExpression, 'attribute_exists(#questionId)');
-		assert.equal(input.ExpressionAttributeNames['#field0'], 'text');
-		assert.equal(input.ExpressionAttributeNames['#field1'], 'options');
-		assert.equal(input.ExpressionAttributeNames['#field2'], 'correctIndex');
-		assert.equal(input.ExpressionAttributeNames['#field3'], 'topic');
-		assert.equal(input.ExpressionAttributeNames['#updatedAt'], 'updatedAt');
-		assert.equal(input.ExpressionAttributeNames['#version'], '__v');
-	});
-
 	it('updates tags with optimistic version and organization conditions', async () => {
 		documentClientMock.on(UpdateCommand).resolves({
 			Attributes: {
@@ -340,19 +301,4 @@ describe('question repository', () => {
 		assert.match(input.UpdateExpression, /#version = if_not_exists/);
 	});
 
-	it('conditionally deletes a question and returns the removed item', async () => {
-		documentClientMock.on(DeleteCommand).resolves({
-			Attributes: { questionId: 'a'.repeat(24), text: 'Question' },
-		});
-
-		assert.deepEqual(await questionRepository.deleteById('a'.repeat(24)), {
-			_id: 'a'.repeat(24),
-			text: 'Question',
-		});
-		const input = documentClientMock.commandCalls(DeleteCommand)[0].args[0].input;
-		assert.equal(input.ConditionExpression, 'attribute_exists(#questionId)');
-		assert.deepEqual(input.ExpressionAttributeNames, {
-			'#questionId': 'questionId',
-		});
-	});
 });

@@ -82,17 +82,6 @@ async function create(input) {
 	}
 }
 
-async function findByDomain(emailDomain) {
-	const result = await documentClient.send(
-		new GetCommand({
-			TableName: tableName(),
-			Key: { organizationId: domainReservationKey(emailDomain) },
-			ConsistentRead: true,
-		}),
-	);
-	return result.Item?.ownerOrganizationId || null;
-}
-
 async function findById(organizationId) {
 	const result = await documentClient.send(
 		new GetCommand({
@@ -279,7 +268,6 @@ async function remove(organizationId) {
 
 module.exports = {
 	create,
-	findByDomain,
 	findById,
 	list,
 	remove,

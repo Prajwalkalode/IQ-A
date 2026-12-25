@@ -211,8 +211,9 @@ See the detailed infrastructure checklist in
 - [x] Verify the landing page build/lint and inspect desktop/mobile rendering.
 - [x] Split the landing page into focused page, section, and shared UI
   components.
-- [x] Add an organization-signup placeholder and temporary student signup
-  backed by the existing Identity `POST /auth/signup` endpoint.
+- [x] Add signup entry points and a temporary student-signup flow. Public
+  student signup was later retired; organization signup is now the supported
+  self-service registration path.
 - [x] Add email/password sign-in through `POST /auth/login`, route students to
   their existing dashboard and teachers to a separate dashboard, and reject
   unsupported account roles.
@@ -324,7 +325,7 @@ See the detailed infrastructure checklist in
 - [x] Apply the refresh-token table and deploy the updated identity Lambda;
   verify the deployed identity health route and that an unknown refresh token
   is rejected with 401 through the common API Gateway.
-- [x] Verify live signup/login, authenticated `/auth/me`, refresh rotation,
+- [x] Verify live signup/login, authenticated `/auth/profile`, refresh rotation,
   replay rejection, logout, and deletion of the refresh-session record through
   the common API Gateway.
 - [x] Deploy and verify the new `/auth/profile` endpoint and API Gateway CORS
@@ -521,12 +522,20 @@ assignment remain separate workstreams.
 - [x] Make existing quiz-question snapshot synchronization recoverable. Quiz
   question changes persist a canonical, versioned target before assignment
   updates; assignment writes are monotonic and idempotent. Failed PATCH
-  synchronization remains retryable through
-  `POST /quiz/{quizId}/snapshots/reconcile`; starting or internally reading a
-  stale assignment repairs that assignment first. Session responses keep the
-  internal sync metadata private. Quiz-service tests cover partial failure,
-  retry, stale-start repair, concurrent assignment creation, and repository
-  conditional writes; Quiz-service lint passes.
+  synchronization remains retryable with an empty `PATCH /quiz/{quizId}`;
+  starting or internally reading a stale assignment repairs that assignment
+  first. Session responses keep the internal sync metadata private.
+  Quiz-service tests cover partial failure, retry, stale-start repair,
+  concurrent assignment creation, and repository conditional writes;
+  Quiz-service lint passes.
+
+### Frontend/backend API alignment
+
+- [x] Compare browser API calls against service routes and remove unused
+  legacy/public handlers, orphaned repository methods, UI role helpers, an
+  empty route module, an unused store export, and unreferenced starter assets.
+  Keep health checks and internal service-to-service routes; update OpenAPI,
+  deployment smoke checks, and focused tests.
 
 ### 3. Spreadsheet question import
 
@@ -577,19 +586,23 @@ assignment remain separate workstreams.
 - [x] Add Lambda-runtime Dockerfiles and local Compose for all four services;
   validate Compose configuration and document development AWS profile/table
   requirements.
-- [x] Configure immutable, encrypted ECR repositories, default API routing to
-  Lambda container functions, and retained ZIP functions as rollback targets.
+- [x] Configure immutable, encrypted ECR repositories and API routing to
+  image-only Lambda functions; remove nonfunctional ZIP handler placeholders.
   Terraform formatting and validation pass.
 - [x] Add CI image builds and vulnerability scans plus the deployment workflow
-  for image publishing, runtime secret injection, API smoke tests, and rollback.
+  for image publishing, runtime secret injection, API smoke tests, and rollback
+  to a complete set of previously deployed image tags.
 - [x] Make immutable ECR image tags unique across workflow runs and reruns.
 - [x] Update from the latest AL2023 repository release and remove the Lambda
   image's bundled npm build tool; CI vulnerability validation now passes.
 - [ ] Verify the Buildx single-platform, no-attestation image format with a
-  successful Lambda deployment. The first AWS attempt rejected the manifest;
-  the initial-migration rollback now skips container-function creation and
-  returns API routing to ZIP Lambdas. Then verify Compose health checks,
-  rollback, and the end-to-end quiz flow.
+  successful Lambda deployment. The first AWS attempt rejected the manifest.
+  There is no ZIP fallback: automatic rollback requires a complete set of
+  previously deployed images. Then verify Compose health checks, image rollback,
+  and the end-to-end quiz flow.
+- [ ] After Terraform removes the obsolete placeholder-package data source from
+  state, remove the temporary archive provider requirement and refresh the
+  provider lockfile.
 
 ### 1.2 baseline and migration notes
 

@@ -81,20 +81,10 @@ output "identity_lambda_function_arn" {
 output "container_lambda_function_names" {
   description = "Names of the Lambda container functions, keyed by service."
   value = {
-    identity   = module.identity_lambda.container_function_name
-    question   = module.question_lambda.container_function_name
-    quiz       = module.quiz_lambda.container_function_name
-    submission = module.submission_lambda.container_function_name
-  }
-}
-
-output "legacy_lambda_function_names" {
-  description = "Names of the legacy ZIP Lambda functions kept for rollback."
-  value = {
-    identity   = module.identity_lambda.legacy_function_name
-    question   = module.question_lambda.legacy_function_name
-    quiz       = module.quiz_lambda.legacy_function_name
-    submission = module.submission_lambda.legacy_function_name
+    identity   = module.identity_lambda.function_name
+    question   = module.question_lambda.function_name
+    quiz       = module.quiz_lambda.function_name
+    submission = module.submission_lambda.function_name
   }
 }
 

@@ -1,7 +1,7 @@
 import { configureStore } from '@reduxjs/toolkit'
 import appReducer from './appSlice'
 
-export function createAppStore(preloadedState) {
+function createAppStore(preloadedState) {
   return configureStore({
     reducer: {
       app: appReducer,

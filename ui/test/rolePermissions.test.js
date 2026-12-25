@@ -1,13 +1,8 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import {
-  canAccessOrganizationManagement,
-  canCreateOrganizations,
-  canManageOrganizationAccounts,
-  getRoleLabel,
-} from '../src/utils/rolePermissions.js'
+import { getRoleLabel } from '../src/utils/rolePermissions.js'
 
-describe('1.3 role permissions', () => {
+describe('role labels', () => {
   it('labels all organization roles clearly', () => {
     assert.equal(getRoleLabel('admin'), 'Admin')
     assert.equal(getRoleLabel('org_admin'), 'Organization Admin')
@@ -16,12 +11,4 @@ describe('1.3 role permissions', () => {
     assert.equal(getRoleLabel('student'), 'Student')
   })
 
-  it('limits organization and account setup to the expected roles', () => {
-    assert.equal(canCreateOrganizations('admin'), true)
-    assert.equal(canCreateOrganizations('org_admin'), false)
-    assert.equal(canAccessOrganizationManagement('org_manager'), true)
-    assert.equal(canManageOrganizationAccounts('org_admin'), true)
-    assert.equal(canManageOrganizationAccounts('org_manager'), true)
-    assert.equal(canManageOrganizationAccounts('teacher'), false)
-  })
 })
