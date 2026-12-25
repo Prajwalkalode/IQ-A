@@ -1,9 +1,15 @@
 import { useEffect, useState } from 'react'
-import { getQuestions, getQuestionSubjects } from '../api/questionApi'
+import {
+  getQuestions,
+  getQuestionSubjects,
+  getQuestionTags,
+  updateQuestionTags,
+} from '../api/questionApi'
 import { getUserFacingMessage } from '../api/userFacingErrors'
 import AccountMenu from '../components/AccountMenu'
 import Brand from '../components/Brand'
 import LoadingSpinner from '../components/LoadingSpinner'
+import QuestionSearchFilters from '../components/QuestionSearchFilters'
 import SiteFooter from '../components/SiteFooter'
 import '../styles/dashboard.css'
 import '../styles/question-builder.css'
@@ -46,6 +52,20 @@ function TeacherQuestionsPage({ profile, token, onLogout, onDashboard }) {
   const [page, setPage] = useState(1)
   const [isLoadingQuestions, setIsLoadingQuestions] = useState(false)
   const [questionsError, setQuestionsError] = useState('')
+  const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [availableTags, setAvailableTags] = useState([])
+  const [selectedTags, setSelectedTags] = useState([])
+  const [tagMatch, setTagMatch] = useState('any')
+  const [isLoadingTags, setIsLoadingTags] = useState(false)
+  const [tagLoadError, setTagLoadError] = useState('')
+  const [tagRetry, setTagRetry] = useState(0)
+  const [questionRefresh, setQuestionRefresh] = useState(0)
+  const [questionRetry, setQuestionRetry] = useState(0)
+  const [tagEditorQuestionId, setTagEditorQuestionId] = useState('')
+  const [tagDraft, setTagDraft] = useState('')
+  const [tagError, setTagError] = useState('')
+  const [savingTags, setSavingTags] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -73,45 +93,145 @@ function TeacherQuestionsPage({ profile, token, onLogout, onDashboard }) {
     }
   }, [retrySubjects, token])
 
-  const loadQuestions = async (topic, requestedPage) => {
-    setIsLoadingQuestions(true)
-    setQuestionsError('')
-    setQuestions([])
-    setPage(requestedPage)
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 250)
+    return () => clearTimeout(timer)
+  }, [search])
 
-    try {
-      const result = await getQuestions(token, {
-        topic,
-        page: requestedPage,
-        limit: PAGE_SIZE,
-      })
-      setQuestions(result.questions)
-      setTotal(result.total)
-      setPage(result.page)
-    } catch (error) {
-      setQuestionsError(
-        getUserFacingMessage(error, "We couldn't load questions right now. Please try again."),
-      )
-    } finally {
-      setIsLoadingQuestions(false)
+  useEffect(() => {
+    if (step !== 'questions' || !selectedSubject) {
+      return undefined
     }
-  }
+    let active = true
+    getQuestions(token, {
+      topic: selectedSubject,
+      search: debouncedSearch,
+      tags: selectedTags,
+      tagMatch,
+      page,
+      limit: PAGE_SIZE,
+    })
+      .then((result) => {
+        if (active) {
+          setQuestions(result.questions)
+          setTotal(result.total)
+          setPage(result.page)
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setQuestionsError(
+            getUserFacingMessage(error, "We couldn't load questions right now. Please try again."),
+          )
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingQuestions(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [debouncedSearch, page, questionRefresh, questionRetry, selectedSubject, selectedTags, step, tagMatch, token])
 
-  const handleViewQuestions = async (event) => {
+  useEffect(() => {
+    if (step !== 'questions' || !selectedSubject) {
+      return undefined
+    }
+    let active = true
+    getQuestionTags(token, selectedSubject)
+      .then((tags) => {
+        if (active) setAvailableTags(tags)
+      })
+      .catch((error) => {
+        if (active) {
+          setTagLoadError(
+            getUserFacingMessage(error, "We couldn't load question tags right now. Please try again."),
+          )
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingTags(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [selectedSubject, step, tagRetry, token])
+
+  const handleViewQuestions = (event) => {
     event.preventDefault()
     if (!selectedSubject) {
       return
     }
+    setIsLoadingQuestions(true)
+    setIsLoadingTags(true)
+    setQuestionsError('')
+    setTagLoadError('')
     setStep('questions')
     setPage(1)
-    await loadQuestions(selectedSubject, 1)
   }
 
   const handleChangeSubject = () => {
     setQuestionsError('')
     setQuestions([])
     setTotal(0)
+    setSearch('')
+    setSelectedTags([])
+    setAvailableTags([])
+    setTagEditorQuestionId('')
     setStep('subject')
+  }
+
+  const replaceQuestionTags = async (question, nextTags) => {
+    setSavingTags(true)
+    setTagError('')
+    try {
+      await updateQuestionTags(token, question._id, nextTags)
+      setTagDraft('')
+      setQuestions([])
+      setTotal(0)
+      setIsLoadingQuestions(true)
+      setQuestionRefresh((count) => count + 1)
+      setIsLoadingTags(true)
+      try {
+        setAvailableTags(await getQuestionTags(token, selectedSubject))
+      } catch (error) {
+        setTagLoadError(
+          getUserFacingMessage(error, "We couldn't load question tags right now. Please try again."),
+        )
+      } finally {
+        setIsLoadingTags(false)
+      }
+    } catch (error) {
+      setTagError(
+        getUserFacingMessage(error, "We couldn't update question tags right now. Please try again."),
+      )
+    } finally {
+      setSavingTags(false)
+    }
+  }
+
+  const canRemoveTags = (question) =>
+    profile?.role === 'admin' ||
+    profile?.role === 'org_admin' ||
+    (typeof profile?.email === 'string' &&
+      profile.email.toLowerCase() === question.createdBy?.toLowerCase())
+
+  const addQuestionTag = (question) => {
+    const tag = tagDraft.trim().replace(/\s+/g, ' ').toLowerCase()
+    if (!tag) return
+    const currentTags = question.tags || []
+    if (currentTags.includes(tag)) {
+      setTagError('That tag is already on this question.')
+      return
+    }
+    replaceQuestionTags(question, [...currentTags, tag])
+  }
+
+  const removeQuestionTag = (question, tag) => {
+    replaceQuestionTags(
+      question,
+      (question.tags || []).filter((existingTag) => existingTag !== tag),
+    )
   }
 
   const retrySubjectLoad = () => {
@@ -226,13 +346,54 @@ function TeacherQuestionsPage({ profile, token, onLogout, onDashboard }) {
                   <LoadingSpinner label="Loading questions…" />
                 </div>
               ) : null}
+              <QuestionSearchFilters
+                search={search}
+                onSearchChange={(value) => {
+                  setSearch(value)
+                  setPage(1)
+                  setIsLoadingQuestions(true)
+                  setQuestions([])
+                  setTotal(0)
+                  setQuestionsError('')
+                }}
+                availableTags={availableTags}
+                selectedTags={selectedTags}
+                onSelectedTagsChange={(value) => {
+                  setSelectedTags(value)
+                  setPage(1)
+                  setIsLoadingQuestions(true)
+                  setQuestions([])
+                  setTotal(0)
+                  setQuestionsError('')
+                }}
+                tagMatch={tagMatch}
+                onTagMatchChange={(value) => {
+                  setTagMatch(value)
+                  setPage(1)
+                  setIsLoadingQuestions(true)
+                  setQuestions([])
+                  setTotal(0)
+                  setQuestionsError('')
+                }}
+                isLoadingTags={isLoadingTags}
+                tagError={tagLoadError}
+                onRetryTags={() => {
+                  setTagLoadError('')
+                  setIsLoadingTags(true)
+                  setTagRetry((count) => count + 1)
+                }}
+              />
               {questionsError ? (
                 <div className="question-feedback question-feedback-error" role="alert">
                   <span>{questionsError}</span>
                   <button
                     className="question-text-button"
                     type="button"
-                    onClick={() => loadQuestions(selectedSubject, page)}
+                    onClick={() => {
+                      setQuestionsError('')
+                      setIsLoadingQuestions(true)
+                      setQuestionRetry((count) => count + 1)
+                    }}
                   >
                     Try again
                   </button>
@@ -240,8 +401,16 @@ function TeacherQuestionsPage({ profile, token, onLogout, onDashboard }) {
               ) : null}
               {!isLoadingQuestions && !questionsError && questions.length === 0 ? (
                 <div className="existing-questions-empty" role="status">
-                  <h2>No questions for this subject yet.</h2>
-                  <p>Add a question to this subject and it will appear here.</p>
+                  <h2>
+                    {search || selectedTags.length
+                      ? 'No questions match these filters.'
+                      : 'No questions for this subject yet.'}
+                  </h2>
+                  <p>
+                    {search || selectedTags.length
+                      ? 'Try another search or clear the selected tag filters.'
+                      : 'Add a question to this subject and it will appear here.'}
+                  </p>
                 </div>
               ) : null}
 
@@ -258,6 +427,7 @@ function TeacherQuestionsPage({ profile, token, onLogout, onDashboard }) {
                       <thead>
                         <tr>
                           <th scope="col">Question</th>
+                          <th scope="col">Tagging</th>
                           <th scope="col">Answer choices</th>
                           <th scope="col">Correct answer</th>
                           <th scope="col">Added by</th>
@@ -279,6 +449,75 @@ function TeacherQuestionsPage({ profile, token, onLogout, onDashboard }) {
                           return (
                             <tr key={question._id ?? `${page}-${index}`}>
                               <td data-label="Question">{question.text}</td>
+                              <td data-label="Question tags">
+                                <button
+                                  className="question-text-button"
+                                  type="button"
+                                  aria-expanded={tagEditorQuestionId === question._id}
+                                  onClick={() => {
+                                    setTagEditorQuestionId((current) =>
+                                      current === question._id ? '' : question._id,
+                                    )
+                                    setTagDraft('')
+                                    setTagError('')
+                                  }}
+                                >
+                                  {tagEditorQuestionId === question._id ? 'Hide tagging' : 'Show tagging'}
+                                </button>
+                                {tagEditorQuestionId === question._id ? (
+                                  <div className="question-tag-editor">
+                                    <div className="question-tag-list">
+                                      {(question.tags || []).length ? (question.tags || []).map((tag) => (
+                                        <span className="question-tag-chip" key={tag}>
+                                          {tag}
+                                          {canRemoveTags(question) ? (
+                                            <button
+                                              type="button"
+                                              aria-label={`Remove tag ${tag}`}
+                                              disabled={savingTags}
+                                              onClick={() => removeQuestionTag(question, tag)}
+                                            >
+                                              Remove
+                                            </button>
+                                          ) : null}
+                                        </span>
+                                      )) : (
+                                        <span className="question-helper">No tags yet.</span>
+                                      )}
+                                    </div>
+                                    {!canRemoveTags(question) ? (
+                                      <p className="question-helper">
+                                        Only the question creator or an organization/product admin can remove tags.
+                                      </p>
+                                    ) : null}
+                                    <div className="question-tag-add">
+                                      <label className="visually-hidden" htmlFor={`question-tag-${question._id}`}>
+                                        Add a tag
+                                      </label>
+                                      <input
+                                        id={`question-tag-${question._id}`}
+                                        value={tagDraft}
+                                        onChange={(event) => {
+                                          setTagDraft(event.target.value)
+                                          setTagError('')
+                                        }}
+                                        placeholder="Add a tag"
+                                        maxLength={40}
+                                        disabled={savingTags}
+                                      />
+                                      <button
+                                        className="button button-secondary"
+                                        type="button"
+                                        disabled={savingTags || !tagDraft.trim()}
+                                        onClick={() => addQuestionTag(question)}
+                                      >
+                                        {savingTags ? 'Saving…' : 'Add tag'}
+                                      </button>
+                                    </div>
+                                    {tagError ? <p className="question-error" role="alert">{tagError}</p> : null}
+                                  </div>
+                                ) : null}
+                              </td>
                               <td data-label="Answer choices">
                                 <ol className="existing-question-options">
                                   {options.map((option, optionIndex) => (
@@ -306,7 +545,7 @@ function TeacherQuestionsPage({ profile, token, onLogout, onDashboard }) {
                       className="button button-secondary"
                       type="button"
                       disabled={isLoadingQuestions || page <= 1}
-                      onClick={() => loadQuestions(selectedSubject, page - 1)}
+                      onClick={() => setPage((current) => current - 1)}
                     >
                       Previous
                     </button>
@@ -317,7 +556,7 @@ function TeacherQuestionsPage({ profile, token, onLogout, onDashboard }) {
                       className="button button-secondary"
                       type="button"
                       disabled={isLoadingQuestions || page * PAGE_SIZE >= total}
-                      onClick={() => loadQuestions(selectedSubject, page + 1)}
+                      onClick={() => setPage((current) => current + 1)}
                     >
                       Next
                     </button>

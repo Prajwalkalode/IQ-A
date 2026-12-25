@@ -5,20 +5,25 @@ import {
   logoutStoredSession,
   restoreStoredSession,
 } from './store/appThunks'
-import { clearQuizDraft, setPage, setQuizDraft } from './store/appSlice'
+import { clearQuizDraft, setPage, setQuizDraft, setUser } from './store/appSlice'
 import LoadingSpinner from './components/LoadingSpinner'
 import LandingPage from './pages/LandingPage'
 import SignupOptionsPage from './pages/SignupOptionsPage'
 import StudentDashboardPage from './pages/StudentDashboardPage'
 import StudentLoginPage from './pages/StudentLoginPage'
-import StudentSignupPage from './pages/StudentSignupPage'
+import OrganizationSignupPage from './pages/OrganizationSignupPage'
 import ForgotPasswordPage from './pages/ForgotPasswordPage'
+import FirstLoginPasswordPage from './pages/FirstLoginPasswordPage'
+import ProductAdminDashboardPage from './pages/ProductAdminDashboardPage'
+import OrganizationAdminDashboardPage from './pages/OrganizationAdminDashboardPage'
+import OrganizationManagerDashboardPage from './pages/OrganizationManagerDashboardPage'
 import TeacherAddQuestionPage from './pages/TeacherAddQuestionPage'
 import TeacherQuestionsPage from './pages/TeacherQuestionsPage'
 import TeacherDashboardPage from './pages/TeacherDashboardPage'
 import TeacherManageQuizPage from './pages/TeacherManageQuizPage'
 import TeacherQuizDetailsPage from './pages/TeacherQuizDetailsPage'
 import TeacherQuizQuestionsPage from './pages/TeacherQuizQuestionsPage'
+import { getInitialQuestionSelection } from './utils/quizDetails'
 
 function App() {
   const dispatch = useDispatch()
@@ -45,6 +50,23 @@ function App() {
     await dispatch(logoutStoredSession())
   }
 
+  if (user?.profile.mustChangePassword) {
+    return (
+      <FirstLoginPasswordPage
+        token={user.session.token}
+        onLogout={handleLogout}
+        onPasswordChanged={(token) => {
+          dispatch(setUser({
+            ...user,
+            session: { ...user.session, token },
+            profile: { ...user.profile, mustChangePassword: false },
+          }))
+          dispatch(setPage('dashboard'))
+        }}
+      />
+    )
+  }
+
   const handleAuthenticated = async (authenticatedUser) => {
     await dispatch(authenticateStoredUser(authenticatedUser))
   }
@@ -60,10 +82,38 @@ function App() {
   }
 
   if (page === 'dashboard' && user) {
+    if (user.profile.role === 'admin') {
+      return (
+        <ProductAdminDashboardPage
+          profile={user.profile}
+          token={user.session.token}
+          onLogout={handleLogout}
+        />
+      )
+    }
+    if (user.profile.role === 'org_admin') {
+      return (
+        <OrganizationAdminDashboardPage
+          profile={user.profile}
+          token={user.session.token}
+          onLogout={handleLogout}
+        />
+      )
+    }
+    if (user.profile.role === 'org_manager') {
+      return (
+        <OrganizationManagerDashboardPage
+          profile={user.profile}
+          token={user.session.token}
+          onLogout={handleLogout}
+        />
+      )
+    }
     if (user.profile.role === 'teacher') {
       return (
         <TeacherDashboardPage
           profile={user.profile}
+          token={user.session.token}
           onLogout={handleLogout}
           onAddQuestion={() => dispatch(setPage('teacher-add-question'))}
           onBrowseQuestions={() => dispatch(setPage('teacher-questions'))}
@@ -108,9 +158,21 @@ function App() {
         token={user.session.token}
         initialDraft={quizDraft}
         onLogout={handleLogout}
-        onDashboard={() => dispatch(setPage('dashboard'))}
-        onNext={(draft) => {
-          dispatch(setQuizDraft(draft))
+        onDashboard={() => {
+          dispatch(clearQuizDraft())
+          dispatch(setPage('dashboard'))
+        }}
+        onNext={(draft, importedQuestionIds) => {
+          const selectedQuestionIds = getInitialQuestionSelection(
+            importedQuestionIds,
+            draft.questionCount,
+            quizDraft?.selectedQuestionIds,
+          )
+          dispatch(setQuizDraft({
+            ...draft,
+            importedQuestionIds,
+            selectedQuestionIds,
+          }))
           dispatch(setPage('teacher-quiz-questions'))
         }}
       />
@@ -171,13 +233,13 @@ function App() {
     return (
       <SignupOptionsPage
         onHome={() => dispatch(setPage('landing'))}
-        onStudentSignup={() => dispatch(setPage('student-signup'))}
+        onOrganizationSignup={() => dispatch(setPage('organization-signup'))}
       />
     )
   }
-  if (page === 'student-signup') {
+  if (page === 'organization-signup') {
     return (
-      <StudentSignupPage
+      <OrganizationSignupPage
         onBack={() => dispatch(setPage('signup-options'))}
         onHome={() => dispatch(setPage('landing'))}
         onLogin={() => dispatch(setPage('student-login'))}

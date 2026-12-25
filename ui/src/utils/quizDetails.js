@@ -34,3 +34,10 @@ export function toggleSelectedQuestion(selectedQuestionIds, questionId, maximum)
   }
   return [...selectedQuestionIds, questionId]
 }
+
+export function getInitialQuestionSelection(importedQuestionIds, questionCount, previousSelection) {
+  if (Array.isArray(previousSelection)) {
+    return previousSelection.slice(0, questionCount)
+  }
+  return importedQuestionIds.length <= questionCount ? importedQuestionIds : []
+}

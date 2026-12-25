@@ -6,6 +6,7 @@ function SiteFooter() {
       </a>
       <p>A little more curiosity. A lot more possibility.</p>
       <span>Institute Quiz</span>
+      <small className="app-version">Institute Quiz - Application Version 1.3</small>
     </footer>
   )
 }

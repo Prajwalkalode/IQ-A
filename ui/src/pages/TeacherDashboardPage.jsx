@@ -1,9 +1,13 @@
+import { useState } from 'react'
 import AccountMenu from '../components/AccountMenu'
 import Brand from '../components/Brand'
+import OrganizationGroupsPanel from '../components/OrganizationGroupsPanel'
 import SiteFooter from '../components/SiteFooter'
 import { getTeacherGreeting } from '../utils/teacherGreeting'
 import '../styles/dashboard.css'
 import '../styles/landing.css'
+import '../styles/quiz-management.css'
+import '../styles/signup.css'
 
 const teacherActions = [
   {
@@ -46,10 +50,19 @@ const teacherActions = [
     available: true,
     action: 'progress',
   },
+  {
+    number: '06',
+    eyebrow: 'STUDENT GROUPS',
+    title: 'Manage student groups',
+    description: 'Create groups and manage student membership for quiz assignments.',
+    available: true,
+    action: 'groups',
+  },
 ]
 
 function TeacherDashboardPage({
   profile,
+  token,
   onLogout,
   onAddQuestion,
   onBrowseQuestions,
@@ -57,12 +70,14 @@ function TeacherDashboardPage({
   onManageQuizzes,
   onTrackProgress,
 }) {
+  const [showGroups, setShowGroups] = useState(false)
   const actionHandlers = {
     create: onCreateQuiz,
     manage: onManageQuizzes,
     add: onAddQuestion,
     browse: onBrowseQuestions,
     progress: onTrackProgress,
+    groups: () => setShowGroups((current) => !current),
   }
   const actionLabels = {
     create: 'Create a quiz',
@@ -70,6 +85,7 @@ function TeacherDashboardPage({
     add: 'Open question form',
     browse: 'Browse questions',
     progress: 'Track quiz progress',
+    groups: showGroups ? 'Close groups' : 'Manage groups',
   }
 
   return (
@@ -121,6 +137,7 @@ function TeacherDashboardPage({
             </article>
           ))}
         </section>
+        {showGroups ? <OrganizationGroupsPanel profile={profile} token={token} /> : null}
 
         <p className="dashboard-note">Quiz setup stays in draft until question selection is complete.</p>
       </main>

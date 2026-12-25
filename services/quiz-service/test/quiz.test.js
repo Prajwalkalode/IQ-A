@@ -23,9 +23,18 @@ let questionServer;
 let identityServer;
 let upstreamError = false;
 let unregisteredStudentEmails = [];
+let assignmentUpdatesBeforeFailure = null;
+let afterAssignmentCreate = null;
+const organizationGroupMembers = new Map();
 
-function matchingQuestions(topic) {
-	return bankQuestions.filter((question) => !topic || question.topic === topic);
+function matchingQuestions(topic, organizationId) {
+	return bankQuestions.filter(
+		(question) =>
+			(!topic || question.topic === topic) &&
+			(organizationId
+				? question.organizationId === organizationId
+				: !question.organizationId),
+	);
 }
 
 const questionApp = express();
@@ -40,13 +49,21 @@ questionApp.use((req, res, next) => {
 	return next();
 });
 questionApp.get('/questions/internal/count', (req, res) => {
-	return res.status(200).json({ available: matchingQuestions(req.query.topic).length });
+	return res.status(200).json({
+		available: matchingQuestions(
+			req.query.topic,
+			req.query.organizationId,
+		).length,
+	});
 });
 questionApp.get('/questions/internal/random', (req, res) => {
 	const count = Number(req.query.count);
-	const available = matchingQuestions(req.query.topic).length;
+	const available = matchingQuestions(
+		req.query.topic,
+		req.query.organizationId,
+	).length;
 	const response = {
-		questions: matchingQuestions(req.query.topic)
+		questions: matchingQuestions(req.query.topic, req.query.organizationId)
 			.slice(0, count)
 			.map(({ _id, text, options }) => ({ _id, text, options })),
 	};
@@ -57,7 +74,15 @@ questionApp.get('/questions/internal/random', (req, res) => {
 });
 questionApp.post('/questions/internal/selected', (req, res) => {
 	const selected = (req.body.ids || [])
-		.map((id) => bankQuestions.find((question) => question._id === id))
+		.map((id) =>
+			bankQuestions.find(
+				(question) =>
+					question._id === id &&
+					(req.body.organizationId
+						? question.organizationId === req.body.organizationId
+						: !question.organizationId),
+			),
+		)
 		.filter(Boolean)
 		.map(({ _id, text, options, topic }) => ({ _id, text, options, topic }));
 	return res.status(200).json({ questions: selected });
@@ -73,6 +98,20 @@ identityApp.post('/auth/students/verify', (req, res) => {
 		registeredEmails: req.body.studentEmails.filter(
 			(email) => !unregisteredStudentEmails.includes(email),
 		),
+	});
+});
+identityApp.post('/auth/groups/internal/members', (req, res) => {
+	if (req.get('x-internal-key') !== process.env.INTERNAL_API_KEY) {
+		return res.status(401).json({ error: 'Unauthorized' });
+	}
+	const requestedGroups = req.body.groupIds.map((groupId) =>
+		organizationGroupMembers.get(`${req.body.organizationId}:${groupId}`),
+	);
+	if (requestedGroups.some((members) => !members)) {
+		return res.status(404).json({ error: 'Group not found' });
+	}
+	return res.status(200).json({
+		studentEmails: [...new Set(requestedGroups.flat())],
 	});
 });
 identityApp.post('/auth/teachers/resolve', (req, res) => {
@@ -99,6 +138,8 @@ quizSessionRepository.create = async (session) => {
 		_id: '000000000000000000000001',
 		__v: 0,
 		isActive: true,
+		questionSnapshotVersion: 0,
+		questionSnapshotsSyncedVersion: 0,
 		...session,
 		createdAt: new Date().toISOString(),
 		updatedAt: new Date().toISOString(),
@@ -112,9 +153,11 @@ quizSessionRepository.listByCreator = async (createdBy) =>
 	[...sessions]
 		.filter((session) => session.createdBy === createdBy)
 		.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
-quizSessionRepository.update = async (quizId, updates) => {
+quizSessionRepository.listByOrganization = async (organizationId) =>
+	sessions.filter((session) => session.organizationId === organizationId);
+quizSessionRepository.update = async (quizId, updates, expectedVersion) => {
 	const session = sessions.find((item) => item.quizId === quizId);
-	if (!session) {
+	if (!session || (expectedVersion !== undefined && session.__v !== expectedVersion)) {
 		return null;
 	}
 	Object.assign(session, updates, {
@@ -123,13 +166,16 @@ quizSessionRepository.update = async (quizId, updates) => {
 	});
 	return session;
 };
-quizSessionRepository.deleteByQuizId = async (quizId) => {
-	const index = sessions.findIndex((session) => session.quizId === quizId);
-	if (index >= 0) {
-		sessions.splice(index, 1);
+quizSessionRepository.markQuestionSnapshotSynced = async (quizId, version) => {
+	const session = sessions.find((item) => item.quizId === quizId);
+	if (!session || session.questionSnapshotVersion !== version) {
+		return null;
 	}
+	session.questionSnapshotsSyncedVersion = version;
+	session.updatedAt = new Date().toISOString();
+	session.__v += 1;
+	return session;
 };
-
 quizAssignmentRepository.findByQuizAndStudent = async (quizId, studentEmail) =>
 	assignments.find(
 		(assignment) =>
@@ -151,6 +197,7 @@ quizAssignmentRepository.create = async (assignment) => {
 		_id: '000000000000000000000002',
 		__v: 0,
 		status: 'assigned',
+		questionSnapshotVersion: 0,
 		createdAt: new Date().toISOString(),
 		updatedAt: new Date().toISOString(),
 		...assignment,
@@ -159,6 +206,11 @@ quizAssignmentRepository.create = async (assignment) => {
 		created.startedAt = assignment.startedAt.toISOString();
 	}
 	assignments.push(created);
+	if (afterAssignmentCreate) {
+		const callback = afterAssignmentCreate;
+		afterAssignmentCreate = null;
+		await callback();
+	}
 	return created;
 };
 quizAssignmentRepository.listByQuiz = async (quizId) =>
@@ -175,14 +227,30 @@ quizAssignmentRepository.markStarted = async (quizId, studentEmail) => {
 	assignment.startedAt ||= new Date().toISOString();
 	return assignment;
 };
-quizAssignmentRepository.updateQuestions = async (quizId, studentEmail, questions) => {
+quizAssignmentRepository.updateQuestions = async (
+	quizId,
+	studentEmail,
+	questions,
+	questionSnapshotVersion,
+) => {
+	if (assignmentUpdatesBeforeFailure === 0) {
+		assignmentUpdatesBeforeFailure = null;
+		throw new Error('Simulated assignment update failure');
+	}
+	if (assignmentUpdatesBeforeFailure !== null) {
+		assignmentUpdatesBeforeFailure -= 1;
+	}
 	const assignment = assignments.find(
 		(item) => item.quizId === quizId && item.studentEmail === studentEmail,
 	);
 	if (!assignment) {
 		return null;
 	}
+	if (assignment.questionSnapshotVersion >= questionSnapshotVersion) {
+		return null;
+	}
 	assignment.questions = questions;
+	assignment.questionSnapshotVersion = questionSnapshotVersion;
 	assignment.updatedAt = new Date().toISOString();
 	assignment.__v += 1;
 	return assignment;
@@ -205,9 +273,6 @@ quizAssignmentRepository.complete = async (quizId, studentEmail) => {
 	});
 	return assignment;
 };
-quizAssignmentRepository.existsByQuiz = async (quizId) =>
-	assignments.some((assignment) => assignment.quizId === quizId);
-
 const teacherToken = jwt.sign(
 	{ email: 'teacher@example.com', role: 'teacher' },
 	process.env.JWT_SECRET,
@@ -222,6 +287,22 @@ const adminToken = jwt.sign(
 );
 const studentToken = jwt.sign(
 	{ email: 'student@example.com', role: 'student' },
+	process.env.JWT_SECRET,
+);
+const orgOneTeacherToken = jwt.sign(
+	{ email: 'teacher@nims.com', role: 'teacher', organizationId: 'nims' },
+	process.env.JWT_SECRET,
+);
+const orgOneAdminToken = jwt.sign(
+	{ email: 'admin@nims.com', role: 'org_admin', organizationId: 'nims' },
+	process.env.JWT_SECRET,
+);
+const orgTwoAdminToken = jwt.sign(
+	{ email: 'admin@ghrce.org', role: 'org_admin', organizationId: 'ghrce' },
+	process.env.JWT_SECRET,
+);
+const orgTwoStudentToken = jwt.sign(
+	{ email: 'student@example.com', role: 'student', organizationId: 'ghrce' },
 	process.env.JWT_SECRET,
 );
 
@@ -244,7 +325,10 @@ describe('quiz-service HTTP routes', () => {
 		sessions.length = 0;
 		assignments.length = 0;
 		upstreamError = false;
+		assignmentUpdatesBeforeFailure = null;
+		afterAssignmentCreate = null;
 		unregisteredStudentEmails = [];
+		organizationGroupMembers.clear();
 		bankQuestions = Array.from({ length: 10 }, (_, index) => ({
 			_id: `question-${index + 1}`,
 			text: `Question ${index + 1}`,
@@ -276,6 +360,22 @@ describe('quiz-service HTTP routes', () => {
 			token: studentToken,
 			body: { quizId: 'math-quiz', questionCount: 2 },
 		})).status, 403);
+		const firstLoginToken = jwt.sign(
+			{
+				email: 'teacher@example.com',
+				role: 'teacher',
+				mustChangePassword: true,
+			},
+			process.env.JWT_SECRET,
+		);
+		assert.deepEqual(await request(server.baseUrl, '/quiz', {
+			method: 'POST',
+			token: firstLoginToken,
+			body: { quizId: 'math-quiz', questionCount: 2 },
+		}), {
+			status: 403,
+			body: { error: 'Password change required' },
+		});
 
 		bankQuestions = bankQuestions.slice(0, 1);
 		const insufficient = await request(server.baseUrl, '/quiz', {
@@ -335,6 +435,57 @@ describe('quiz-service HTTP routes', () => {
 		assert.equal(upstream.status, 502);
 		assert.deepEqual(upstream.body, { error: 'Question service unavailable' });
 		upstreamError = false;
+	});
+
+	it('keeps quizzes, questions, and assignments inside their organization', async () => {
+		bankQuestions = [{
+			_id: 'nims-question',
+			text: 'NIMS question',
+			options: ['A', 'B'],
+			correctIndex: 0,
+			topic: 'math',
+			organizationId: 'nims',
+		}];
+		const created = await request(server.baseUrl, '/quiz', {
+			method: 'POST',
+			token: orgOneTeacherToken,
+			body: { quizId: 'nims-quiz', questionCount: 1 },
+		});
+		assert.equal(created.status, 201);
+		assert.equal(created.body.organizationId, 'nims');
+
+		assert.deepEqual((await request(server.baseUrl, '/quiz', {
+			token: orgTwoAdminToken,
+		})).body, []);
+		assert.deepEqual((await request(server.baseUrl, '/quiz', {
+			token: orgOneAdminToken,
+		})).body.map((session) => session.quizId), ['nims-quiz']);
+		assert.equal((await request(server.baseUrl, '/quiz/nims-quiz/start', {
+			method: 'POST',
+			token: orgTwoStudentToken,
+		})).status, 404);
+
+		assignments.push({
+			quizId: 'nims-quiz',
+			studentEmail: 'student@example.com',
+			organizationId: 'nims',
+			questions: [{ questionId: 'nims-question', text: 'NIMS question', options: ['A', 'B'] }],
+			status: 'assigned',
+			assignedByName: 'NIMS Teacher',
+		});
+		assert.deepEqual((await request(server.baseUrl, '/quiz/assignments/mine', {
+			token: orgTwoStudentToken,
+		})).body, []);
+		assert.equal((await request(
+			server.baseUrl,
+			'/quiz/internal/assignment?quizId=nims-quiz&studentEmail=student%40example.com',
+			{ internalKey: process.env.INTERNAL_API_KEY },
+		)).status, 404);
+		assert.equal((await request(
+			server.baseUrl,
+			'/quiz/internal/assignment?quizId=nims-quiz&studentEmail=student%40example.com&organizationId=nims',
+			{ internalKey: process.env.INTERNAL_API_KEY },
+		)).status, 200);
 	});
 
 	it('validates, stores, and assigns the teacher-selected questions', async () => {
@@ -518,6 +669,84 @@ describe('quiz-service HTTP routes', () => {
 		assert.ok(assignments[0].startedAt);
 	});
 
+	it('assigns a quiz once to the members of selected organization groups', async () => {
+		const selectedId = 'd'.repeat(24);
+		bankQuestions = [{
+			_id: selectedId,
+			text: 'Organization math question',
+			options: ['A', 'B'],
+			correctIndex: 1,
+			topic: 'math',
+			organizationId: 'nims',
+		}];
+		const created = await request(server.baseUrl, '/quiz', {
+			method: 'POST',
+			token: orgOneTeacherToken,
+			body: {
+				quizId: 'group-assignment-quiz',
+				questionCount: 1,
+				topic: 'math',
+				questionIds: [selectedId],
+			},
+		});
+		assert.equal(created.status, 201);
+		organizationGroupMembers.set('nims:class-8a', [
+			'student@nims.com',
+			'another.student@nims.com',
+		]);
+
+		const assigned = await request(
+			server.baseUrl,
+			'/quiz/group-assignment-quiz/assign',
+			{
+				method: 'POST',
+				token: orgOneTeacherToken,
+				body: {
+					groupIds: ['class-8a'],
+					studentEmails: ['student@nims.com'],
+				},
+			},
+		);
+		assert.equal(assigned.status, 201);
+		assert.deepEqual(assigned.body.assigned.sort(), [
+			'another.student@nims.com',
+			'student@nims.com',
+		]);
+		assert.equal(assignments.length, 2);
+
+		organizationGroupMembers.set('nims:class-8a', [
+			'student@nims.com',
+			'another.student@nims.com',
+			'new.student@nims.com',
+		]);
+		const nextAssignment = await request(
+			server.baseUrl,
+			'/quiz/group-assignment-quiz/assign',
+			{
+				method: 'POST',
+				token: orgOneTeacherToken,
+				body: { groupIds: ['class-8a'] },
+			},
+		);
+		assert.equal(nextAssignment.status, 201);
+		assert.deepEqual(nextAssignment.body.assigned, ['new.student@nims.com']);
+		assert.deepEqual(
+			nextAssignment.body.alreadyAssigned.sort(),
+			['another.student@nims.com', 'student@nims.com'],
+		);
+
+		const missingGroup = await request(
+			server.baseUrl,
+			'/quiz/group-assignment-quiz/assign',
+			{
+				method: 'POST',
+				token: orgOneTeacherToken,
+				body: { groupIds: ['not-in-nims'] },
+			},
+		);
+		assert.equal(missingGroup.status, 404);
+	});
+
 	it('updates the stored snapshots of existing assignments when questions are edited', async () => {
 		const firstId = 'a'.repeat(24);
 		const nextId = 'b'.repeat(24);
@@ -549,12 +778,110 @@ describe('quiz-service HTTP routes', () => {
 		});
 		assert.equal(update.status, 200);
 		assert.deepEqual(update.body.questionIds, [nextId]);
+		assert.equal('questionSnapshotVersion' in update.body, false);
 		assert.equal(assignments[0].status, 'completed');
+		assert.equal(assignments[0].questionSnapshotVersion, 1);
+		assert.equal(sessions[0].questionSnapshotsSyncedVersion, 1);
 		assert.deepEqual(assignments[0].questions, [{
 			questionId: nextId,
 			text: 'Replacement question',
 			options: ['C', 'D'],
 		}]);
+	});
+
+	it('recovers partial snapshot synchronization and repairs stale assignments before start', async () => {
+		const firstId = 'c'.repeat(24);
+		const nextId = 'd'.repeat(24);
+		bankQuestions = [
+			{ _id: firstId, text: 'First question', options: ['A', 'B'], topic: 'math' },
+			{ _id: nextId, text: 'Replacement question', options: ['C', 'D'], topic: 'math' },
+		];
+		await request(server.baseUrl, '/quiz', {
+			method: 'POST',
+			token: teacherToken,
+			body: {
+				quizId: 'recoverable-quiz',
+				questionCount: 1,
+				topic: 'math',
+				questionIds: [firstId],
+			},
+		});
+		await request(server.baseUrl, '/quiz/recoverable-quiz/assign', {
+			method: 'POST',
+			token: teacherToken,
+			body: { studentEmails: ['other@example.com', 'student@example.com'] },
+		});
+
+		assignmentUpdatesBeforeFailure = 1;
+		const failedUpdate = await request(server.baseUrl, '/quiz/recoverable-quiz', {
+			method: 'PATCH',
+			token: teacherToken,
+			body: { questionIds: [nextId] },
+		});
+		assert.equal(failedUpdate.status, 500);
+		assert.equal(sessions[0].questionSnapshotVersion, 1);
+		assert.equal(sessions[0].questionSnapshotsSyncedVersion, 0);
+		assert.deepEqual(
+			assignments.map((assignment) => assignment.questionSnapshotVersion),
+			[1, 0],
+		);
+
+		const started = await request(server.baseUrl, '/quiz/recoverable-quiz/start', {
+			method: 'POST',
+			token: studentToken,
+		});
+		assert.equal(started.status, 200);
+		assert.equal(started.body.questions[0].questionId, nextId);
+		assert.equal(assignments[1].questionSnapshotVersion, 1);
+
+		const retryUpdate = await request(server.baseUrl, '/quiz/recoverable-quiz', {
+			method: 'PATCH',
+			token: teacherToken,
+			body: {},
+		});
+		assert.equal(retryUpdate.status, 200);
+		assert.equal(sessions[0].questionSnapshotsSyncedVersion, 1);
+
+		assert.ok(assignments.every((assignment) => assignment.questionSnapshotVersion === 1));
+	});
+
+	it('reconciles an assignment created concurrently with a question snapshot edit', async () => {
+		const firstId = 'e'.repeat(24);
+		const nextId = 'f'.repeat(24);
+		bankQuestions = [
+			{ _id: firstId, text: 'First question', options: ['A', 'B'], topic: 'math' },
+			{ _id: nextId, text: 'Replacement question', options: ['C', 'D'], topic: 'math' },
+		];
+		await request(server.baseUrl, '/quiz', {
+			method: 'POST',
+			token: teacherToken,
+			body: {
+				quizId: 'concurrent-quiz',
+				questionCount: 1,
+				topic: 'math',
+				questionIds: [firstId],
+			},
+		});
+		afterAssignmentCreate = async () => {
+			const session = sessions.find((item) => item.quizId === 'concurrent-quiz');
+			session.questionIds = [nextId];
+			session.questionSnapshotVersion = 1;
+			session.questionSnapshots = [{
+				questionId: nextId,
+				text: 'Replacement question',
+				options: ['C', 'D'],
+			}];
+			session.__v += 1;
+		};
+
+		const assigned = await request(server.baseUrl, '/quiz/concurrent-quiz/assign', {
+			method: 'POST',
+			token: teacherToken,
+			body: { studentEmails: ['student@example.com'] },
+		});
+		assert.equal(assigned.status, 201);
+		assert.equal(assignments[0].questionSnapshotVersion, 1);
+		assert.equal(assignments[0].questions[0].questionId, nextId);
 	});
 
 	it('loads and caches the question service URL from SSM when no local override is set', async () => {
@@ -578,7 +905,7 @@ describe('quiz-service HTTP routes', () => {
 		}
 	});
 
-	it('enforces teacher ownership and protects quizzes with assignments from deletion', async () => {
+	it('enforces teacher ownership when updating quiz settings', async () => {
 		const createQuiz = (quizId, token = teacherToken) =>
 			request(server.baseUrl, '/quiz', {
 				method: 'POST',
@@ -587,12 +914,7 @@ describe('quiz-service HTTP routes', () => {
 			});
 		await createQuiz('owned-quiz');
 		assert.equal((await request(server.baseUrl, '/quiz', { token: otherTeacherToken })).body.length, 0);
-		assert.equal((await request(server.baseUrl, '/quiz/owned-quiz', {
-			token: otherTeacherToken,
-		})).status, 404);
-		assert.equal((await request(server.baseUrl, '/quiz/owned-quiz', {
-			token: teacherToken,
-		})).status, 200);
+		assert.equal((await request(server.baseUrl, '/quiz', { token: adminToken })).body.length, 1);
 
 		const forbiddenPatch = await request(server.baseUrl, '/quiz/owned-quiz', {
 			method: 'PATCH',
@@ -608,11 +930,6 @@ describe('quiz-service HTTP routes', () => {
 		assert.equal(update.status, 200);
 		assert.equal(update.body.isActive, false);
 		assert.equal(update.body.questionCount, 1);
-
-		await createQuiz('admin-quiz', adminToken);
-		assert.equal((await request(server.baseUrl, '/quiz/admin-quiz', {
-			token: adminToken,
-		})).status, 200);
 	});
 
 	it('starts once, returns the same snapshot on refresh, and handles unavailable quizzes', async () => {
@@ -692,7 +1009,18 @@ describe('quiz-service HTTP routes', () => {
 		assert.equal(unauthorized.status, 401);
 	});
 
-	it('returns conflicts when question bank shrinks or quiz has an assignment', async () => {
+	it('does not expose unused quiz detail, delete, or snapshot-reconcile routes', async () => {
+		for (const [path, method] of [
+			['/quiz/unused-quiz', 'GET'],
+			['/quiz/unused-quiz', 'DELETE'],
+			['/quiz/unused-quiz/snapshots/reconcile', 'POST'],
+		]) {
+			const response = await fetch(`${server.baseUrl}${path}`, { method });
+			assert.equal(response.status, 404);
+		}
+	});
+
+	it('returns conflicts when the question bank shrinks', async () => {
 		await request(server.baseUrl, '/quiz', {
 			method: 'POST',
 			token: teacherToken,
@@ -704,20 +1032,5 @@ describe('quiz-service HTTP routes', () => {
 			token: studentToken,
 		});
 		assert.equal(unavailable.status, 409);
-
-		await request(server.baseUrl, '/quiz', {
-			method: 'POST',
-			token: teacherToken,
-			body: { quizId: 'delete-quiz', questionCount: 1 },
-		});
-		await request(server.baseUrl, '/quiz/delete-quiz/start', { method: 'POST', token: studentToken });
-		const conflict = await request(server.baseUrl, '/quiz/delete-quiz', {
-			method: 'DELETE',
-			token: teacherToken,
-		});
-		assert.equal(conflict.status, 409);
-		assert.deepEqual(conflict.body, {
-			error: 'Quiz has student attempts; deactivate it instead',
-		});
 	});
 });

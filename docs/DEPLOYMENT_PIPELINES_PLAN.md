@@ -190,7 +190,7 @@ table key schemas.
   Its access keys are long-lived; use a dedicated user, store keys only in
   GitHub Actions secrets, and rotate them. Backup and restore permissions can
   be limited to `dynamodb:DescribeTable`, `dynamodb:Scan`, and
-  `dynamodb:BatchWriteItem` on the five project tables, plus `s3:GetObject` and
+  `dynamodb:BatchWriteItem` on the six project tables, plus `s3:GetObject` and
   `s3:PutObject` under `snapshots/*` in the external backup bucket. Larger
   multipart snapshots also require `s3:AbortMultipartUpload` and
   `s3:ListMultipartUploadParts`. Integrated deployment also needs

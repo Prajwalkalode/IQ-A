@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
+  getInitialQuestionSelection,
   normalizeQuizDetails,
   toggleSelectedQuestion,
   validateQuizDetails,
@@ -57,5 +58,16 @@ describe('quiz details draft', () => {
       'question-2',
       'question-3',
     ])
+  })
+
+  it('preselects imported questions when they fit and preserves an edited selection', () => {
+    const imported = ['question-1', 'question-2']
+    assert.deepEqual(getInitialQuestionSelection([], 2), [])
+    assert.deepEqual(getInitialQuestionSelection(imported, 3), imported)
+    assert.deepEqual(getInitialQuestionSelection(imported, 1), [])
+    assert.deepEqual(
+      getInitialQuestionSelection(imported, 1, ['question-2']),
+      ['question-2'],
+    )
   })
 })

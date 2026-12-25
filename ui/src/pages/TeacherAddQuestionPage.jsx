@@ -19,6 +19,7 @@ function TeacherAddQuestionPage({ profile, token, onLogout, onDashboard }) {
   const [retryCount, setRetryCount] = useState(0)
   const [step, setStep] = useState('subject')
   const [text, setText] = useState('')
+  const [tags, setTags] = useState('')
   const [options, setOptions] = useState(['', ''])
   const [correctIndex, setCorrectIndex] = useState(0)
   const [errorMessage, setErrorMessage] = useState('')
@@ -116,8 +117,10 @@ function TeacherAddQuestionPage({ profile, token, onLogout, onDashboard }) {
         options: options.map((option) => option.trim()),
         correctIndex,
         topic: selectedSubject,
+        tags: tags.split(',').map((tag) => tag.trim()).filter(Boolean),
       })
       setText('')
+      setTags('')
       setOptions(['', ''])
       setCorrectIndex(0)
       setSuccessMessage('Question saved. It is now available in your question bank.')
@@ -295,6 +298,19 @@ function TeacherAddQuestionPage({ profile, token, onLogout, onDashboard }) {
                   required
                 />
               </label>
+
+              <label className="question-field" htmlFor="question-tags">
+                <span>Tags (optional)</span>
+                <input
+                  id="question-tags"
+                  value={tags}
+                  onChange={(event) => setTags(event.target.value)}
+                  placeholder="e.g. algebra, linear equations"
+                />
+              </label>
+              <p className="question-helper">
+                Separate multiple tags with commas. You can also add tags later from the question bank.
+              </p>
 
               <fieldset className="question-options">
                 <legend>Answer choices</legend>
