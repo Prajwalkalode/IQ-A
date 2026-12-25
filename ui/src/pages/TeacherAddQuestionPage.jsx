@@ -25,6 +25,10 @@ function TeacherAddQuestionPage({ profile, token, onLogout, onDashboard }) {
   const [errorMessage, setErrorMessage] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const subjectInputConflict = Boolean(selectedSubject && newSubject.trim())
+  const displayedSubjectError = subjectInputConflict
+    ? 'Choose an existing subject or enter a new subject, not both.'
+    : subjectError
 
   useEffect(() => {
     let active = true
@@ -55,18 +59,27 @@ function TeacherAddQuestionPage({ profile, token, onLogout, onDashboard }) {
 
   const continueWithNewSubject = () => {
     const normalizedSubject = newSubject.trim().toLowerCase()
-    if (!normalizedSubject) {
-      setSubjectError('Enter a subject name to continue.')
+    if (subjectInputConflict) {
+      setSubjectError('Choose an existing subject or enter a new subject, not both.')
+      return
+    }
+
+    if (!normalizedSubject && !selectedSubject) {
+      setSubjectError('Choose a subject or enter a new subject to continue.')
       return
     }
 
     const existingSubject = subjects.find((subject) => subject === normalizedSubject)
     if (!existingSubject) {
-      setSubjects((currentSubjects) =>
-        [...currentSubjects, normalizedSubject].sort((left, right) => left.localeCompare(right)),
-      )
+      if (normalizedSubject) {
+        setSubjects((currentSubjects) =>
+          [...currentSubjects, normalizedSubject].sort((left, right) => left.localeCompare(right)),
+        )
+      }
     }
-    setSelectedSubject(existingSubject ?? normalizedSubject)
+    setSelectedSubject(
+      normalizedSubject ? existingSubject ?? normalizedSubject : selectedSubject,
+    )
     setSubjectError('')
     setSuccessMessage('')
     setIsAddingSubject(false)
@@ -170,6 +183,7 @@ function TeacherAddQuestionPage({ profile, token, onLogout, onDashboard }) {
                 <span>Subject</span>
                 <select
                   value={selectedSubject}
+                  aria-describedby={displayedSubjectError ? 'subject-selection-error' : undefined}
                   onChange={(event) => {
                     setSelectedSubject(event.target.value)
                     setSubjectError('')
@@ -232,13 +246,31 @@ function TeacherAddQuestionPage({ profile, token, onLogout, onDashboard }) {
                         setSubjectError('')
                       }}
                       placeholder="e.g. Biology"
+                      aria-invalid={subjectInputConflict}
+                      aria-describedby={displayedSubjectError ? 'subject-selection-error' : undefined}
                     />
                   </label>
                   <p className="question-helper">
                     This subject is saved to your list when you save its first question.
                   </p>
-                  <button className="button button-primary" type="button" onClick={continueWithNewSubject}>
+                  <button
+                    className="button button-primary"
+                    type="button"
+                    onClick={continueWithNewSubject}
+                    disabled={subjectInputConflict}
+                  >
                     Continue with subject
+                  </button>
+                  <button
+                    className="question-text-button"
+                    type="button"
+                    onClick={() => {
+                      setNewSubject('')
+                      setSubjectError('')
+                      setIsAddingSubject(false)
+                    }}
+                  >
+                    Close new-subject entry
                   </button>
                 </div>
               ) : (
@@ -254,9 +286,9 @@ function TeacherAddQuestionPage({ profile, token, onLogout, onDashboard }) {
                 </button>
               )}
 
-              {subjectError ? (
-                <p className="question-error" role="alert">
-                  {subjectError}
+              {displayedSubjectError ? (
+                <p id="subject-selection-error" className="question-error" role="alert">
+                  {displayedSubjectError}
                 </p>
               ) : null}
 

@@ -412,6 +412,65 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /auth/organization/accounts/{role}/email-availability:
+    get:
+      tags: [Identity]
+      summary: Check organization account email availability
+      description: >
+        Requires an organization admin or manager. The requested role must be
+        manageable by the caller, and the email must use the caller's
+        organization domain. Returns only an availability boolean.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: role
+          required: true
+          schema:
+            type: string
+            enum: [org_manager, teacher, student]
+        - in: query
+          name: email
+          required: true
+          schema:
+            type: string
+            format: email
+      responses:
+        '200':
+          description: Whether the email can be used for this organization account.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [available]
+                properties:
+                  available:
+                    type: boolean
+        '400':
+          description: The email, role, or organization domain is invalid.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The caller's organization was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The organization is inactive or lacks a configured email domain.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /auth/organizations:
     get:
       tags: [Identity]

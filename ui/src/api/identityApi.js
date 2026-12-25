@@ -603,6 +603,23 @@ export async function createOrganizationAccount(token, role, input) {
 
 const organizationAccountRoles = ['org_manager', 'teacher', 'student']
 
+export async function checkOrganizationAccountEmail(token, role, email) {
+  if (!organizationAccountRoles.includes(role)) {
+    throw new UserFacingError('This account type cannot be checked here.')
+  }
+  const baseUrl = resolveApiEndpoint(apiConfig, 'authOrganizationAccounts').replace(/\/+$/, '')
+  const query = new URLSearchParams({ email })
+  const body = await organizationRequest(
+    token,
+    `${baseUrl}/${encodeURIComponent(role)}/email-availability?${query}`,
+    'organizationAccountAvailability',
+  )
+  if (typeof body?.available !== 'boolean') {
+    throw new UserFacingError(getUnexpectedResponseMessage('organizationAccountAvailability'))
+  }
+  return body.available
+}
+
 function isOrganizationAccount(value) {
   return (
     typeof value === 'object' &&

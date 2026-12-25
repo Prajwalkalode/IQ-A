@@ -643,7 +643,7 @@ assignment remain separate workstreams.
 
 ## 1.4 - Cross-cloud quiz evaluation and feedback
 
-**Status: Proposed; architecture and providers need design**
+**Status: Frontend improvements complete; cross-cloud architecture and providers remain proposed**
 
 The target flow moves answer evaluation and feedback generation out of the
 AWS Submission service. The existing implementation remains unchanged until
@@ -693,32 +693,36 @@ or reuse a key for both encryption and signing.
 
 ### Planning and implementation gates
 
-- [ ] Add live account-email availability feedback to organization admin and
+- [x] Add live account-email availability feedback to organization admin and
   manager student/teacher provisioning. Use an authenticated, role- and
   organization-scoped Identity check backed by the user repository; do not
   expose a new public account-enumeration endpoint. Debounce input, handle
   in-flight/stale responses and invalid addresses, and show a green available
   indicator or a red existing-email indicator with clear helper text.
-- [ ] Add live first-login password confirmation feedback. Once both password
+- [x] Add live first-login password confirmation feedback. Once both password
   fields contain values, show a green match indicator or a red mismatch
   indicator with an inline explanation; preserve server-side password-change
   validation and prevent submission when the values differ.
-- [ ] Improve the add-question subject selector: when an existing subject is
+- [x] Improve the add-question subject selector: when an existing subject is
   selected and the new-subject field is empty, continue with the selected
   subject. Add a clear/close control for new-subject entry, and show an inline
   error if an existing subject is selected while the new-subject field contains
   text.
-- [ ] Replace the separate group list and student search in quiz assignment
+- [x] Replace the separate group list and student search in quiz assignment
   with one recipient search field. Show matching students and groups in
   distinct result sections below the field, allow selecting either type, and
   preserve selections as the query changes. Include accessible loading,
   empty, and no-results states.
-- [ ] Implement browser-native Back/Forward navigation across SPA views. Keep
+- [x] Implement browser-native Back/Forward navigation across SPA views. Keep
   app page transitions in browser history and restore the prior in-app view on
   `popstate`, so mobile device Back and desktop browser Back return to the
   previous screen instead of closing/navigating away while an in-app screen is
   available. Cover signup, login, dashboards, and nested quiz/management flows;
   preserve session restoration and quiz drafts.
+- [x] Add focused UI and Identity tests. Final validation: UI tests (62),
+  Identity service tests (39), UI and Identity lint, UI production build, and
+  OpenAPI YAML parsing pass; browser Back/Forward was verified between home
+  and signup; `git diff --check` is clean.
 - [ ] Define who owns raw submissions in AWS S3 and their DynamoDB processing
   state, retention, deletion, and retry lifecycle.
 - [ ] Select the managed Kafka-compatible broker/provider and configure

@@ -49,6 +49,10 @@ const passwordCheckSchema = z.object({
 	email: z.string().trim().email().toLowerCase(),
 });
 
+const organizationAccountEmailAvailabilitySchema = z.object({
+	email: z.string().trim().email().toLowerCase(),
+});
+
 const passwordResetSchema = z.object({
 	email: z.string().trim().email().toLowerCase(),
 	password: z.string().min(8).max(128),
@@ -756,6 +760,47 @@ router.post('/students', verifyToken, requireRole('admin', 'org_admin', 'org_man
 		return res.status(500).json({ error: 'Internal server error' });
 	}
 });
+
+router.get(
+	'/organization/accounts/:role/email-availability',
+	verifyToken,
+	requireRole('org_admin', 'org_manager'),
+	async (req, res) => {
+		if (!req.user.organizationId) {
+			return res.status(403).json({ error: 'Organization scope is required' });
+		}
+		const role = req.params.role;
+		if (!organizationAccountRoles.includes(role)) {
+			return res.status(400).json({ error: 'Invalid organization account role' });
+		}
+		const allowedRoles =
+			req.user.role === 'org_manager'
+				? organizationManagerAccountRoles
+				: organizationAccountRoles;
+		if (!allowedRoles.includes(role)) {
+			return res.status(403).json({ error: 'This account type cannot be managed here' });
+		}
+		const parsed = organizationAccountEmailAvailabilitySchema.safeParse(req.query);
+		if (!parsed.success) {
+			return res.status(400).json({ error: 'A valid email is required' });
+		}
+		try {
+			const organization = await findAccountOrganization(
+				res,
+				req.user.organizationId,
+			);
+			if (!organization) return;
+			if (!emailMatchesOrganization(parsed.data.email, organization)) {
+				return res.status(400).json({ error: 'Email must use the organization domain' });
+			}
+			const existing = await userRepository.findByEmail(parsed.data.email);
+			return res.status(200).json({ available: !existing });
+		} catch (error) {
+			console.error('Failed to check organization account email availability', error);
+			return res.status(500).json({ error: 'Internal server error' });
+		}
+	},
+);
 
 router.get(
 	'/organization/accounts/:role',

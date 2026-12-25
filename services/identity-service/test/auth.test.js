@@ -1019,6 +1019,7 @@ describe('identity-service HTTP routes', () => {
 			name: 'NIMS',
 			emailDomain: 'nims.com',
 		});
+
 		await organizationRepository.create({
 			organizationId: 'ghrce',
 			name: 'GHRCE',
@@ -1268,6 +1269,69 @@ describe('identity-service HTTP routes', () => {
 			status: 200,
 			body: { message: 'Organization account deleted' },
 		});
+	});
+
+	it('checks organization account email availability for authorized scoped roles only', async () => {
+		const orgAdminToken = jwt.sign(
+			{ email: 'admin@nims.com', role: 'org_admin', organizationId: 'nims' },
+			process.env.JWT_SECRET,
+		);
+		const managerToken = jwt.sign(
+			{ email: 'manager@nims.com', role: 'org_manager', organizationId: 'nims' },
+			process.env.JWT_SECRET,
+		);
+		const teacherToken = jwt.sign(
+			{ email: 'teacher@nims.com', role: 'teacher', organizationId: 'nims' },
+			process.env.JWT_SECRET,
+		);
+		await organizationRepository.create({
+			organizationId: 'nims',
+			name: 'NIMS',
+			emailDomain: 'nims.com',
+		});
+		users.push({
+			email: 'teacher@nims.com',
+			name: 'NIMS Teacher',
+			role: 'teacher',
+			organizationId: 'nims',
+			passwordHash: 'secret-hash',
+		});
+
+		assert.deepEqual(
+			await request(
+				server.baseUrl,
+				'/auth/organization/accounts/teacher/email-availability?email=teacher%40nims.com',
+				{ token: orgAdminToken },
+			),
+			{ status: 200, body: { available: false } },
+		);
+		assert.deepEqual(
+			await request(
+				server.baseUrl,
+				'/auth/organization/accounts/teacher/email-availability?email=new.teacher%40nims.com',
+				{ token: managerToken },
+			),
+			{ status: 200, body: { available: true } },
+		);
+		assert.equal((await request(
+			server.baseUrl,
+			'/auth/organization/accounts/org_manager/email-availability?email=new%40nims.com',
+			{ token: managerToken },
+		)).status, 403);
+		assert.equal((await request(
+			server.baseUrl,
+			'/auth/organization/accounts/teacher/email-availability?email=teacher%40nims.com',
+			{ token: teacherToken },
+		)).status, 403);
+		assert.equal((await request(
+			server.baseUrl,
+			'/auth/organization/accounts/teacher/email-availability?email=other%40example.com',
+			{ token: orgAdminToken },
+		)).status, 400);
+		assert.equal((await request(
+			server.baseUrl,
+			'/auth/organization/accounts/teacher/email-availability?email=teacher%40nims.com',
+		)).status, 401);
 	});
 
 	it('admin and organization account roles can create teacher accounts', async () => {

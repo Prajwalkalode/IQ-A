@@ -227,6 +227,21 @@
   line-height: 1.5;
 }
 
+.password-confirmation-status {
+  min-height: 1.5em;
+  margin: -12px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.password-confirmation-status.is-match {
+  color: #315a3f;
+}
+
+.password-confirmation-status.is-mismatch {
+  color: #a83e2a;
+}
+
 .form-submit {
   width: 100%;
   margin-top: 3px;

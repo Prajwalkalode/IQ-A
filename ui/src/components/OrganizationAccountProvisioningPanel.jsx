@@ -1,8 +1,14 @@
-import { useState } from 'react'
-import { createOrganizationAccount } from '../api/identityApi'
+import { useEffect, useState } from 'react'
+import {
+  checkOrganizationAccountEmail,
+  createOrganizationAccount,
+} from '../api/identityApi'
 import { getUserFacingMessage } from '../api/userFacingErrors'
 import OrganizationEmailField from './OrganizationEmailField'
-import { composeOrganizationEmail } from '../utils/organizationEmail'
+import {
+  composeOrganizationEmail,
+  isValidOrganizationEmailLocalPart,
+} from '../utils/organizationEmail'
 
 const roleDetails = {
   org_manager: {
@@ -27,7 +33,61 @@ function OrganizationAccountProvisioningPanel({ role, token, emailDomain, onCrea
   const [errorMessage, setErrorMessage] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
   const [isSaving, setIsSaving] = useState(false)
+  const [emailAvailability, setEmailAvailability] = useState({ status: 'idle' })
   const details = roleDetails[role]
+  const normalizedEmailLocalPart = emailLocalPart.trim().toLowerCase()
+  const emailIsValid = isValidOrganizationEmailLocalPart(emailLocalPart)
+  const email = composeOrganizationEmail(emailLocalPart, emailDomain || '')
+  const emailAvailabilityStatus = !normalizedEmailLocalPart
+    ? 'idle'
+    : !emailIsValid
+      ? 'invalid'
+      : emailAvailability.email !== email
+        ? 'checking'
+        : emailAvailability.status
+  const emailAvailabilityMessage = {
+    invalid: 'Enter a valid email username.',
+    checking: 'Checking email availability…',
+    available: 'Email is available.',
+    taken: 'This email is already in use.',
+    error: emailAvailability.message || "We couldn't check this email right now.",
+  }[emailAvailabilityStatus] || ''
+
+  useEffect(() => {
+    if (!normalizedEmailLocalPart || !emailIsValid || !emailDomain) {
+      return undefined
+    }
+
+    let active = true
+    const checkedEmail = composeOrganizationEmail(emailLocalPart, emailDomain)
+    const timer = setTimeout(async () => {
+      try {
+        const available = await checkOrganizationAccountEmail(token, role, checkedEmail)
+        if (active) {
+          setEmailAvailability({
+            email: checkedEmail,
+            status: available ? 'available' : 'taken',
+          })
+        }
+      } catch (error) {
+        if (active) {
+          setEmailAvailability({
+            email: checkedEmail,
+            status: 'error',
+            message: getUserFacingMessage(
+              error,
+              "We couldn't check this email right now. Please try again.",
+            ),
+          })
+        }
+      }
+    }, 350)
+
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [emailDomain, emailIsValid, emailLocalPart, normalizedEmailLocalPart, role, token])
 
   const handleSubmit = async (event) => {
     event.preventDefault()
@@ -78,7 +138,12 @@ function OrganizationAccountProvisioningPanel({ role, token, emailDomain, onCrea
           <OrganizationEmailField
             value={emailLocalPart}
             domain={emailDomain}
-            onChange={setEmailLocalPart}
+            onChange={(value) => {
+              setEmailLocalPart(value)
+              setEmailAvailability({ status: 'idle' })
+            }}
+            availabilityStatus={emailAvailabilityStatus}
+            availabilityMessage={emailAvailabilityMessage}
           />
           {role === 'teacher' ? (
             <label className="form-field">
@@ -110,7 +175,16 @@ function OrganizationAccountProvisioningPanel({ role, token, emailDomain, onCrea
               {successMessage}
             </p>
           ) : null}
-          <button className="button button-primary" type="submit" disabled={isSaving}>
+          <button
+            className="button button-primary"
+            type="submit"
+            disabled={
+              isSaving ||
+              !emailIsValid ||
+              emailAvailabilityStatus === 'checking' ||
+              emailAvailabilityStatus === 'taken'
+            }
+          >
             {isSaving ? 'Creating…' : `Create ${details.label}`}
           </button>
         </form>

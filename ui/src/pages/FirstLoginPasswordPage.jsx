@@ -4,6 +4,7 @@ import { getUserFacingMessage } from '../api/userFacingErrors'
 import LoadingSpinner from '../components/LoadingSpinner'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
+import { getPasswordConfirmationStatus } from '../utils/passwordConfirmation'
 import '../styles/landing.css'
 import '../styles/signup.css'
 
@@ -13,11 +14,12 @@ function FirstLoginPasswordPage({ token, onLogout, onPasswordChanged }) {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const confirmationStatus = getPasswordConfirmationStatus(newPassword, confirmPassword)
 
   const handleSubmit = async (event) => {
     event.preventDefault()
     setErrorMessage('')
-    if (newPassword !== confirmPassword) {
+    if (confirmationStatus === 'mismatch') {
       setErrorMessage('New passwords do not match.')
       return
     }
@@ -86,13 +88,26 @@ function FirstLoginPasswordPage({ token, onLogout, onPasswordChanged }) {
                 value={confirmPassword}
                 onChange={(event) => setConfirmPassword(event.target.value)}
                 required
+                aria-describedby="password-confirmation-status"
               />
             </label>
+            <p
+              id="password-confirmation-status"
+              className={`password-confirmation-status is-${confirmationStatus}`}
+              role={confirmationStatus === 'mismatch' ? 'alert' : 'status'}
+              aria-live="polite"
+            >
+              {confirmationStatus === 'match'
+                ? 'Passwords match.'
+                : confirmationStatus === 'mismatch'
+                  ? 'Passwords do not match.'
+                  : ''}
+            </p>
             {errorMessage ? <p className="form-error" role="alert">{errorMessage}</p> : null}
             <button
               className="button button-primary button-large form-submit"
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || confirmationStatus === 'mismatch'}
             >
               {isSubmitting ? <LoadingSpinner label="Updating password…" /> : 'Set new password'}
             </button>

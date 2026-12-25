@@ -83,6 +83,10 @@ const messages = {
     network: "We couldn't connect to organization administration. Please try again.",
     unexpected: "We couldn't complete organization administration. Please try again.",
   },
+  organizationAccountAvailability: {
+    network: "We couldn't check this email right now. Please try again.",
+    unexpected: "We couldn't check this email right now. Please try again.",
+  },
   organizationGroups: {
     network: "We couldn't connect to student group management. Please try again.",
     unexpected: "We couldn't complete that group change. Please try again.",
@@ -98,6 +102,15 @@ export class UserFacingError extends Error {
 }
 
 export function getHttpErrorMessage(operation, status) {
+  if (operation === 'organizationAccountAvailability' && status === 401) {
+    return 'Your session has expired. Please sign in again.'
+  }
+  if (operation === 'organizationAccountAvailability' && status === 403) {
+    return 'You are not allowed to manage this account type.'
+  }
+  if (operation === 'organizationAccountAvailability' && status === 400) {
+    return 'Enter a valid email address for this organization.'
+  }
   if (operation === 'organizationAdmin' && status === 401) {
     return 'Your session has expired. Please sign in again.'
   }

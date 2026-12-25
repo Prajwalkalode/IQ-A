@@ -576,18 +576,12 @@ candidate boundaries and design gates in
   selection. CSV validation reports row-level errors, and batch imports are
   all-or-nothing. Duplicate text within a CSV is rejected; matching questions
   already in the bank are not currently deduplicated.
-- **1.4 - Proposed:** Cross-cloud submission evaluation and student feedback
-  using four Azure NestJS services, Azure Blob, and Kafka; raw submissions and
-  feedback remain AWS-owned. A student-facing AWS GET service will sit behind
-  the common gateway. The design uses four distinct asymmetric key pairs.
-  Also targeted are live email-availability feedback during student/teacher
-  provisioning and live password-match feedback on the first-login password
-  form, plus clearer selected-versus-new subject behavior when adding a
-  question and a unified search interface for selecting students and groups
-  when assigning quizzes. Browser Back/Forward navigation across frontend
-  screens, including mobile device Back behavior, is also tracked as a 1.4 UI
-  enhancement. Details and backend authorization requirements are tracked in
-  the roadmap.
+- **1.4 - In progress:** Implemented live account-email availability and
+  first-login password-match feedback, clearer new-subject selection, unified
+  student/group assignment search, browser Back/Forward navigation, and the
+  UI version label update. Cross-cloud evaluation and feedback using Azure,
+  Blob, and Kafka remain proposed; raw submissions and feedback stay
+  AWS-owned. See the roadmap for implementation and authorization details.
 - **1.5+ - Optional learning tracks:** Python/RAG, AI-assisted question review
   and feedback, and bounded ECS/Kubernetes experiments. Bulk account
   provisioning and exceptional post-deadline attempts are deferred.
