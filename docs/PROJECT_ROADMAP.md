@@ -211,8 +211,9 @@ See the detailed infrastructure checklist in
 - [x] Verify the landing page build/lint and inspect desktop/mobile rendering.
 - [x] Split the landing page into focused page, section, and shared UI
   components.
-- [x] Add an organization-signup placeholder and temporary student signup
-  backed by the existing Identity `POST /auth/signup` endpoint.
+- [x] Add signup entry points and a temporary student-signup flow. Public
+  student signup was later retired; organization signup is now the supported
+  self-service registration path.
 - [x] Add email/password sign-in through `POST /auth/login`, route students to
   their existing dashboard and teachers to a separate dashboard, and reject
   unsupported account roles.
@@ -324,7 +325,7 @@ See the detailed infrastructure checklist in
 - [x] Apply the refresh-token table and deploy the updated identity Lambda;
   verify the deployed identity health route and that an unknown refresh token
   is rejected with 401 through the common API Gateway.
-- [x] Verify live signup/login, authenticated `/auth/me`, refresh rotation,
+- [x] Verify live signup/login, authenticated `/auth/profile`, refresh rotation,
   replay rejection, logout, and deletion of the refresh-session record through
   the common API Gateway.
 - [x] Deploy and verify the new `/auth/profile` endpoint and API Gateway CORS
@@ -357,157 +358,251 @@ See the detailed infrastructure checklist in
   can see the deployment-wide student roster. Group-level access, assignment
   deadlines, and late-submission enforcement remain deferred.
 
-### Identity provider decision (supporting 1.3 design)
+## 1.3 - Organizations, question imports, tagging, and Docker migration
 
-- Cognito was previously identified as a possible long-term provider; it is
-  not required for the three primary 1.3 priorities. The existing Identity
-  service remains the application boundary for roles and organization
-  membership.
-- [ ] Decide whether to retain the current Identity implementation or adopt
-  Cognito; do not make provider migration a prerequisite for org-scoped login
-  unless the design demonstrates that need.
-- [ ] If Cognito is selected, design and test its UI redirect/callback flow,
-  sign-in/out, recovery, and token verification through the Identity service.
-- [ ] Define which identity data belongs in Cognito and which profile,
-  organization, and role data remains in the Identity service.
-- [ ] Preserve existing accounts and test `admin`, `org_admin`,
-  `org_manager`, `teacher`, and `student` authorization claims and organization
-  scope before migration.
+**Status: In progress; Docker migration is the only remaining implementation**
 
-## 1.3 - Organizations, question imports, question tagging, and Docker
+Organization setup and scoped roles, group-based quiz assignment, optional CSV
+question import, and question tagging/search are implemented. Supporting
+operations are not tracked as remaining 1.3 work. Organization roles and group
+assignment remain separate workstreams.
 
-**Status: Proposed; four primary focus areas**
+### 1. Organization setup and org-scoped login
 
-The 1.3 priorities are organization-scoped accounts and group assignments,
-spreadsheet question imports, reusable question tags and search, and Docker-based
-service packaging. The detailed implementation sequence and compatibility
-decisions remain to be finalized.
+- [x] Extend the Identity role contract to recognize `admin`, `org_admin`,
+  `org_manager`, `teacher`, and `student`; include organization scope in user
+  records, access-token claims, and profile responses.
+- [x] Add role-aware login routing and role labels in the frontend. Product
+  admin, organization admin, and organization manager receive management
+  dashboard shells; teacher/student dashboards remain unchanged.
+- [x] Create the frontend-only product-admin dashboard for organization setup,
+  organization lifecycle management, and organization-admin provisioning.
+  The dashboard is separate from organization-admin and organization-manager
+  dashboards and does not create or call backend APIs yet.
+- [x] Create dedicated organization-admin and organization-manager dashboards.
+  Organization admins manage org managers, teachers, and students; organization
+  managers manage only teachers and students and cannot create or manage
+  organization admins or managers.
+- [x] Display the application name and version in a fixed bottom-corner label
+  across frontend pages.
+- [x] Add authenticated organization account creation endpoints:
+  product admins create `org_admin`s, while product admins or organization
+  admins create `org_manager`s. Organization managers derive their organization
+  scope from the signed-in context.
+- [x] Make the organization-admin "Manage organization" card functional:
+  admins can view their organization profile and update its name, while email
+  domain and activation status remain product-admin controlled.
+- [x] Add tenant-scoped organization-admin account CRUD APIs/UI for
+  org_manager, teacher, and student accounts.
+- [x] Add tenant-scoped organization-manager account CRUD APIs/UI for teacher
+  and student accounts only. Organization managers cannot view or mutate
+  org_admin or org_manager accounts.
+- [x] Backend: add product-admin organization create/list/read/update/delete
+  APIs backed by a DynamoDB organizations table. Deletion is blocked while
+  organization accounts remain linked.
+- [x] Backend: add product-admin organization-admin create/list/update/delete
+  APIs; organization admins must be linked to an existing active organization.
+- [x] Connect the product-admin frontend to organization and organization-admin
+  APIs through inline create/manage panels. The UI lists, creates, updates,
+  and deletes organizations and organization admins using the authenticated
+  product-admin token.
+- [x] Add name/ID search and five-item pagination to organization management;
+  replace the organization-admin selector with a searchable organization picker.
+- [x] Require a unique organization email domain, normalize it, reserve it
+  transactionally, and prevent changing it after assignment. Existing user
+  email addresses remain unchanged; organization-provisioned accounts must use
+  the owning organization's domain.
+- [x] Add prefix-plus-fixed-domain email inputs to organization account
+  provisioning and enforce the complete email domain in the Identity API.
+- [x] Scope questions, quizzes, assignments, submissions, and their internal
+  service requests to the authenticated organization. Organization roles
+  cannot access another organization's records; teachers retain their
+  existing quiz ownership restrictions.
+- [x] Keep academic records without an `organizationId` out of organization
+  access. They remain available only to product-wide administration and
+  unscoped legacy accounts until explicitly mapped; no automatic migration was
+  performed.
+- [x] Add focused route and repository tests for domain uniqueness/locking,
+  email-domain enforcement, organization-specific academic data, and
+  cross-organization denials. All four service lint and test suites pass, and
+  the UI lint, tests, and production build pass.
+- [x] Keep CI lint checks passing for all four services; remove the unused
+  catch binding in the Identity organization-create route and verify each
+  service's lint command.
+- [x] Backend: product admins have organization-admin CRUD APIs for creating,
+  listing, updating, deactivating, or removing org_admin accounts and linking
+  them to organizations.
+- [x] Backend/UI: organization admins can list, create, update, and delete
+  org_manager, teacher, and student accounts within their organization.
+- [x] Backend/UI: organization managers can list, create, update/reset
+  passwords, and delete teacher and student accounts within their organization.
+- [x] Fix student account provisioning so organization admins and managers can
+  omit `organizationId` and the API derives it from their authenticated scope;
+  product admins still require an explicit organization ID. Regression tests
+  cover both organization roles, forged scope IDs, and missing product-admin
+  scope; all 31 Identity tests and Identity lint pass.
+- [x] Replace public student signup with organization self-registration that
+  atomically creates the organization, reserves its unique email domain, and
+  creates the registrant as the first `org_admin`.
 
-### 1. Organization setup, org-scoped login, and group assignments
+#### Role responsibility matrix
 
-- [ ] Define organizations and their lifecycle, including secure product-admin
-  creation and unique organization identifiers.
-- [ ] Add `org_admin` and `org_manager` roles. Keep one product-wide `admin`,
-  who creates organization admins. An `org_admin` has full authority within
-  one organization; an `org_manager` can create, read, update, and delete that
-  organization's teacher and student accounts.
-- [ ] Restrict teachers to creating/managing questions and quizzes; students
+| Role | Scope | Responsibilities |
+| --- | --- | --- |
+| `admin` | Product-wide | Single product administrator; creates organization admins and manages platform lifecycle. |
+| `org_admin` | One organization | Full authority within its organization, including organization managers, teachers, students, student groups, questions, quizzes, and reporting. |
+| `org_manager` | One organization | Full CRUD for teacher/student accounts; can create/rename groups and manage group membership but cannot delete groups or manage questions, quizzes, or submissions. |
+| `teacher` | One organization | Creates/manages questions and quizzes, creates groups and manages membership, assigns quizzes, and reviews own/student progress; cannot rename or delete groups. |
+| `student` | One organization | Takes assigned quizzes and views only the student's own results/history. |
+
+- [x] Define organizations and their lifecycle, including product-admin
+  creation, unique identifiers, and unique locked email domains.
+- [x] Add `org_admin` and `org_manager` roles. Keep one product-wide `admin`,
+  who creates organization admins. An `org_admin` manages its organization's
+  academic data and groups; an `org_manager` has full account CRUD only for
+  teachers and students and can create/rename groups and manage membership.
+- [x] Restrict teachers to creating/managing questions and quizzes; students
   can take tests and view only their own results.
-- [ ] Define how the single product `admin` is bootstrapped and how any future
-  self-service organization signup leads to an `org_admin`; do not
-  automatically create additional product admins.
-- [ ] Disable public student signup. Provision both teacher and student
-  accounts through organization administration, with invitation/first-login
-  and account-recovery flows.
-- [ ] Design org-scoped login so authentication resolves a trusted organization
-  context (for example, organization code plus credentials); enforce membership
-  in the Identity service rather than trusting a client-supplied org ID.
-- [ ] Decide whether an email address can belong to multiple organizations.
-  Current identity lookup uses email as the DynamoDB partition key, so changing
-  that rule may require a key and login migration.
-- [ ] Add organization membership and role claims to identity/session handling;
-  enforce tenant scope in every API, repository query, and data access path.
-- [ ] Scope organization-owned questions, quizzes, assignments, submissions,
-  and feedback to the correct organization. Define whether subjects are
-  organization-specific.
-- [ ] Define migration/compatibility handling for current accounts and existing
-  questions, quizzes, and individual student assignments before enforcing
-  organization boundaries; decide whether quiz IDs remain globally unique or
-  become organization-scoped.
-- [ ] Build role-specific UI for product admins, `org_admin`s,
+- [x] Define how the single product `admin` is bootstrapped; self-service
+  organization signup creates only an `org_admin` and never a product admin.
+- [x] Disable public student signup. Organization admins and managers provision
+  student accounts with temporary passwords; first sign-in requires a verified
+  password change before application APIs are available. Admin-initiated
+  password resets enforce the same requirement.
+- [x] Design org-scoped login so Identity resolves membership from the
+  authenticated account record and JWT; it does not trust a client-supplied
+  organization ID. Organization email domains are unique and emails remain
+  globally unique.
+- [x] Decide that an email address belongs to at most one account and therefore
+  one organization; the Identity table is keyed globally by normalized email.
+- [x] Add organization membership and role claims to identity/session handling;
+  enforce tenant scope in the current Identity, Question, Quiz, and Submission
+  API paths and repository access paths.
+- [x] Scope organization-owned questions, quizzes, assignments, and
+  submissions to the correct organization; question subjects are organization
+  specific.
+- [x] Preserve existing account email addresses and keep legacy academic
+  records without an organization unavailable to organization roles. The
+  product admin must explicitly map legacy academic records before they can be
+  used by an organization.
+- [x] No legacy mapping migration is needed for the current environment: the
+  user confirmed unlinked records were deleted and fresh users were created
+  with organization links. Keep unscoped records from any older backup
+  unavailable to organization roles unless a future migration is explicitly
+  planned; quiz IDs remain globally unique.
+- [x] Build role-specific UI for product admins, `org_admin`s,
   `org_manager`s, teachers, and students, including organization setup and
-  account provisioning.
+  tenant-scoped account management.
 
-The initial quiz-assignment target is group-based: teachers assign quizzes to
-an organization-scoped student group (such as a class, grade, or year), and
-only group members can discover them.
+### 2. Group-based quiz assignment
 
-- [ ] Define group creation, membership changes, and what happens to existing
-  assignments when a student's group membership changes.
-- [ ] Replace or migrate direct student assignment with group assignment;
-  define how existing individual assignments remain accessible.
-- [ ] Enforce group membership, the existing one-attempt rule, and assignment
-  deadlines in backend APIs as well as in the UI.
-- [ ] Define due-date timezone, expired-quiz behavior, and whether late
-  submissions are rejected.
-- [ ] Preserve room to extend the model without adding exceptions to the
-  initial release.
-- [ ] Make existing quiz-question snapshot synchronization recoverable if
-  updating multiple assignments fails partway through. The current 1.2
-  implementation updates assignment records sequentially after updating the
-  quiz definition, so 1.3 must define repair/reconciliation and retry behavior.
+- [x] Define groups as organization-scoped student collections, separate from
+  role definitions. Organization admins, managers, and teachers can create
+  groups and add/remove students; managers and organization admins can rename;
+  only organization admins can delete.
+- [x] Add tenant-scoped group APIs and UI for creating groups and managing
+  student membership. Added members are included only in later assignment
+  requests; removed members keep assignments already created for them. Teachers
+  open group management from their dashboard home menu, separate from quiz
+  management.
+- [x] Let teachers assign active quizzes to one or more groups. The Quiz
+  service resolves group members through an internal Identity endpoint,
+  verifies they are current students in the quiz organization, deduplicates
+  recipients, and creates the existing individual assignment records. Existing
+  individual assignments and attempt behavior remain available.
+- [x] Keep group membership changes and group deletion from revoking existing
+  student assignments or attempts; validate same-organization access and role
+  permissions in backend routes, not only in the UI.
+- [x] Add a DynamoDB organization-groups table, local environment setting, and
+  least-privilege Identity Lambda permissions. Identity/Quiz tests cover group
+  persistence, tenant boundaries, role permissions, and group assignment;
+  UI tests, lint, and production build pass.
+- [x] Include organization groups in backup/restore workflows and continue to
+  accept pre-groups snapshots without requiring or modifying the new table.
+- [x] Make existing quiz-question snapshot synchronization recoverable. Quiz
+  question changes persist a canonical, versioned target before assignment
+  updates; assignment writes are monotonic and idempotent. Failed PATCH
+  synchronization remains retryable with an empty `PATCH /quiz/{quizId}`;
+  starting or internally reading a stale assignment repairs that assignment
+  first. Session responses keep the internal sync metadata private.
+  Quiz-service tests cover partial failure, retry, stale-start repair,
+  concurrent assignment creation, and repository conditional writes;
+  Quiz-service lint passes.
 
-### 2. Spreadsheet question import
+### Frontend/backend API alignment
 
-- [ ] Decide whether the first release accepts CSV only, native `.xlsx`, or
-  both; provide an Excel-compatible downloadable template.
-- [ ] Define required columns and mapping for subject, question text, answer
-  choices, and correct answer; derive creator identity from the authenticated
-  teacher, never from uploaded cells.
-- [ ] Validate file type, size, row/column limits, required values, answer
-  choice rules, and subject membership before writing questions.
-- [ ] Provide an import preview and row-level validation feedback so teachers
-  can correct errors before saving.
-- [ ] Define duplicate detection and all-or-nothing versus partial-import
-  behavior; report created and rejected rows clearly without exposing raw
-  server errors.
-- [ ] Add focused tests for valid imports, malformed rows/files, duplicate
-  questions, limits, and authorization; keep database access in repositories.
+- [x] Compare browser API calls against service routes and remove unused
+  legacy/public handlers, orphaned repository methods, UI role helpers, an
+  empty route module, an unused store export, and unreferenced starter assets.
+  Keep health checks and internal service-to-service routes; update OpenAPI,
+  deployment smoke checks, and focused tests.
 
-### 3. Question tagging and search
+### 3. Spreadsheet question import
 
-- [ ] Add optional normalized tags to the question model and repositories,
-  preserving existing questions through an empty-tag migration default.
-- [ ] Let teachers add, edit, and remove reusable tags when creating or updating
-  questions; restrict tag changes to the question owner or an organization
-  authorized role in the 1.3 authorization model.
-- [ ] Define tag normalization, limits, allowed characters, duplicate handling,
-  maximum tags per question, and case-insensitive matching.
-- [ ] Add tag filtering and text search to the existing-question browser; search
-  should match question text by a configurable pattern and update results as
-  the teacher types.
-- [ ] Apply the same tag and text filters while teachers select questions for
-  quiz creation and editing, instead of requiring them to browse the full bank.
-- [ ] Add tag facets or counts where practical, plus pagination and clear/reset
-  controls; preserve the selected questions outside the filtered result set.
-- [ ] Resolve tag and organization scope in repository queries; do not implement
-  tag filtering only in the UI or expose questions outside the teacher's
-  organization.
-- [ ] Add repository, API, and UI tests for tag normalization, filtering,
-  search-pattern matching, pagination, empty results, and existing
-  organization-migration compatibility.
+- [x] Use CSV for the first release and provide an Excel-compatible template
+  with 10 numbered rows and the required question, four option, correct-option,
+  and optional tags columns.
+- [x] Keep the existing quiz-details step as the normal first step and make CSV
+  optional. Teachers can continue directly to the question bank without a CSV,
+  or upload one from the details form. The template row count follows the
+  entered question count (10 when unset); suggest existing subjects and allow a
+  new subject. Derive creator and organization identity from the teacher token.
+- [x] Validate `.csv` type, 1 MB file size, 100-question limit, exact headers,
+  sequential question numbers, required question/option values, A–D correct
+  options (case-insensitive), normalized optional tags, and duplicate question
+  text within the upload. Show row/field errors in a popup and do not write an
+  invalid upload.
+- [x] After quiz details and an optional CSV are submitted, import the complete
+  valid batch into the question bank in one DynamoDB transaction before opening
+  question selection. If uploaded questions exceed quiz question count,
+  teachers choose the desired questions; if fewer, they can add bank questions.
+- [x] Add focused parser, API, route, repository, authorization, and selection
+  tests; keep database access in the Question repository.
 
-### 4. Dockerized services
+### 4. Question tagging and search
 
-- [ ] Implement and test Dockerfiles and local Compose for all four existing
-  services.
-- [ ] Keep Lambda-compatible container images as the default deployment target
-  so the existing API Gateway and Lambda architecture is preserved; document
-  an alternative before adopting ECS or another runtime.
-- [ ] Build, scan, publish, and deploy immutable images through CI with
-  least-privilege ECR permissions and runtime-only secret injection.
-- [ ] Verify image startup, service health, rollback, and end-to-end quiz
-  creation, group assignment, student attempt, and submission.
+- [x] Add optional normalized tags to questions. Existing questions remain
+  untagged until a teacher explicitly adds tags; no tag backfill is performed.
+- [x] Let teachers add tags when creating questions and manage them from a
+  per-question “Show tagging” panel. Question creators may remove tags;
+  organization admins may also remove them. Other authorized teachers can add
+  tags but cannot remove existing tags. Product admins cannot access question
+  management or tags.
+- [x] Normalize tags to lowercase with collapsed whitespace; allow ASCII
+  letters, numbers, spaces, `_`, `.`, `+`, `#`, and `-`; allow up to 10
+  distinct tags per question and limit each tag to 40 characters.
+- [x] Add case-insensitive question-text search and tag filtering in the
+  question bank, quiz creation picker, and quiz question editor. Multiple
+  selected tags can match using teacher-selectable OR/AND behavior.
+- [x] Keep search/filter requests organization- and subject-scoped in the
+  Question repository and retain selected quiz questions across pages and
+  changing filters.
+- [x] Add repository, API, and frontend API tests covering tag normalization,
+  add/remove permissions, organization isolation, search, OR/AND filtering,
+  and pagination; Question-service and UI tests/lint pass.
 
-These are packaging changes to the four existing services, not a plan to add
-another IQ-A microservice. ECS/Kubernetes remain future optional learning
-tracks.
+### 5. Dockerized services
 
-### Supporting 1.3 work already in the plan
-
-- [ ] Provide a controlled first-platform-admin bootstrap, then expire or
-  disable the bootstrap path.
-- [ ] Document service trust boundaries; require TLS and evaluate AWS IAM/SigV4
-  or standard signed requests to replace the shared internal API key where
-  beneficial. Include replay protection and key rotation if signing is adopted.
-- [ ] Use AWS KMS for managed key operations where required; do not add custom
-  payload encryption without a threat-model need.
-- [ ] Extend release checks beyond health routes to authenticated reads,
-  service-to-service connectivity, post-restore reads, and isolated test data.
-- [ ] Report deployment failures clearly without logging credentials or
-  sensitive records.
-- [x] Build the student history/results and teacher management screens included
-  in the 1.2 release scope.
+- [x] Add Lambda-runtime Dockerfiles and local Compose for all four services;
+  validate Compose configuration and document development AWS profile/table
+  requirements.
+- [x] Configure immutable, encrypted ECR repositories and API routing to
+  image-only Lambda functions; remove nonfunctional ZIP handler placeholders.
+  Terraform formatting and validation pass.
+- [x] Add CI image builds and vulnerability scans plus the deployment workflow
+  for image publishing, runtime secret injection, API smoke tests, and rollback
+  to a complete set of previously deployed image tags.
+- [x] Make immutable ECR image tags unique across workflow runs and reruns.
+- [x] Update from the latest AL2023 repository release and remove the Lambda
+  image's bundled npm build tool; CI vulnerability validation now passes.
+- [ ] Verify the Buildx single-platform, no-attestation image format with a
+  successful Lambda deployment. The first AWS attempt rejected the manifest.
+  There is no ZIP fallback: automatic rollback requires a complete set of
+  previously deployed images. Then verify Compose health checks, image rollback,
+  and the end-to-end quiz flow.
+- [ ] After Terraform removes the obsolete placeholder-package data source from
+  state, remove the temporary archive provider requirement and refresh the
+  provider lockfile.
 
 ### 1.2 baseline and migration notes
 
@@ -537,9 +632,14 @@ tracks.
   subject/topic, prompt, choices, correct answer, and creator metadata. Bulk
   import and question tagging should preserve the same validation and trusted
   creator behavior.
-- Service data currently resides in DynamoDB repositories behind the common
-  API Gateway and Lambda functions. Docker work should preserve this routing
-  and service behavior unless an architecture decision changes it.
+- Service data resides in DynamoDB repositories behind the common API Gateway
+  and Lambda functions. Container packaging preserves this routing and service
+  behavior; a runtime change requires a separate architecture decision.
+
+## Future backlog (not part of the current 1.3 scope)
+
+- Organization email-domain ownership verification is a future production
+  follow-up and is not required for the current release.
 
 ## 1.4 - Cross-cloud quiz evaluation and feedback
 
@@ -593,6 +693,32 @@ or reuse a key for both encryption and signing.
 
 ### Planning and implementation gates
 
+- [ ] Add live account-email availability feedback to organization admin and
+  manager student/teacher provisioning. Use an authenticated, role- and
+  organization-scoped Identity check backed by the user repository; do not
+  expose a new public account-enumeration endpoint. Debounce input, handle
+  in-flight/stale responses and invalid addresses, and show a green available
+  indicator or a red existing-email indicator with clear helper text.
+- [ ] Add live first-login password confirmation feedback. Once both password
+  fields contain values, show a green match indicator or a red mismatch
+  indicator with an inline explanation; preserve server-side password-change
+  validation and prevent submission when the values differ.
+- [ ] Improve the add-question subject selector: when an existing subject is
+  selected and the new-subject field is empty, continue with the selected
+  subject. Add a clear/close control for new-subject entry, and show an inline
+  error if an existing subject is selected while the new-subject field contains
+  text.
+- [ ] Replace the separate group list and student search in quiz assignment
+  with one recipient search field. Show matching students and groups in
+  distinct result sections below the field, allow selecting either type, and
+  preserve selections as the query changes. Include accessible loading,
+  empty, and no-results states.
+- [ ] Implement browser-native Back/Forward navigation across SPA views. Keep
+  app page transitions in browser history and restore the prior in-app view on
+  `popstate`, so mobile device Back and desktop browser Back return to the
+  previous screen instead of closing/navigating away while an in-app screen is
+  available. Cover signup, login, dashboards, and nested quiz/management flows;
+  preserve session restoration and quiz drafts.
 - [ ] Define who owns raw submissions in AWS S3 and their DynamoDB processing
   state, retention, deletion, and retry lifecycle.
 - [ ] Select the managed Kafka-compatible broker/provider and configure

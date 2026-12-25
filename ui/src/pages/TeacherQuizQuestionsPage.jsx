@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { createQuiz } from '../api/quizApi'
-import { getQuestions } from '../api/questionApi'
+import { getQuestions, getQuestionTags } from '../api/questionApi'
 import { getUserFacingMessage } from '../api/userFacingErrors'
 import AccountMenu from '../components/AccountMenu'
 import Brand from '../components/Brand'
 import LoadingSpinner from '../components/LoadingSpinner'
+import QuestionSearchFilters from '../components/QuestionSearchFilters'
 import SiteFooter from '../components/SiteFooter'
 import { toggleSelectedQuestion } from '../utils/quizDetails'
 import '../styles/dashboard.css'
@@ -32,11 +33,31 @@ function TeacherQuizQuestionsPage({
   const [isCreating, setIsCreating] = useState(false)
   const [createError, setCreateError] = useState('')
   const [createdQuiz, setCreatedQuiz] = useState(null)
+  const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [availableTags, setAvailableTags] = useState([])
+  const [selectedTags, setSelectedTags] = useState([])
+  const [tagMatch, setTagMatch] = useState('any')
+  const [isLoadingTags, setIsLoadingTags] = useState(true)
+  const [tagLoadError, setTagLoadError] = useState('')
+  const [tagRetryCount, setTagRetryCount] = useState(0)
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 250)
+    return () => clearTimeout(timer)
+  }, [search])
 
   useEffect(() => {
     let active = true
 
-    getQuestions(token, { topic: draft.topic, page, limit: PAGE_SIZE })
+    getQuestions(token, {
+      topic: draft.topic,
+      search: debouncedSearch,
+      tags: selectedTags,
+      tagMatch,
+      page,
+      limit: PAGE_SIZE,
+    })
       .then((result) => {
         if (active) {
           setQuestions(result.questions)
@@ -60,7 +81,28 @@ function TeacherQuizQuestionsPage({
     return () => {
       active = false
     }
-  }, [draft.topic, page, retryCount, token])
+  }, [debouncedSearch, draft.topic, page, retryCount, selectedTags, tagMatch, token])
+
+  useEffect(() => {
+    let active = true
+    getQuestionTags(token, draft.topic)
+      .then((tags) => {
+        if (active) setAvailableTags(tags)
+      })
+      .catch((error) => {
+        if (active) {
+          setTagLoadError(
+            getUserFacingMessage(error, "We couldn't load question tags right now. Please try again."),
+          )
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingTags(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [draft.topic, tagRetryCount, token])
 
   const handleToggleQuestion = (questionId) => {
     const updatedIds = toggleSelectedQuestion(
@@ -152,8 +194,55 @@ function TeacherQuizQuestionsPage({
                 <p className="quiz-selection-count" aria-live="polite">
                   Questions selected: {selectedQuestionIds.length}/{draft.questionCount}
                 </p>
+                {draft.importedQuestionIds?.length ? (
+                  <p className="question-helper">
+                    {draft.importedQuestionIds.length > draft.questionCount
+                      ? `${draft.importedQuestionIds.length} uploaded questions are in your question bank. Select ${draft.questionCount} for this quiz.`
+                      : draft.importedQuestionIds.length < draft.questionCount
+                        ? `${draft.importedQuestionIds.length} uploaded questions are selected. Add ${draft.questionCount - draft.importedQuestionIds.length} more from your question bank.`
+                        : 'Your uploaded questions are selected. You can change the selection before creating the quiz.'}
+                  </p>
+                ) : null}
               </div>
 
+              <QuestionSearchFilters
+                search={search}
+                onSearchChange={(value) => {
+                  setSearch(value)
+                  setPage(1)
+                  setIsLoading(true)
+                  setQuestions([])
+                  setTotal(0)
+                  setLoadError('')
+                }}
+                availableTags={availableTags}
+                selectedTags={selectedTags}
+                onSelectedTagsChange={(value) => {
+                  setSelectedTags(value)
+                  setPage(1)
+                  setIsLoading(true)
+                  setQuestions([])
+                  setTotal(0)
+                  setLoadError('')
+                }}
+                tagMatch={tagMatch}
+                onTagMatchChange={(value) => {
+                  setTagMatch(value)
+                  setPage(1)
+                  setIsLoading(true)
+                  setQuestions([])
+                  setTotal(0)
+                  setLoadError('')
+                }}
+                isLoadingTags={isLoadingTags}
+                tagError={tagLoadError}
+                onRetryTags={() => {
+                  setTagLoadError('')
+                  setIsLoadingTags(true)
+                  setTagRetryCount((count) => count + 1)
+                }}
+                disabled={isCreating}
+              />
               {isLoading ? (
                 <div className="existing-questions-loading" role="status">
                   <LoadingSpinner label="Loading questions…" />
@@ -173,7 +262,9 @@ function TeacherQuizQuestionsPage({
               ) : null}
               {!isLoading && !loadError && total === 0 ? (
                 <p className="existing-questions-empty" role="status">
-                  No questions are available for {draft.topic}.
+                  {search || selectedTags.length
+                    ? `No questions match these filters for ${draft.topic}.`
+                    : `No questions are available for ${draft.topic}.`}
                 </p>
               ) : null}
               {!isLoading && !loadError && total > 0 && total < draft.questionCount ? (

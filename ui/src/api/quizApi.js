@@ -97,12 +97,16 @@ export async function updateQuiz(token, quizId, updates) {
   return quiz
 }
 
-export async function assignQuiz(token, quizId, studentEmails) {
+export async function assignQuiz(token, quizId, studentEmails, groupIds = []) {
+  const targets = {
+    ...(studentEmails.length ? { studentEmails } : {}),
+    ...(groupIds.length ? { groupIds } : {}),
+  }
   const result = await requestQuiz(
     token,
     `/${encodeURIComponent(quizId)}/assign`,
     'quizAssign',
-    { method: 'POST', body: { studentEmails } },
+    { method: 'POST', body: targets },
   )
   if (
     !isObject(result) ||

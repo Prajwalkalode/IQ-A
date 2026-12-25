@@ -19,7 +19,7 @@ function SiteHeader(props) {
             <ArrowIcon />
           </button>
         </div>
-      ) : (
+      ) : props.mode === 'locked' ? null : (
         <button className="button button-quiet" type="button" onClick={props.onHome}>
           Back to home
         </button>

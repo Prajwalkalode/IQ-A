@@ -207,6 +207,45 @@
   padding-block: 57px 70px;
 }
 
+.organization-email-input {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--white);
+}
+
+.organization-email-input:focus-within {
+  border-color: var(--focus);
+  outline: 3px solid rgb(220 104 77 / 18%);
+}
+
+.form-field .organization-email-input input,
+.form-field .organization-email-input input:focus-visible {
+  min-width: 0;
+  min-height: 44px;
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.organization-email-input > span {
+  flex: 0 0 auto;
+  padding-right: 13px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.form-field > small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 450;
+  line-height: 1.5;
+}
+
 .dashboard-welcome {
   display: flex;
   align-items: flex-end;

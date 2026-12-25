@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import LoadingSpinner from './LoadingSpinner'
+import { getRoleLabel } from '../utils/rolePermissions'
 function initialsFor(name) {
   return name
     .trim()
@@ -10,7 +11,7 @@ function initialsFor(name) {
     .toUpperCase()
 }
 function AccountMenu({ profile, onLogout }) {
-  const roleLabel = profile.role === 'teacher' ? 'Teacher' : 'Student'
+  const roleLabel = getRoleLabel(profile.role)
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [isProfileOpen, setIsProfileOpen] = useState(false)
   const [isLoggingOut, setIsLoggingOut] = useState(false)

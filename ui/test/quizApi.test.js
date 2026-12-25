@@ -116,6 +116,10 @@ describe('quiz API', () => {
       const { pathname } = new URL(url)
       calls.push({ pathname, options })
       if (pathname.endsWith('/assign')) {
+        assert.deepEqual(JSON.parse(options.body), {
+          studentEmails: ['student@example.com'],
+          groupIds: ['class-8a'],
+        })
         return createResponse(201, {
           quizId: 'biology-midterm',
           assigned: ['student@example.com'],
@@ -143,7 +147,7 @@ describe('quiz API', () => {
     }, async () => {
       assert.deepEqual(await assignQuiz('teacher-token', 'biology-midterm', [
         'student@example.com',
-      ]), {
+      ], ['class-8a']), {
         quizId: 'biology-midterm',
         assigned: ['student@example.com'],
         alreadyAssigned: [],
