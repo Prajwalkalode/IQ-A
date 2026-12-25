@@ -205,10 +205,6 @@ async function findAccountOrganization(res, organizationId) {
 	return organization;
 }
 
-router.post('/signup', (_req, res) =>
-	res.status(410).json({ error: 'Student self-signup is no longer available' }),
-);
-
 router.post('/organization-signup', async (req, res) => {
 	const parsed = organizationSignupSchema.safeParse(req.body);
 	if (!parsed.success) {
@@ -440,18 +436,6 @@ router.post('/organizations', verifyToken, requireRole('admin'), async (req, res
 router.get('/organizations', verifyToken, requireRole('admin'), async (_req, res) => {
 	try {
 		return res.status(200).json(await organizationRepository.list());
-	} catch {
-		return res.status(500).json({ error: 'Internal server error' });
-	}
-});
-
-router.get('/organizations/:organizationId', verifyToken, requireRole('admin'), async (req, res) => {
-	try {
-		const organization = await organizationRepository.findById(req.params.organizationId);
-		if (!organization) {
-			return res.status(404).json({ error: 'Organization not found' });
-		}
-		return res.status(200).json(organization);
 	} catch {
 		return res.status(500).json({ error: 'Internal server error' });
 	}
@@ -898,10 +882,6 @@ router.delete(
 		}
 	},
 );
-
-router.get('/me', verifyToken, (req, res) => {
-	return res.status(200).json({ email: req.user.email, role: req.user.role });
-});
 
 router.get('/profile', verifyTokenAllowingPasswordChange, async (req, res) => {
 	try {

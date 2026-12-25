@@ -251,11 +251,11 @@ sign-up creates an organization and its first `org_admin` through
 `POST /auth/organization-signup`; organization administrators and managers
 provision student accounts through `POST /auth/students`, with organization
 scope derived from their authenticated account; product admins must provide
-the organization ID. Public student self-signup is disabled
-(`POST /auth/signup` returns 410). Self-signup currently does not verify control
-of the submitted email domain, so registrants must only claim domains they are
-authorized to manage; domain ownership verification is deferred beyond the
-current 1.3 hardening scope. Students can sign in with their email and
+the organization ID. There is no public student self-signup endpoint.
+Organization signup does not yet verify control of the submitted email domain,
+so registrants must only claim domains
+they are authorized to manage; domain ownership verification is deferred
+beyond the current 1.3 hardening scope. Students can sign in with their email and
 password, see assigned tests, start/resume and submit them, view their profile,
 and log out. Assigned
 tests and Test history open
@@ -495,6 +495,10 @@ candidate boundaries and design gates in
   manifest. The failure path now skips the rejected container functions when
   routing back to ZIP Lambdas; deployment, health, rollback, and quiz-flow
   verification remain pending.
+  The frontend/backend API and dead-code audit removed browser-unused legacy
+  endpoints, orphaned handlers, an unused repository lookup and UI role helpers,
+  and unreferenced starter assets; health checks and service-to-service routes
+  remain.
   The 1.3 role model gives the product `admin` platform-wide setup authority,
   `org_admin` full authority inside one organization, `org_manager` teacher/
   student account management, `teacher` question/quiz management, and `student`
@@ -546,8 +550,9 @@ candidate boundaries and design gates in
   repository tests plus UI tests, lint, and build pass for this feature.
   Quiz question edits now persist a versioned target snapshot and reconcile
   assignment updates idempotently. If a partial failure occurs, an authorized
-  quiz manager can retry with `POST /quiz/{quizId}/snapshots/reconcile`;
-  starting a stale assignment repairs it before returning the questions.
+  quiz manager can retry synchronization with an empty
+  `PATCH /quiz/{quizId}`; starting a stale assignment repairs it before
+  returning the questions.
   Organizations now have unique locked email domains; account-provisioning
   forms collect only the local part and Identity enforces the full domain.
   Question, quiz, assignment, and submission access is organization-scoped.

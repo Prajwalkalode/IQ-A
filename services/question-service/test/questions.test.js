@@ -135,21 +135,6 @@ questionRepository.findById = async (id, organizationId) => {
 };
 questionRepository.findByIds = async (ids, organizationId) =>
 	Promise.all(ids.map((id) => questionRepository.findById(id, organizationId)));
-questionRepository.update = async (id, updates, organizationId) => {
-	const existingQuestion = await questionRepository.findById(id, organizationId);
-	if (!existingQuestion) {
-		return null;
-	}
-	const question = {
-		...existingQuestion,
-		...updates,
-		updatedAt: new Date().toISOString(),
-		__v: (existingQuestion.__v || 0) + 1,
-	};
-	const index = questions.findIndex((item) => item._id === id.toLowerCase());
-	questions[index] = question;
-	return question;
-};
 questionRepository.updateTags = async (id, tags, organizationId, expectedVersion) => {
 	const question = await questionRepository.findById(id, organizationId);
 	if (!question || question.__v !== expectedVersion) {
@@ -162,18 +147,6 @@ questionRepository.updateTags = async (id, tags, organizationId, expectedVersion
 	});
 	return question;
 };
-questionRepository.deleteById = async (id, organizationId) => {
-	const index = questions.findIndex(
-		(question) =>
-			question._id === id.toLowerCase() &&
-			matchesOrganization(question, organizationId),
-	);
-	if (index < 0) {
-		return null;
-	}
-	return questions.splice(index, 1)[0];
-};
-
 const teacherToken = jwt.sign(
 	{ email: 'teacher@example.com', name: 'Question Teacher', role: 'teacher' },
 	process.env.JWT_SECRET,
@@ -223,7 +196,7 @@ describe('question-service HTTP routes', () => {
 		createManyCalls = 0;
 	});
 
-	it('creates, filters, updates, and deletes questions with owner from token', async () => {
+	it('creates and filters questions with the owner from the token', async () => {
 		assert.deepEqual(await request(server.baseUrl, '/health'), {
 			status: 200,
 			body: { status: 'question-service ok' },
@@ -282,8 +255,6 @@ describe('question-service HTTP routes', () => {
 		assert.equal(created.body.topic, 'geography');
 		assert.equal(created.body.createdBy, 'teacher@example.com');
 		assert.equal(created.body.createdByName, 'Question Teacher');
-		const id = created.body._id;
-
 		assert.deepEqual(
 			await request(server.baseUrl, '/questions/subjects', { token: teacherToken }),
 			{ status: 200, body: { subjects: ['geography'] } },
@@ -300,44 +271,16 @@ describe('question-service HTTP routes', () => {
 		assert.equal(listed.status, 200);
 		assert.equal(listed.body.total, 1);
 		assert.equal(listed.body.questions.length, 1);
-
-		const invalidUpdate = await request(server.baseUrl, `/questions/${id}`, {
-			method: 'PUT',
-			token: teacherToken,
-			body: { options: ['A', 'B'], correctIndex: 4, createdBy: 'attacker@example.com' },
-		});
-		assert.equal(invalidUpdate.status, 400);
-
-		const updated = await request(server.baseUrl, `/questions/${id}`, {
-			method: 'PUT',
-			token: teacherToken,
-			body: {
-				topic: ' History ',
-				createdBy: 'attacker@example.com',
-				createdByName: 'Attacker',
-			},
-		});
-		assert.equal(updated.status, 200);
-		assert.equal(updated.body.topic, 'history');
-		assert.equal(updated.body.createdBy, 'teacher@example.com');
-		assert.equal(updated.body.createdByName, 'Question Teacher');
-		assert.equal((await request(server.baseUrl, '/questions/not-an-id', {
-			token: teacherToken,
-		})).status, 400);
-		assert.equal((await request(server.baseUrl, '/questions/000000000000000000000099', {
-			token: teacherToken,
-		})).status, 404);
-		assert.equal((await request(server.baseUrl, `/questions/${id}`, {
-			method: 'DELETE',
-			token: teacherToken,
-		})).status, 200);
-		assert.equal((await request(server.baseUrl, `/questions/${id}`, {
-			method: 'DELETE',
-			token: teacherToken,
-		})).status, 404);
+		for (const method of ['GET', 'PUT', 'DELETE']) {
+			const response = await fetch(
+				`${server.baseUrl}/questions/${created.body._id}`,
+				{ method, headers: { authorization: `Bearer ${teacherToken}` } },
+			);
+			assert.equal(response.status, 404);
+		}
 	});
 
-	it('isolates question reads and writes by organization', async () => {
+	it('isolates question lists and internal answer reads by organization', async () => {
 		const createQuestion = async (token, text) =>
 			request(server.baseUrl, '/questions', {
 				method: 'POST',
@@ -355,26 +298,6 @@ describe('question-service HTTP routes', () => {
 			})).body.questions.map(({ text }) => text),
 			['NIMS question'],
 		);
-		assert.equal((await request(
-			server.baseUrl,
-			`/questions/${nimsQuestion.body._id}`,
-			{ token: orgTwoTeacherToken },
-		)).status, 404);
-		assert.equal((await request(
-			server.baseUrl,
-			`/questions/${nimsQuestion.body._id}`,
-			{
-				method: 'PUT',
-				token: orgTwoTeacherToken,
-				body: { text: 'Changed by another organization' },
-			},
-		)).status, 404);
-		assert.equal((await request(
-			server.baseUrl,
-			`/questions/${nimsQuestion.body._id}`,
-			{ method: 'DELETE', token: orgTwoTeacherToken },
-		)).status, 404);
-
 		const internalAnswers = await request(server.baseUrl, '/questions/internal/answers', {
 			method: 'POST',
 			internalKey: process.env.INTERNAL_API_KEY,
@@ -526,17 +449,6 @@ describe('question-service HTTP routes', () => {
 			body: { tags: ['algebra', 'review'] },
 		});
 		assert.equal(ownerRemove.status, 200);
-		const textEdit = await request(
-			server.baseUrl,
-			`/questions/${first.body._id}`,
-			{
-				method: 'PUT',
-				token: orgOneTeacherToken,
-				body: { text: 'Updated linear systems' },
-			},
-		);
-		assert.equal(textEdit.status, 200);
-		assert.deepEqual(textEdit.body.tags, ['algebra', 'review']);
 		const adminRemove = await request(server.baseUrl, questionPath, {
 			method: 'PUT',
 			token: orgOneAdminToken,
@@ -564,9 +476,6 @@ describe('question-service HTTP routes', () => {
 				correctIndex: 0,
 			},
 		})).status, 403);
-		assert.deepEqual((await request(server.baseUrl, `/questions/${first.body._id}`, {
-			token: orgOneTeacherToken,
-		})).body.tags, ['algebra']);
 		assert.equal((await request(server.baseUrl, questionPath, {
 			method: 'PUT',
 			token: orgTwoTeacherToken,

@@ -211,8 +211,9 @@ See the detailed infrastructure checklist in
 - [x] Verify the landing page build/lint and inspect desktop/mobile rendering.
 - [x] Split the landing page into focused page, section, and shared UI
   components.
-- [x] Add an organization-signup placeholder and temporary student signup
-  backed by the existing Identity `POST /auth/signup` endpoint.
+- [x] Add signup entry points and a temporary student-signup flow. Public
+  student signup was later retired; organization signup is now the supported
+  self-service registration path.
 - [x] Add email/password sign-in through `POST /auth/login`, route students to
   their existing dashboard and teachers to a separate dashboard, and reject
   unsupported account roles.
@@ -324,7 +325,7 @@ See the detailed infrastructure checklist in
 - [x] Apply the refresh-token table and deploy the updated identity Lambda;
   verify the deployed identity health route and that an unknown refresh token
   is rejected with 401 through the common API Gateway.
-- [x] Verify live signup/login, authenticated `/auth/me`, refresh rotation,
+- [x] Verify live signup/login, authenticated `/auth/profile`, refresh rotation,
   replay rejection, logout, and deletion of the refresh-session record through
   the common API Gateway.
 - [x] Deploy and verify the new `/auth/profile` endpoint and API Gateway CORS
@@ -521,12 +522,20 @@ assignment remain separate workstreams.
 - [x] Make existing quiz-question snapshot synchronization recoverable. Quiz
   question changes persist a canonical, versioned target before assignment
   updates; assignment writes are monotonic and idempotent. Failed PATCH
-  synchronization remains retryable through
-  `POST /quiz/{quizId}/snapshots/reconcile`; starting or internally reading a
-  stale assignment repairs that assignment first. Session responses keep the
-  internal sync metadata private. Quiz-service tests cover partial failure,
-  retry, stale-start repair, concurrent assignment creation, and repository
-  conditional writes; Quiz-service lint passes.
+  synchronization remains retryable with an empty `PATCH /quiz/{quizId}`;
+  starting or internally reading a stale assignment repairs that assignment
+  first. Session responses keep the internal sync metadata private.
+  Quiz-service tests cover partial failure, retry, stale-start repair,
+  concurrent assignment creation, and repository conditional writes;
+  Quiz-service lint passes.
+
+### Frontend/backend API alignment
+
+- [x] Compare browser API calls against service routes and remove unused
+  legacy/public handlers, orphaned repository methods, UI role helpers, an
+  empty route module, an unused store export, and unreferenced starter assets.
+  Keep health checks and internal service-to-service routes; update OpenAPI,
+  deployment smoke checks, and focused tests.
 
 ### 3. Spreadsheet question import
 

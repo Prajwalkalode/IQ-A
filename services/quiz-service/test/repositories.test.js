@@ -2,7 +2,6 @@ const assert = require('node:assert/strict');
 const { after, beforeEach, describe, it } = require('node:test');
 const { DynamoDBDocumentClient } = require('@aws-sdk/lib-dynamodb');
 const {
-	DeleteCommand,
 	GetCommand,
 	PutCommand,
 	QueryCommand,
@@ -126,14 +125,6 @@ describe('quiz session repository', () => {
 		assert.equal(input.ExpressionAttributeValues[':version'], 1);
 	});
 
-	it('deletes a session by its table key', async () => {
-		documentClientMock.on(DeleteCommand).resolves({});
-		await quizSessionRepository.deleteByQuizId('math-quiz');
-		assert.deepEqual(documentClientMock.commandCalls(DeleteCommand)[0].args[0].input, {
-			TableName: 'quiz-sessions-test',
-			Key: { quizId: 'math-quiz' },
-		});
-	});
 });
 
 describe('quiz assignment repository', () => {
@@ -237,14 +228,4 @@ describe('quiz assignment repository', () => {
 		assert.equal(input.ReturnValues, 'ALL_NEW');
 	});
 
-	it('queries assignments consistently by quiz key', async () => {
-		documentClientMock.on(QueryCommand).resolves({ Count: 1 });
-
-		assert.equal(await quizAssignmentRepository.existsByQuiz('math-quiz'), true);
-		const input = documentClientMock.commandCalls(QueryCommand)[0].args[0].input;
-		assert.equal(input.KeyConditionExpression, '#quizId = :quizId');
-		assert.deepEqual(input.ExpressionAttributeNames, { '#quizId': 'quizId' });
-		assert.equal(input.ConsistentRead, true);
-		assert.equal(input.Select, 'COUNT');
-	});
 });

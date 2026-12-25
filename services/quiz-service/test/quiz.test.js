@@ -176,13 +176,6 @@ quizSessionRepository.markQuestionSnapshotSynced = async (quizId, version) => {
 	session.__v += 1;
 	return session;
 };
-quizSessionRepository.deleteByQuizId = async (quizId) => {
-	const index = sessions.findIndex((session) => session.quizId === quizId);
-	if (index >= 0) {
-		sessions.splice(index, 1);
-	}
-};
-
 quizAssignmentRepository.findByQuizAndStudent = async (quizId, studentEmail) =>
 	assignments.find(
 		(assignment) =>
@@ -280,9 +273,6 @@ quizAssignmentRepository.complete = async (quizId, studentEmail) => {
 	});
 	return assignment;
 };
-quizAssignmentRepository.existsByQuiz = async (quizId) =>
-	assignments.some((assignment) => assignment.quizId === quizId);
-
 const teacherToken = jwt.sign(
 	{ email: 'teacher@example.com', role: 'teacher' },
 	process.env.JWT_SECRET,
@@ -301,10 +291,6 @@ const studentToken = jwt.sign(
 );
 const orgOneTeacherToken = jwt.sign(
 	{ email: 'teacher@nims.com', role: 'teacher', organizationId: 'nims' },
-	process.env.JWT_SECRET,
-);
-const orgTwoTeacherToken = jwt.sign(
-	{ email: 'teacher@ghrce.org', role: 'teacher', organizationId: 'ghrce' },
 	process.env.JWT_SECRET,
 );
 const orgOneAdminToken = jwt.sign(
@@ -468,12 +454,6 @@ describe('quiz-service HTTP routes', () => {
 		assert.equal(created.status, 201);
 		assert.equal(created.body.organizationId, 'nims');
 
-		assert.equal((await request(server.baseUrl, '/quiz/nims-quiz', {
-			token: orgTwoTeacherToken,
-		})).status, 404);
-		assert.equal((await request(server.baseUrl, '/quiz/nims-quiz', {
-			token: orgTwoAdminToken,
-		})).status, 404);
 		assert.deepEqual((await request(server.baseUrl, '/quiz', {
 			token: orgTwoAdminToken,
 		})).body, []);
@@ -854,29 +834,14 @@ describe('quiz-service HTTP routes', () => {
 		assert.equal(started.body.questions[0].questionId, nextId);
 		assert.equal(assignments[1].questionSnapshotVersion, 1);
 
-		const settingsUpdate = await request(server.baseUrl, '/quiz/recoverable-quiz', {
+		const retryUpdate = await request(server.baseUrl, '/quiz/recoverable-quiz', {
 			method: 'PATCH',
 			token: teacherToken,
-			body: { isActive: false },
+			body: {},
 		});
-		assert.equal(settingsUpdate.status, 200);
-		assert.equal(settingsUpdate.body.isActive, false);
+		assert.equal(retryUpdate.status, 200);
 		assert.equal(sessions[0].questionSnapshotsSyncedVersion, 1);
 
-		const reconciled = await request(
-			server.baseUrl,
-			'/quiz/recoverable-quiz/snapshots/reconcile',
-			{ method: 'POST', token: teacherToken },
-		);
-		assert.deepEqual(reconciled, {
-			status: 200,
-			body: {
-				quizId: 'recoverable-quiz',
-				questionSnapshotVersion: 1,
-				synchronized: true,
-			},
-		});
-		assert.equal(sessions[0].questionSnapshotsSyncedVersion, 1);
 		assert.ok(assignments.every((assignment) => assignment.questionSnapshotVersion === 1));
 	});
 
@@ -940,7 +905,7 @@ describe('quiz-service HTTP routes', () => {
 		}
 	});
 
-	it('enforces teacher ownership and protects quizzes with assignments from deletion', async () => {
+	it('enforces teacher ownership when updating quiz settings', async () => {
 		const createQuiz = (quizId, token = teacherToken) =>
 			request(server.baseUrl, '/quiz', {
 				method: 'POST',
@@ -949,12 +914,7 @@ describe('quiz-service HTTP routes', () => {
 			});
 		await createQuiz('owned-quiz');
 		assert.equal((await request(server.baseUrl, '/quiz', { token: otherTeacherToken })).body.length, 0);
-		assert.equal((await request(server.baseUrl, '/quiz/owned-quiz', {
-			token: otherTeacherToken,
-		})).status, 404);
-		assert.equal((await request(server.baseUrl, '/quiz/owned-quiz', {
-			token: teacherToken,
-		})).status, 200);
+		assert.equal((await request(server.baseUrl, '/quiz', { token: adminToken })).body.length, 1);
 
 		const forbiddenPatch = await request(server.baseUrl, '/quiz/owned-quiz', {
 			method: 'PATCH',
@@ -970,11 +930,6 @@ describe('quiz-service HTTP routes', () => {
 		assert.equal(update.status, 200);
 		assert.equal(update.body.isActive, false);
 		assert.equal(update.body.questionCount, 1);
-
-		await createQuiz('admin-quiz', adminToken);
-		assert.equal((await request(server.baseUrl, '/quiz/admin-quiz', {
-			token: adminToken,
-		})).status, 200);
 	});
 
 	it('starts once, returns the same snapshot on refresh, and handles unavailable quizzes', async () => {
@@ -1054,7 +1009,18 @@ describe('quiz-service HTTP routes', () => {
 		assert.equal(unauthorized.status, 401);
 	});
 
-	it('returns conflicts when question bank shrinks or quiz has an assignment', async () => {
+	it('does not expose unused quiz detail, delete, or snapshot-reconcile routes', async () => {
+		for (const [path, method] of [
+			['/quiz/unused-quiz', 'GET'],
+			['/quiz/unused-quiz', 'DELETE'],
+			['/quiz/unused-quiz/snapshots/reconcile', 'POST'],
+		]) {
+			const response = await fetch(`${server.baseUrl}${path}`, { method });
+			assert.equal(response.status, 404);
+		}
+	});
+
+	it('returns conflicts when the question bank shrinks', async () => {
 		await request(server.baseUrl, '/quiz', {
 			method: 'POST',
 			token: teacherToken,
@@ -1066,20 +1032,5 @@ describe('quiz-service HTTP routes', () => {
 			token: studentToken,
 		});
 		assert.equal(unavailable.status, 409);
-
-		await request(server.baseUrl, '/quiz', {
-			method: 'POST',
-			token: teacherToken,
-			body: { quizId: 'delete-quiz', questionCount: 1 },
-		});
-		await request(server.baseUrl, '/quiz/delete-quiz/start', { method: 'POST', token: studentToken });
-		const conflict = await request(server.baseUrl, '/quiz/delete-quiz', {
-			method: 'DELETE',
-			token: teacherToken,
-		});
-		assert.equal(conflict.status, 409);
-		assert.deepEqual(conflict.body, {
-			error: 'Quiz has student attempts; deactivate it instead',
-		});
 	});
 });

@@ -1,6 +1,5 @@
 const { randomUUID } = require('node:crypto');
 const {
-	DeleteCommand,
 	GetCommand,
 	PutCommand,
 	QueryCommand,
@@ -184,18 +183,8 @@ async function markQuestionSnapshotSynced(quizId, version) {
 	}
 }
 
-async function deleteByQuizId(quizId) {
-	await documentClient.send(
-		new DeleteCommand({
-			TableName: TABLE_NAME(),
-			Key: { quizId },
-		}),
-	);
-}
-
 module.exports = {
 	create,
-	deleteByQuizId,
 	findByQuizId,
 	listAll: scanAll,
 	listByCreator,

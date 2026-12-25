@@ -254,7 +254,7 @@ jobs:
 
           for service in identity question quiz submission; do
             case "$service" in
-              identity) path="/auth/me" ;;
+              identity) path="/auth/profile" ;;
               question) path="/questions/internal/count" ;;
               quiz) path="/quiz/internal/session?quizId=common-api-smoke" ;;
               submission) path="/submissions/quiz/common-api-smoke/mine" ;;

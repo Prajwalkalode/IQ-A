@@ -660,21 +660,6 @@ router.post('/:quizId/start', ...studentOnly, async (req, res) => {
 	}
 });
 
-router.get('/:quizId', ...quizManager, async (req, res) => {
-	try {
-		const session = await quizSessionRepository.findByQuizId(
-			normalize(req.params.quizId),
-		);
-		if (!session || !userCanManageSession(req.user, session)) {
-			return res.status(404).json({ error: 'Quiz not found' });
-		}
-
-		return res.status(200).json(quizSessionResponse(session));
-	} catch (error) {
-		return sendRouteError(res, error, 'Failed to retrieve quiz');
-	}
-});
-
 router.patch('/:quizId', ...quizManager, async (req, res) => {
 	try {
 		const quizId = normalize(req.params.quizId);
@@ -758,49 +743,6 @@ router.patch('/:quizId', ...quizManager, async (req, res) => {
 		return res.status(200).json(quizSessionResponse(currentSession));
 	} catch (error) {
 		return sendRouteError(res, error, 'Failed to update quiz');
-	}
-});
-
-router.post('/:quizId/snapshots/reconcile', ...quizManager, async (req, res) => {
-	try {
-		const quizId = normalize(req.params.quizId);
-		const session = await quizSessionRepository.findByQuizId(quizId);
-		if (!session || !userCanManageSession(req.user, session)) {
-			return res.status(404).json({ error: 'Quiz not found' });
-		}
-		const reconciledSession = await reconcileQuizSnapshots(quizId, session);
-		return res.status(200).json({
-			quizId,
-			questionSnapshotVersion: snapshotVersion(reconciledSession),
-			synchronized: true,
-		});
-	} catch (error) {
-		return sendRouteError(res, error, 'Failed to reconcile quiz snapshots');
-	}
-});
-
-router.delete('/:quizId', ...quizManager, async (req, res) => {
-	try {
-		const quizId = normalize(req.params.quizId);
-		const session = await quizSessionRepository.findByQuizId(quizId);
-		if (!session || !userCanAccessOrganization(req.user, session.organizationId)) {
-			return res.status(404).json({ error: 'Quiz not found' });
-		}
-		if (teacherDoesNotOwnSession(req.user, session)) {
-			return res.status(403).json({ error: 'Forbidden' });
-		}
-
-		const hasAssignments = await quizAssignmentRepository.existsByQuiz(quizId);
-		if (hasAssignments) {
-			return res.status(409).json({
-				error: 'Quiz has student attempts; deactivate it instead',
-			});
-		}
-
-		await quizSessionRepository.deleteByQuizId(quizId);
-		return res.status(200).json({ message: 'Quiz deleted' });
-	} catch (error) {
-		return sendRouteError(res, error, 'Failed to delete quiz');
 	}
 });
 

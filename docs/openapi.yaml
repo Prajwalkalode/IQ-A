@@ -59,21 +59,6 @@ paths:
                 submission:
                   value: { status: submission-service ok }
 
-  /auth/signup:
-    post:
-      tags: [Identity]
-      deprecated: true
-      summary: Public student signup is disabled
-      servers:
-        - url: https://replace-with-identity-api-id.execute-api.ap-south-1.amazonaws.com
-      responses:
-        '410':
-          description: Student self-signup has been removed.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-
   /auth/organization-signup:
     post:
       tags: [Identity]
@@ -550,23 +535,6 @@ paths:
         required: true
         schema:
           type: string
-    get:
-      tags: [Identity]
-      summary: Get an organization
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Organization'
-        '404':
-          description: Organization not found.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
     patch:
       tags: [Identity]
       summary: Update an organization
@@ -708,24 +676,6 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/InternalServerError'
-
-  /auth/me:
-    get:
-      tags: [Identity]
-      summary: Get the authenticated user's identity
-      servers:
-        - url: https://replace-with-identity-api-id.execute-api.ap-south-1.amazonaws.com
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          description: Authenticated user identity.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MeResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
 
   /auth/profile:
     get:
@@ -1466,121 +1416,6 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
-  /questions/{id}:
-    parameters:
-      - name: id
-        in: path
-        required: true
-        description: 24-character hexadecimal question ID.
-        schema:
-          type: string
-          pattern: '^[a-fA-F0-9]{24}$'
-    get:
-      tags: [Questions]
-      summary: Get a question by ID
-      description: Requires an organization administrator or teacher JWT. Product admins cannot access questions.
-      servers:
-        - url: https://replace-with-question-api-id.execute-api.ap-south-1.amazonaws.com
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          description: Question details, including the correct answer index.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Question'
-        '400':
-          description: Invalid question ID.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Question not found.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-    put:
-      tags: [Questions]
-      summary: Update a question
-      description: Requires an organization administrator or teacher JWT. Product admins cannot access questions. Only supplied fields are updated; `createdBy` cannot be changed. An empty object is valid and leaves question content unchanged.
-      servers:
-        - url: https://replace-with-question-api-id.execute-api.ap-south-1.amazonaws.com
-      security:
-        - bearerAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/QuestionUpdate'
-      responses:
-        '200':
-          description: Updated question.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Question'
-        '400':
-          description: Invalid question ID or question data.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Question not found.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-    delete:
-      tags: [Questions]
-      summary: Delete a question
-      description: Requires an organization administrator or teacher JWT. Product admins cannot access questions.
-      servers:
-        - url: https://replace-with-question-api-id.execute-api.ap-south-1.amazonaws.com
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          description: Question deleted.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MessageResponse'
-              example: { message: Question deleted }
-        '400':
-          description: Invalid question ID.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Question not found.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
   /quiz:
     get:
       tags: [Quiz]
@@ -1888,50 +1723,6 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
-  /quiz/{quizId}/snapshots/reconcile:
-    post:
-      tags: [Quiz]
-      summary: Retry synchronization of a quiz's question snapshots
-      description: Requires an administrator, organization administrator, or teacher JWT. Teachers can reconcile only their own quizzes. Synchronization is idempotent and only advances assignments to the quiz's current question snapshot version.
-      servers:
-        - url: https://replace-with-quiz-api-id.execute-api.ap-south-1.amazonaws.com
-      security:
-        - bearerAuth: []
-      parameters:
-        - name: quizId
-          in: path
-          required: true
-          schema:
-            type: string
-            minLength: 1
-      responses:
-        '200':
-          description: All existing assignments match the current quiz snapshot version.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [quizId, questionSnapshotVersion, synchronized]
-                properties:
-                  quizId:
-                    type: string
-                  questionSnapshotVersion:
-                    type: integer
-                  synchronized:
-                    type: boolean
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Quiz not found or not owned by the teacher.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
   /quiz/{quizId}:
     parameters:
       - name: quizId
@@ -1940,37 +1731,10 @@ paths:
         schema:
           type: string
           minLength: 1
-    get:
-      tags: [Quiz]
-      summary: Get a quiz
-      description: Requires an administrator or teacher JWT. Teachers can only access quizzes they created.
-      servers:
-        - url: https://replace-with-quiz-api-id.execute-api.ap-south-1.amazonaws.com
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          description: Quiz session.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/QuizSession'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Quiz not found.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
     patch:
       tags: [Quiz]
       summary: Update quiz settings or selected questions
-      description: Requires an administrator or teacher JWT. Teachers can only update their own quizzes. When questionIds change, every existing assignment snapshot, including started and completed assignments, is updated before success is returned. A partial failure leaves a retryable snapshot version; use POST /quiz/{quizId}/snapshots/reconcile to resume synchronization. Students cannot start an assignment whose snapshot is stale.
+      description: Requires an administrator or teacher JWT. Teachers can only update their own quizzes. When questionIds change, every existing assignment snapshot, including started and completed assignments, is updated before success is returned. A partial failure leaves a retryable snapshot version; retry synchronization by submitting an empty PATCH to this endpoint. Students cannot start an assignment whose snapshot is stale.
       servers:
         - url: https://replace-with-quiz-api-id.execute-api.ap-south-1.amazonaws.com
       security:
@@ -2024,41 +1788,6 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/InternalServerError'
-    delete:
-      tags: [Quiz]
-      summary: Delete a quiz without student assignments
-      description: Requires an administrator or teacher JWT. Teachers can only delete their own quizzes.
-      servers:
-        - url: https://replace-with-quiz-api-id.execute-api.ap-south-1.amazonaws.com
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          description: Quiz deleted.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MessageResponse'
-              example: { message: Quiz deleted }
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Quiz not found.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '409':
-          description: Quiz has student attempts and must be deactivated instead.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
   /quiz/{quizId}/start:
     post:
       tags: [Quiz]
@@ -2376,14 +2105,6 @@ components:
         mustChangePassword:
           type: boolean
           enum: [false]
-    MeResponse:
-      type: object
-      required: [email, role]
-      properties:
-        email:
-          type: string
-        role:
-          $ref: '#/components/schemas/UserRole'
     ProfileResponse:
       type: object
       required: [name, email, role, mustChangePassword]
@@ -2699,27 +2420,6 @@ components:
           minimum: 0
           maximum: 3
           description: Zero-based index of the option marked A, B, C, or D in the CSV.
-        tags:
-          $ref: '#/components/schemas/QuestionTags'
-    QuestionUpdate:
-      type: object
-      properties:
-        text:
-          type: string
-          minLength: 1
-        options:
-          type: array
-          minItems: 2
-          maxItems: 6
-          items:
-            type: string
-            minLength: 1
-        correctIndex:
-          oneOf:
-            - type: integer
-            - type: string
-        topic:
-          type: string
         tags:
           $ref: '#/components/schemas/QuestionTags'
     QuestionTagsUpdate:
