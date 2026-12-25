@@ -8,13 +8,8 @@ variable "description" {
   type        = string
 }
 
-variable "package_path" {
-  description = "Path to the initial deployment package."
-  type        = string
-}
-
-variable "source_code_hash" {
-  description = "Base64-encoded SHA256 hash of the deployment package."
+variable "container_image_uri" {
+  description = "Immutable ECR image URI used by the Lambda container function."
   type        = string
 }
 

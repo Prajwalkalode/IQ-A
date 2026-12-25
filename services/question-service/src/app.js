@@ -3,6 +3,7 @@ const questionRoutes = require('./routes/questions');
 
 const app = express();
 
+app.use('/questions/bulk', express.json({ limit: '3mb' }));
 app.use(express.json());
 app.use('/questions', questionRoutes);
 
@@ -21,6 +22,9 @@ app.use((error, req, res, next) => {
 
 	if (error.status === 400 || error.statusCode === 400) {
 		return res.status(400).json({ error: 'Invalid request body' });
+	}
+	if (error.status === 413 || error.statusCode === 413) {
+		return res.status(413).json({ error: 'Request body is too large' });
 	}
 
 	console.error(error);

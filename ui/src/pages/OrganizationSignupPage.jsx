@@ -1,26 +1,39 @@
 import { useState } from 'react'
-import { registerAndAuthenticateStudent } from '../api/identityApi'
+import { registerAndAuthenticateOrganization } from '../api/identityApi'
 import { getUserFacingMessage, UserFacingError } from '../api/userFacingErrors'
 import CheckIcon from '../components/CheckIcon'
 import LoadingSpinner from '../components/LoadingSpinner'
+import OrganizationEmailField from '../components/OrganizationEmailField'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
 import '../styles/landing.css'
 import '../styles/signup.css'
-function StudentSignupPage({ onBack, onHome, onLogin, onAuthenticated }) {
-  const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
+
+function OrganizationSignupPage({ onBack, onHome, onLogin, onAuthenticated }) {
+  const [organizationId, setOrganizationId] = useState('')
+  const [organizationName, setOrganizationName] = useState('')
+  const [emailDomain, setEmailDomain] = useState('')
+  const [adminName, setAdminName] = useState('')
+  const [emailLocalPart, setEmailLocalPart] = useState('')
   const [password, setPassword] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [accountCreated, setAccountCreated] = useState(false)
+
   const handleSubmit = async (event) => {
     event.preventDefault()
     setErrorMessage('')
     setIsSubmitting(true)
     let registrationSucceeded = false
     try {
-      const user = await registerAndAuthenticateStudent({ name, email, password })
+      const user = await registerAndAuthenticateOrganization({
+        organizationId,
+        organizationName,
+        emailDomain,
+        adminName,
+        emailLocalPart,
+        password,
+      })
       registrationSucceeded = true
       setPassword('')
       await onAuthenticated(user)
@@ -30,19 +43,20 @@ function StudentSignupPage({ onBack, onHome, onLogin, onAuthenticated }) {
         setAccountCreated(true)
       } else {
         setErrorMessage(
-          getUserFacingMessage(error, "We couldn't create your account. Please try again."),
+          getUserFacingMessage(error, "We couldn't create your organization. Please try again."),
         )
       }
     } finally {
       setIsSubmitting(false)
     }
   }
+
   return (
     <div className="page-shell">
       <SiteHeader mode="flow" onHome={onHome} />
 
       <main id="top" className="signup-main student-signup-main">
-        <section className="student-signup-card" aria-labelledby="student-signup-title">
+        <section className="student-signup-card" aria-labelledby="organization-signup-title">
           <button className="back-link" type="button" onClick={onBack} disabled={isSubmitting}>
             Back to account types
           </button>
@@ -52,10 +66,11 @@ function StudentSignupPage({ onBack, onHome, onLogin, onAuthenticated }) {
               <span className="success-mark" aria-hidden="true">
                 <CheckIcon />
               </span>
-              <p className="section-index">ACCOUNT CREATED</p>
-              <h1 id="student-signup-title">You’re all set.</h1>
+              <p className="section-index">ORGANIZATION CREATED</p>
+              <h1 id="organization-signup-title">You’re all set.</h1>
               <p>
-                Your account was created, but we couldn’t sign you in. Please sign in to continue.
+                Your organization and admin account were created, but we couldn’t sign you in.
+                Please sign in to continue.
               </p>
               <button className="button button-primary button-large" type="button" onClick={onLogin}>
                 Go to sign in
@@ -65,44 +80,79 @@ function StudentSignupPage({ onBack, onHome, onLogin, onAuthenticated }) {
             <>
               <p className="eyebrow">
                 <span className="eyebrow-dot" aria-hidden="true" />
-                Student account
+                Organization account
               </p>
-              <h1 id="student-signup-title">Start with a question.</h1>
+              <h1 id="organization-signup-title">Set up your organization.</h1>
               <p className="student-signup-intro">
-                Create your student account to get started with IQ-A.
+                Create an organization and its first admin account. Use an email domain you are
+                authorized to manage; domain ownership verification is not currently required.
               </p>
 
               <form className="signup-form" onSubmit={handleSubmit}>
                 <label className="form-field">
-                  <span>Name</span>
+                  <span>Organization name</span>
                   <input
-                    autoComplete="name"
-                    name="name"
-                    type="text"
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
+                    autoComplete="organization"
+                    maxLength={100}
+                    value={organizationName}
+                    onChange={(event) => setOrganizationName(event.target.value)}
                     required
                   />
                 </label>
 
                 <label className="form-field">
-                  <span>Email</span>
+                  <span>Organization ID</span>
                   <input
-                    autoComplete="email"
-                    name="email"
-                    type="email"
-                    value={email}
-                    onChange={(event) => setEmail(event.target.value)}
+                    autoComplete="off"
+                    value={organizationId}
+                    onChange={(event) => setOrganizationId(event.target.value)}
+                    pattern="[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*"
+                    minLength={3}
+                    maxLength={40}
+                    required
+                  />
+                  <small>Use 3–40 letters, numbers, or hyphen-separated words.</small>
+                </label>
+
+                <label className="form-field">
+                  <span>Organization email domain</span>
+                  <input
+                    autoComplete="url"
+                    inputMode="url"
+                    placeholder="example.edu"
+                    value={emailDomain}
+                    onChange={(event) => setEmailDomain(event.target.value)}
+                    pattern="@?[a-zA-Z0-9-]+(?:\\.[a-zA-Z0-9-]+)+"
+                    maxLength={253}
+                    required
+                  />
+                  <small>Organization account emails will use this domain.</small>
+                </label>
+
+                <label className="form-field">
+                  <span>Admin name</span>
+                  <input
+                    autoComplete="name"
+                    maxLength={100}
+                    value={adminName}
+                    onChange={(event) => setAdminName(event.target.value)}
                     required
                   />
                 </label>
+
+                <OrganizationEmailField
+                  value={emailLocalPart}
+                  domain={emailDomain.trim().replace(/^@/, '').toLowerCase()}
+                  onChange={setEmailLocalPart}
+                />
 
                 <label className="form-field">
                   <span>Password</span>
                   <input
                     autoComplete="new-password"
-                    name="password"
                     type="password"
+                    minLength={8}
+                    maxLength={128}
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
                     required
@@ -121,9 +171,9 @@ function StudentSignupPage({ onBack, onHome, onLogin, onAuthenticated }) {
                   disabled={isSubmitting}
                 >
                   {isSubmitting ? (
-                    <LoadingSpinner label="Creating account and signing you in…" />
+                    <LoadingSpinner label="Creating organization and signing you in…" />
                   ) : (
-                    'Create student account'
+                    'Create organization account'
                   )}
                 </button>
               </form>
@@ -142,4 +192,5 @@ function StudentSignupPage({ onBack, onHome, onLogin, onAuthenticated }) {
     </div>
   )
 }
-export default StudentSignupPage
+
+export default OrganizationSignupPage

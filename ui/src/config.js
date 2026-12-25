@@ -1,7 +1,7 @@
 const endpointSettings = {
-  authSignup: {
-    environmentVariable: 'VITE_AUTH_SIGNUP_ENDPOINT',
-    defaultPath: '/auth/signup',
+  authOrganizationSignup: {
+    environmentVariable: 'VITE_AUTH_ORGANIZATION_SIGNUP_ENDPOINT',
+    defaultPath: '/auth/organization-signup',
   },
   authLogin: {
     environmentVariable: 'VITE_AUTH_LOGIN_ENDPOINT',
@@ -19,6 +19,14 @@ const endpointSettings = {
     environmentVariable: 'VITE_AUTH_STUDENTS_ENDPOINT',
     defaultPath: '/auth/students',
   },
+  authTeachers: {
+    environmentVariable: 'VITE_AUTH_TEACHERS_ENDPOINT',
+    defaultPath: '/auth/teachers',
+  },
+  authOrgManagers: {
+    environmentVariable: 'VITE_AUTH_ORG_MANAGERS_ENDPOINT',
+    defaultPath: '/auth/org-managers',
+  },
   authLogout: {
     environmentVariable: 'VITE_AUTH_LOGOUT_ENDPOINT',
     defaultPath: '/auth/logout',
@@ -30,6 +38,30 @@ const endpointSettings = {
   authPasswordReset: {
     environmentVariable: 'VITE_AUTH_PASSWORD_RESET_ENDPOINT',
     defaultPath: '/auth/password/reset',
+  },
+  authPasswordChange: {
+    environmentVariable: 'VITE_AUTH_PASSWORD_CHANGE_ENDPOINT',
+    defaultPath: '/auth/password/change',
+  },
+  authOrganizations: {
+    environmentVariable: 'VITE_AUTH_ORGANIZATIONS_ENDPOINT',
+    defaultPath: '/auth/organizations',
+  },
+  authOrgAdmins: {
+    environmentVariable: 'VITE_AUTH_ORG_ADMINS_ENDPOINT',
+    defaultPath: '/auth/org-admins',
+  },
+  authOrganizationAccounts: {
+    environmentVariable: 'VITE_AUTH_ORGANIZATION_ACCOUNTS_ENDPOINT',
+    defaultPath: '/auth/organization/accounts',
+  },
+  authGroups: {
+    environmentVariable: 'VITE_AUTH_GROUPS_ENDPOINT',
+    defaultPath: '/auth/groups',
+  },
+  authOrganizationSettings: {
+    environmentVariable: 'VITE_AUTH_ORGANIZATION_SETTINGS_ENDPOINT',
+    defaultPath: '/auth/organization',
   },
   questions: {
     environmentVariable: 'VITE_QUESTIONS_ENDPOINT',

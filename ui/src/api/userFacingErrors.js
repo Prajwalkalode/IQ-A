@@ -19,6 +19,10 @@ const messages = {
     network: "We couldn't log you out right now. Please try again.",
     unexpected: "We couldn't log you out right now. Please try again.",
   },
+  passwordChange: {
+    network: "We couldn't change your password right now. Please try again.",
+    unexpected: "We couldn't change your password right now. Please try again.",
+  },
   questionList: {
     network: "We couldn't load subjects right now. Please try again.",
     unexpected: "We couldn't load subjects right now. Please try again.",
@@ -27,9 +31,17 @@ const messages = {
     network: "We couldn't save your question right now. Please try again.",
     unexpected: "We couldn't save your question right now. Please try again.",
   },
+  questionImport: {
+    network: "We couldn't import these questions right now. Please try again.",
+    unexpected: "We couldn't import these questions right now. Please try again.",
+  },
   questionBrowse: {
     network: "We couldn't load questions right now. Please try again.",
     unexpected: "We couldn't load questions right now. Please try again.",
+  },
+  questionTagUpdate: {
+    network: "We couldn't update question tags right now. Please try again.",
+    unexpected: "We couldn't update question tags right now. Please try again.",
   },
   studentList: {
     network: "We couldn't load the student list right now. Please try again.",
@@ -67,6 +79,14 @@ const messages = {
     network: "We couldn't load your test results right now. Please try again.",
     unexpected: "We couldn't load your test results right now. Please try again.",
   },
+  organizationAdmin: {
+    network: "We couldn't connect to organization administration. Please try again.",
+    unexpected: "We couldn't complete organization administration. Please try again.",
+  },
+  organizationGroups: {
+    network: "We couldn't connect to student group management. Please try again.",
+    unexpected: "We couldn't complete that group change. Please try again.",
+  },
 }
 
 export class UserFacingError extends Error {
@@ -78,6 +98,15 @@ export class UserFacingError extends Error {
 }
 
 export function getHttpErrorMessage(operation, status) {
+  if (operation === 'organizationAdmin' && status === 401) {
+    return 'Your session has expired. Please sign in again.'
+  }
+  if (operation === 'organizationAdmin' && status === 403) {
+    return 'Only product admins can manage organizations and organization admins.'
+  }
+  if (operation === 'organizationAdmin' && status === 409) {
+    return 'This organization or account already exists, or the organization cannot be deleted while linked accounts remain.'
+  }
   if (operation === 'signup') {
     if (status === 400) {
       return 'Please check your name, email, and password and try again.'
@@ -89,13 +118,21 @@ export function getHttpErrorMessage(operation, status) {
   if (operation === 'login' && status === 401) {
     return 'Email or password is incorrect.'
   }
+  if (operation === 'passwordChange' && status === 401) {
+    return 'The current password or session is invalid. Please try again.'
+  }
+  if (operation === 'passwordChange' && status === 400) {
+    return 'Choose a new password with at least 8 characters that differs from your current password.'
+  }
   if ((operation === 'profile' || operation === 'refresh') && status === 401) {
     return 'Your session has expired. Please sign in again.'
   }
   if (
     (operation === 'questionList' ||
       operation === 'questionCreate' ||
-      operation === 'questionBrowse') &&
+      operation === 'questionImport' ||
+      operation === 'questionBrowse' ||
+      operation === 'questionTagUpdate') &&
     status === 401
   ) {
     return 'Your session has expired. Please sign in again.'
@@ -109,10 +146,18 @@ export function getHttpErrorMessage(operation, status) {
   if (
     (operation === 'questionList' ||
       operation === 'questionCreate' ||
-      operation === 'questionBrowse') &&
+      operation === 'questionImport' ||
+      operation === 'questionBrowse' ||
+      operation === 'questionTagUpdate') &&
     status === 403
   ) {
+    if (operation === 'questionTagUpdate') {
+      return 'Only the question creator or an organization admin can remove its tags.'
+    }
     return 'Your account does not have permission to manage questions.'
+  }
+  if (operation === 'questionImport' && status === 409) {
+    return "The questions couldn't be imported as a batch. Please try again.";
   }
   if (operation === 'quizCreate' && status === 401) {
     return 'Your session has expired. Please sign in again.'
@@ -158,6 +203,12 @@ export function getHttpErrorMessage(operation, status) {
   }
   if (operation === 'questionBrowse' && status === 400) {
     return 'We could not load questions for this subject. Please try again.'
+  }
+  if (operation === 'questionTagUpdate' && status === 409) {
+    return 'This question changed while you were editing its tags. Reload it and try again.'
+  }
+  if (operation === 'questionTagUpdate' && status === 400) {
+    return 'Use up to 10 distinct tags, with each tag no longer than 40 characters.'
   }
   if (operation === 'questionCreate' && status === 400) {
     return 'Please check the question, answers, and correct answer.'

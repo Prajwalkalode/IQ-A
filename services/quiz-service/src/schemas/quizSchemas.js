@@ -34,6 +34,7 @@ const quizSessionSchema = z.object({
 		.optional(),
 	createdBy: z.string().min(1),
 	createdByName: z.string().trim().min(1).optional(),
+	organizationId: z.string().trim().toLowerCase().min(1).optional(),
 }).superRefine((session, context) => {
 	if (!session.questionIds) {
 		return;
@@ -68,14 +69,26 @@ const quizSessionUpdateSchema = z.object({
 const quizAssignmentRequestSchema = z.object({
 	studentEmails: z
 		.array(z.string().trim().toLowerCase().email())
+		.max(100)
+		.refine((emails) => new Set(emails).size === emails.length, 'studentEmails must be unique')
+		.optional(),
+	groupIds: z
+		.array(z.string().trim().min(1).max(80))
 		.min(1)
 		.max(100)
-		.refine((emails) => new Set(emails).size === emails.length, 'studentEmails must be unique'),
-});
+		.refine((ids) => new Set(ids).size === ids.length, 'groupIds must be unique')
+		.optional(),
+}).refine(
+	({ studentEmails, groupIds }) =>
+		Boolean(studentEmails?.length || groupIds?.length),
+	'Select at least one student or group',
+);
 
 const quizAssignmentSchema = z.object({
 	quizId: z.string().min(1).toLowerCase(),
 	studentEmail: z.string().min(1).toLowerCase(),
+	questionSnapshotVersion: z.number().int().nonnegative().default(0),
+	organizationId: z.string().trim().toLowerCase().min(1).optional(),
 	assignedByEmail: z.string().min(1).toLowerCase().optional(),
 	assignedByName: z.string().trim().min(1).optional(),
 	questions: z

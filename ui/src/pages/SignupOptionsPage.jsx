@@ -1,11 +1,9 @@
-import { useState } from 'react'
 import ArrowIcon from '../components/ArrowIcon'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
 import '../styles/landing.css'
 import '../styles/signup.css'
-function SignupOptionsPage({ onHome, onStudentSignup }) {
-  const [organizationMessage, setOrganizationMessage] = useState('')
+function SignupOptionsPage({ onHome, onOrganizationSignup }) {
   return (
     <div className="page-shell">
       <SiteHeader mode="flow" onHome={onHome} />
@@ -17,51 +15,32 @@ function SignupOptionsPage({ onHome, onStudentSignup }) {
           </p>
           <h1 id="signup-title">How would you like to join?</h1>
           <p className="signup-intro">
-            Organization accounts are the long-term path. Student sign-up is available while
-            organization onboarding is in development.
+            Create an organization account to set up your learning community and invite learners.
           </p>
 
-          <div className="signup-options">
-            <article className="signup-option">
+          <div className="signup-options signup-options-single">
+            <article className="signup-option signup-option-featured">
               <div className="signup-option-heading">
                 <span className="option-index">01</span>
-                <span className="coming-soon">Coming soon</span>
+                <span className="temporary-label">Available now</span>
               </div>
               <p className="option-audience">For schools and institutions</p>
               <h2>Sign up as an organization</h2>
-              <p>Set up your organization and create a home for your learning community.</p>
+              <p>
+                Create your organization and its first admin account. Student accounts are
+                created by organization administrators.
+              </p>
               <button
-                className="button button-secondary button-large"
+                className="button button-primary button-large"
                 type="button"
-                onClick={() => setOrganizationMessage('Organization sign-up is coming soon.')}
+                onClick={onOrganizationSignup}
               >
                 Organization sign-up
                 <ArrowIcon />
               </button>
             </article>
-
-            <article className="signup-option signup-option-featured">
-              <div className="signup-option-heading">
-                <span className="option-index">02</span>
-                <span className="temporary-label">Available for now</span>
-              </div>
-              <p className="option-audience">For learners</p>
-              <h2>Sign up as a student</h2>
-              <p>Create a student account using the current sign-up flow.</p>
-              <button
-                className="button button-primary button-large"
-                type="button"
-                onClick={onStudentSignup}
-              >
-                Student sign-up
-                <ArrowIcon />
-              </button>
-            </article>
           </div>
 
-          <p className="signup-status" role="status" aria-live="polite">
-            {organizationMessage}
-          </p>
         </section>
       </main>
 

@@ -57,16 +57,22 @@ resource "aws_iam_role_policy" "ssm" {
   })
 }
 
-resource "aws_lambda_function" "service" {
-  function_name    = var.function_name
-  description      = var.description
-  role             = aws_iam_role.execution.arn
-  runtime          = "nodejs26.x"
-  handler          = "src/handler.handler"
-  filename         = var.package_path
-  source_code_hash = var.source_code_hash
-  timeout          = 30
-  memory_size      = 256
+moved {
+  from = aws_lambda_function.container
+  to   = aws_lambda_function.container[0]
+}
+
+resource "aws_lambda_function" "container" {
+  count = 1
+
+  function_name = "${var.function_name}-container"
+  description   = var.description
+  role          = aws_iam_role.execution.arn
+  package_type  = "Image"
+  image_uri     = var.container_image_uri
+  architectures = ["x86_64"]
+  timeout       = 30
+  memory_size   = 256
 
   environment {
     variables = var.environment_variables
@@ -80,8 +86,7 @@ resource "aws_lambda_function" "service" {
 
   lifecycle {
     ignore_changes = [
-      filename,
-      source_code_hash,
+      image_uri,
       environment,
     ]
   }

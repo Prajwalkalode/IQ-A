@@ -60,7 +60,7 @@ async function create(input) {
 	return toSubmission(submission);
 }
 
-async function listByQuiz(quizId) {
+async function listByQuiz(quizId, organizationId) {
 	const submissions = [];
 	let ExclusiveStartKey;
 	do {
@@ -77,9 +77,11 @@ async function listByQuiz(quizId) {
 		submissions.push(...(result.Items || []).map(toSubmission));
 		ExclusiveStartKey = result.LastEvaluatedKey;
 	} while (ExclusiveStartKey);
-	return submissions.sort(
+	return submissions
+		.filter((submission) => submission.organizationId === organizationId)
+		.sort(
 		(left, right) => right.submittedAt.localeCompare(left.submittedAt),
-	);
+		);
 }
 
 module.exports = {

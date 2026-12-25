@@ -50,9 +50,13 @@ submissionRepository.create = async (input) => {
 	submissions.push(submission);
 	return submission;
 };
-submissionRepository.listByQuiz = async (quizId) =>
+submissionRepository.listByQuiz = async (quizId, organizationId) =>
 	submissions
-		.filter((submission) => submission.quizId === quizId)
+		.filter(
+			(submission) =>
+				submission.quizId === quizId &&
+				submission.organizationId === organizationId,
+		)
 		.slice()
 		.sort((left, right) => right.submittedAt.localeCompare(left.submittedAt));
 
@@ -106,6 +110,18 @@ const adminToken = jwt.sign(
 	{ email: 'admin@example.com', role: 'admin' },
 	process.env.JWT_SECRET,
 );
+const orgTwoStudentToken = jwt.sign(
+	{ email: 'student@example.com', role: 'student', organizationId: 'ghrce' },
+	process.env.JWT_SECRET,
+);
+const orgTwoTeacherToken = jwt.sign(
+	{ email: 'teacher@example.com', role: 'teacher', organizationId: 'ghrce' },
+	process.env.JWT_SECRET,
+);
+const orgOneAdminToken = jwt.sign(
+	{ email: 'admin@example.com', role: 'org_admin', organizationId: 'nims' },
+	process.env.JWT_SECRET,
+);
 
 describe('submission-service HTTP routes', () => {
 	before(async () => {
@@ -153,6 +169,18 @@ describe('submission-service HTTP routes', () => {
 			method: 'POST',
 			body: { quizId: 'math-quiz', answers: [] },
 		})).status, 401);
+		const firstLoginToken = jwt.sign(
+			{ email: 'student@example.com', role: 'student', mustChangePassword: true },
+			process.env.JWT_SECRET,
+		);
+		assert.deepEqual(await request(server.baseUrl, '/submissions', {
+			method: 'POST',
+			token: firstLoginToken,
+			body: { quizId: 'math-quiz', answers: [] },
+		}), {
+			status: 403,
+			body: { error: 'Password change required' },
+		});
 
 		const invalid = await request(server.baseUrl, '/submissions', {
 			method: 'POST',
@@ -335,5 +363,36 @@ describe('submission-service HTTP routes', () => {
 		assert.equal((await request(server.baseUrl, '/submissions/quiz/missing', {
 			token: adminToken,
 		})).status, 404);
+	});
+
+	it('prevents students and organization managers from reading another organization submissions', async () => {
+		assignment.organizationId = 'nims';
+		session.organizationId = 'nims';
+		submissions.push({
+			quizId: 'math-quiz',
+			studentEmail: 'student@example.com',
+			organizationId: 'nims',
+			results: [],
+			score: 0,
+			total: 0,
+			voided: 0,
+			submittedAt: new Date().toISOString(),
+		});
+
+		assert.equal((await request(server.baseUrl, '/submissions/quiz/math-quiz/mine', {
+			token: orgTwoStudentToken,
+		})).status, 404);
+		assert.equal((await request(server.baseUrl, '/submissions/quiz/math-quiz', {
+			token: orgTwoTeacherToken,
+		})).status, 404);
+		assert.equal((await request(server.baseUrl, '/submissions/quiz/math-quiz', {
+			token: orgOneAdminToken,
+		})).body.summary.submissions, 1);
+		assert.equal((await request(server.baseUrl, '/submissions', {
+			method: 'POST',
+			token: orgTwoStudentToken,
+			body: { quizId: 'math-quiz', answers: [] },
+		})).status, 404);
+		assert.equal(submissions.length, 1);
 	});
 });
