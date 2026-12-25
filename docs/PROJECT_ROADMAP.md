@@ -600,6 +600,9 @@ assignment remain separate workstreams.
   There is no ZIP fallback: automatic rollback requires a complete set of
   previously deployed images. Then verify Compose health checks, image rollback,
   and the end-to-end quiz flow.
+- [ ] After Terraform removes the obsolete placeholder-package data source from
+  state, remove the temporary archive provider requirement and refresh the
+  provider lockfile.
 
 ### 1.2 baseline and migration notes
 

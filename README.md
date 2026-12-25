@@ -219,7 +219,9 @@ storing those values in Terraform state. The functions have CloudWatch Logs
 access and DynamoDB access limited to their service tables. The quiz and
 submission functions also have narrowly scoped SSM access to the service URL
 parameters they need. Failed deployments roll back only when all four previous
-image tags were captured; there is no ZIP-handler fallback.
+image tags were captured; there is no ZIP-handler fallback. Terraform
+temporarily retains the archive provider to remove the old ZIP placeholder
+package data from state during migration.
 
 Terraform provisions one common API Gateway HTTP API and routes the existing
 `/auth`, `/questions`, `/quiz`, and `/submissions` paths directly to their
