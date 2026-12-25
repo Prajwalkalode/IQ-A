@@ -297,13 +297,9 @@ jobs:
             done
             echo "Restored the previously deployed container image tags." >> "$GITHUB_STEP_SUMMARY"
           else
-            terraform -chdir=terraform apply \
-              -input=false \
-              -auto-approve \
-              -var="container_image_tag=$CONTAINER_IMAGE_TAG" \
-              -var="use_container_images=false" \
-              -var="create_container_functions=false"
-            echo "Routed the common API back to the retained legacy ZIP Lambdas." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Cannot roll back: a complete set of four previously deployed container images is unavailable."
+            echo "No ZIP fallback functions are configured. Resolve the failed deployment before retrying." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
 
       - name: Build frontend

@@ -586,19 +586,20 @@ assignment remain separate workstreams.
 - [x] Add Lambda-runtime Dockerfiles and local Compose for all four services;
   validate Compose configuration and document development AWS profile/table
   requirements.
-- [x] Configure immutable, encrypted ECR repositories, default API routing to
-  Lambda container functions, and retained ZIP functions as rollback targets.
+- [x] Configure immutable, encrypted ECR repositories and API routing to
+  image-only Lambda functions; remove nonfunctional ZIP handler placeholders.
   Terraform formatting and validation pass.
 - [x] Add CI image builds and vulnerability scans plus the deployment workflow
-  for image publishing, runtime secret injection, API smoke tests, and rollback.
+  for image publishing, runtime secret injection, API smoke tests, and rollback
+  to a complete set of previously deployed image tags.
 - [x] Make immutable ECR image tags unique across workflow runs and reruns.
 - [x] Update from the latest AL2023 repository release and remove the Lambda
   image's bundled npm build tool; CI vulnerability validation now passes.
 - [ ] Verify the Buildx single-platform, no-attestation image format with a
-  successful Lambda deployment. The first AWS attempt rejected the manifest;
-  the initial-migration rollback now skips container-function creation and
-  returns API routing to ZIP Lambdas. Then verify Compose health checks,
-  rollback, and the end-to-end quiz flow.
+  successful Lambda deployment. The first AWS attempt rejected the manifest.
+  There is no ZIP fallback: automatic rollback requires a complete set of
+  previously deployed images. Then verify Compose health checks, image rollback,
+  and the end-to-end quiz flow.
 
 ### 1.2 baseline and migration notes
 
