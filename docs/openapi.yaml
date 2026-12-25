@@ -59,10 +59,10 @@ paths:
                 submission:
                   value: { status: submission-service ok }
 
-  /auth/signup:
+  /auth/organization-signup:
     post:
       tags: [Identity]
-      summary: Create a student account
+      summary: Create an organization and its first organization admin
       servers:
         - url: https://replace-with-identity-api-id.execute-api.ap-south-1.amazonaws.com
       requestBody:
@@ -70,27 +70,56 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/SignupRequest'
+              type: object
+              required:
+                - organizationId
+                - organizationName
+                - emailDomain
+                - adminName
+                - emailLocalPart
+                - password
+              properties:
+                organizationId:
+                  type: string
+                  example: sample-school
+                organizationName:
+                  type: string
+                  example: Sample School
+                emailDomain:
+                  type: string
+                  example: example.edu
+                adminName:
+                  type: string
+                  example: Jordan Admin
+                emailLocalPart:
+                  type: string
+                  example: jordan.admin
+                password:
+                  type: string
+                  format: password
+                  minLength: 8
       responses:
         '201':
-          description: Student account created.
+          description: Organization and first org-admin account created.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/MessageResponse'
-              example: { message: Signup successful }
+              example: { message: Organization signup successful }
         '400':
-          description: Email, password, and name are required.
+          description: Signup fields failed validation.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: The email is already registered.
+          description: Email, organization ID, or email domain is already assigned.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -205,6 +234,59 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /auth/password/change:
+    post:
+      tags: [Identity]
+      summary: Change the authenticated user's password
+      description: Requires the current password. If the access token requires a first-login change, application API access is blocked until this succeeds; the returned token removes that restriction.
+      servers:
+        - url: https://replace-with-identity-api-id.execute-api.ap-south-1.amazonaws.com
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword:
+                  type: string
+                  format: password
+                newPassword:
+                  type: string
+                  format: password
+                  minLength: 8
+                  maxLength: 128
+      responses:
+        '200':
+          description: Password changed; use the returned access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordChangeResponse'
+        '400':
+          description: Invalid password input or the new password is unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: The current password or access token is invalid.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The authenticated account no longer exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /auth/refresh:
     post:
       tags: [Identity]
@@ -293,23 +375,307 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
-  /auth/me:
-    get:
+  /auth/org-admins:
+    post:
       tags: [Identity]
-      summary: Get the authenticated user's identity
+      summary: Create an organization admin account
+      description: Requires the product admin role.
       servers:
         - url: https://replace-with-identity-api-id.execute-api.ap-south-1.amazonaws.com
       security:
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationAccountRequest'
       responses:
-        '200':
-          description: Authenticated user identity.
+        '201':
+          description: Organization admin created.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MeResponse'
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          $ref: '#/components/schemas/ErrorResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The email is already registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/organizations:
+    get:
+      tags: [Identity]
+      summary: List organizations
+      description: Requires the product admin role.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Organization list.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Organization'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      tags: [Identity]
+      summary: Create an organization
+      description: Requires the product admin role.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationCreateRequest'
+      responses:
+        '201':
+          description: Organization created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '400':
+          description: Invalid organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Organization already exists.
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/organization:
+    get:
+      tags: [Identity]
+      summary: Get the authenticated organization profile
+      description: Requires an org_admin JWT. The organization is derived from the token.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The authenticated organization profile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Organization not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    patch:
+      tags: [Identity]
+      summary: Update the authenticated organization's name
+      description: Requires an org_admin JWT. Only the name can be changed; domain and status remain product-admin controlled.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationNameUpdateRequest'
+      responses:
+        '200':
+          description: Organization name updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '400':
+          description: Invalid organization update.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Organization not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/organizations/{organizationId}:
+    parameters:
+      - name: organizationId
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      tags: [Identity]
+      summary: Update an organization
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationUpdateRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '404':
+          description: Organization not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags: [Identity]
+      summary: Delete an organization without linked accounts
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Organization deleted.
+        '409':
+          description: Organization has linked accounts.
+        '404':
+          description: Organization or account not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/organizations/{organizationId}/org-admins:
+    parameters:
+      - name: organizationId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [Identity]
+      summary: List organization admins for one organization
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Organization admin list.
+        '404':
+          description: Organization or account not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/org-admins/{email}:
+    parameters:
+      - name: email
+        in: path
+        required: true
+        schema:
+          type: string
+          format: email
+    patch:
+      tags: [Identity]
+      summary: Update an organization admin
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationAccountUpdateRequest'
+      responses:
+        '200':
+          description: Organization admin updated.
+        '404':
+          description: Organization or account not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags: [Identity]
+      summary: Delete an organization admin
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Organization admin deleted.
+        '404':
+          description: Organization or account not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/org-managers:
+    post:
+      tags: [Identity]
+      summary: Create an organization manager account
+      description: Requires product admin or organization admin role.
+      servers:
+        - url: https://replace-with-identity-api-id.execute-api.ap-south-1.amazonaws.com
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationAccountRequest'
+      responses:
+        '201':
+          description: Organization manager created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The email is already registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
 
   /auth/profile:
     get:
@@ -359,6 +725,256 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
+    post:
+      tags: [Identity]
+      summary: Create an organization-scoped student account
+      description: Requires an administrator, organization administrator, or organization manager JWT. Product admins must provide organizationId; organization administrators and managers are scoped from their token and any submitted organizationId is ignored.
+      servers:
+        - url: https://replace-with-identity-api-id.execute-api.ap-south-1.amazonaws.com
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StudentCreateRequest'
+      responses:
+        '201':
+          description: Student account created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The email is already registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /auth/groups:
+    get:
+      tags: [Identity]
+      summary: List student groups in the authenticated organization
+      description: Requires an organization administrator, organization manager, or teacher JWT. Groups are isolated to the token organization.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Organization student groups.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationGroupListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Identity]
+      summary: Create a student group
+      description: Organization administrators, managers, and teachers can create groups within their organization.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationGroupCreateRequest'
+      responses:
+        '201':
+          description: Group created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationGroupResponse'
+        '400':
+          $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /auth/groups/{groupId}:
+    parameters:
+      - name: groupId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [Identity]
+      summary: Get a group and its student members
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Group details and members.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationGroupResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Group not found in the authenticated organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    patch:
+      tags: [Identity]
+      summary: Rename a student group
+      description: Only organization administrators and managers can rename groups.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationGroupCreateRequest'
+      responses:
+        '200':
+          description: Group renamed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationGroupSummaryResponse'
+        '400':
+          $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Group not found in the authenticated organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags: [Identity]
+      summary: Delete a student group
+      description: Only organization administrators can delete groups. Existing quiz assignments remain on student accounts.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Group deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Group not found in the authenticated organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /auth/groups/{groupId}/members:
+    parameters:
+      - name: groupId
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      tags: [Identity]
+      summary: Add or remove student group members
+      description: Organization administrators, managers, and teachers can change membership. Students added later receive only future group assignments; removing a student does not revoke existing assignments.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationGroupMembersUpdateRequest'
+      responses:
+        '200':
+          description: Membership updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationGroupSummaryResponse'
+        '400':
+          $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Group not found in the authenticated organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: One or more added accounts are not students in this organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /auth/groups/internal/members:
+    post:
+      tags: [Identity]
+      summary: Resolve group members for the Quiz service
+      description: Internal service operation. Requires the shared internal API key and returns the registered student emails for all groups in the requested organization.
+      security:
+        - internalApiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [organizationId, groupIds]
+              properties:
+                organizationId:
+                  type: string
+                groupIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: Deduplicated student emails for the requested groups.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [studentEmails]
+                properties:
+                  studentEmails:
+                    type: array
+                    items:
+                      type: string
+                      format: email
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: At least one group does not belong to the requested organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /auth/students/verify:
     post:
       tags: [Identity]
@@ -398,7 +1014,7 @@ paths:
     get:
       tags: [Questions]
       summary: List questions
-      description: Requires an administrator or teacher JWT.
+      description: Requires an organization administrator or teacher JWT. Product admins cannot access questions.
       servers:
         - url: https://replace-with-question-api-id.execute-api.ap-south-1.amazonaws.com
       security:
@@ -423,6 +1039,33 @@ paths:
           description: Optional topic filter; trimmed and lowercased by the service.
           schema:
             type: string
+        - name: search
+          in: query
+          description: Case-insensitive substring match against question text.
+          schema:
+            type: string
+            maxLength: 200
+        - name: tags
+          in: query
+          description: Repeat for multiple normalized tags to match.
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 10
+            uniqueItems: true
+            items:
+              type: string
+              minLength: 1
+              maxLength: 40
+              pattern: '^[a-zA-Z0-9][a-zA-Z0-9 _.+#-]*$'
+        - name: tagMatch
+          in: query
+          description: Use any (OR) or all (AND) when multiple tags are selected.
+          schema:
+            type: string
+            enum: [any, all]
+            default: any
       responses:
         '200':
           description: Page of questions and total matching count.
@@ -431,7 +1074,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/QuestionPage'
         '400':
-          description: Page and limit must be positive integers.
+          description: Invalid pagination, search, or tag filters.
           content:
             application/json:
               schema:
@@ -445,7 +1088,7 @@ paths:
     post:
       tags: [Questions]
       summary: Create a question
-      description: Requires an administrator or teacher JWT. The creator is taken from the token.
+      description: Requires an organization administrator or teacher JWT. Product admins cannot access questions; the creator is taken from the token.
       servers:
         - url: https://replace-with-question-api-id.execute-api.ap-south-1.amazonaws.com
       security:
@@ -476,6 +1119,86 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /questions/bulk:
+    post:
+      tags: [Questions]
+      summary: Import questions from a CSV batch
+      description: Requires an organization administrator or teacher JWT. Product admins cannot access questions. The service validates the full batch and writes all questions atomically to the caller's organization. Creator identity is derived from the token; the topic is selected in quiz setup.
+      servers:
+        - url: https://replace-with-question-api-id.execute-api.ap-south-1.amazonaws.com
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuestionImportBatch'
+      responses:
+        '201':
+          description: All questions were imported into the question bank.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [questions]
+                properties:
+                  questions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Question'
+        '400':
+          description: Invalid topic, batch size, or question data. No questions were written.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The database transaction was canceled; no questions were written.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /questions/tags:
+    get:
+      tags: [Questions]
+      summary: List tags available for filtering
+      description: Requires an organization administrator or teacher JWT. Product admins cannot access questions. Results are scoped to the caller's organization; an optional topic limits the facets to that subject.
+      servers:
+        - url: https://replace-with-question-api-id.execute-api.ap-south-1.amazonaws.com
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: topic
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Unique normalized tags available within the scope.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tags]
+                properties:
+                  tags:
+                    type: array
+                    items:
+                      type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /questions/internal/random:
     get:
       tags: [Questions]
@@ -634,69 +1357,38 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
-  /questions/{id}:
-    parameters:
-      - name: id
-        in: path
-        required: true
-        description: 24-character hexadecimal question ID.
-        schema:
-          type: string
-          pattern: '^[a-fA-F0-9]{24}$'
-    get:
-      tags: [Questions]
-      summary: Get a question by ID
-      servers:
-        - url: https://replace-with-question-api-id.execute-api.ap-south-1.amazonaws.com
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          description: Question details, including the correct answer index.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Question'
-        '400':
-          description: Invalid question ID.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Question not found.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
+  /questions/{id}/tags:
     put:
       tags: [Questions]
-      summary: Update a question
-      description: Requires an administrator or teacher JWT. Only supplied fields are updated; `createdBy` cannot be changed. An empty object is valid and leaves question content unchanged.
+      summary: Replace a question's tags
+      description: Requires an organization administrator or teacher JWT; product admins cannot access questions or tags. A question's creator may add or remove tags. Other authorized teachers may add tags but cannot remove them. Organization admins may also remove tags. Updates are organization-scoped and use optimistic concurrency.
       servers:
         - url: https://replace-with-question-api-id.execute-api.ap-south-1.amazonaws.com
       security:
         - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 24-character hexadecimal question ID.
+          schema:
+            type: string
+            pattern: '^[a-fA-F0-9]{24}$'
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/QuestionUpdate'
+              $ref: '#/components/schemas/QuestionTagsUpdate'
       responses:
         '200':
-          description: Updated question.
+          description: Updated question tags.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Question'
         '400':
-          description: Invalid question ID or question data.
+          description: Invalid question ID or tag data.
           content:
             application/json:
               schema:
@@ -704,42 +1396,19 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Question not found.
+          description: The caller lacks question-management access or permission to remove tags.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-    delete:
-      tags: [Questions]
-      summary: Delete a question
-      servers:
-        - url: https://replace-with-question-api-id.execute-api.ap-south-1.amazonaws.com
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          description: Question deleted.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MessageResponse'
-              example: { message: Question deleted }
-        '400':
-          description: Invalid question ID.
+        '404':
+          description: Question not found in the caller's scope.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Question not found.
+        '409':
+          description: The question changed while the tags were being edited.
           content:
             application/json:
               schema:
@@ -985,8 +1654,8 @@ paths:
   /quiz/{quizId}/assign:
     post:
       tags: [Quiz]
-      summary: Assign a quiz to registered students
-      description: Requires an administrator or teacher JWT. Teachers can assign only their own active quizzes. Existing assignments are not duplicated.
+      summary: Assign a quiz to registered students or student groups
+      description: Requires an administrator, organization administrator, or teacher JWT. Teachers can assign only their own active quizzes. Group assignments include students who are members at the time of assignment. Later membership changes do not add or revoke existing assignments; repeat group assignment is idempotent for students who already have the quiz.
       servers:
         - url: https://replace-with-quiz-api-id.execute-api.ap-south-1.amazonaws.com
       security:
@@ -1018,7 +1687,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/AssignStudentsResponse'
         '400':
-          description: Invalid or duplicate student email addresses.
+          description: Invalid or duplicate students or group IDs.
           content:
             application/json:
               schema:
@@ -1062,37 +1731,10 @@ paths:
         schema:
           type: string
           minLength: 1
-    get:
-      tags: [Quiz]
-      summary: Get a quiz
-      description: Requires an administrator or teacher JWT. Teachers can only access quizzes they created.
-      servers:
-        - url: https://replace-with-quiz-api-id.execute-api.ap-south-1.amazonaws.com
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          description: Quiz session.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/QuizSession'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Quiz not found.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
     patch:
       tags: [Quiz]
       summary: Update quiz settings or selected questions
-      description: Requires an administrator or teacher JWT. Teachers can only update their own quizzes. When questionIds change, every existing assignment snapshot, including started and completed assignments, is updated.
+      description: Requires an administrator or teacher JWT. Teachers can only update their own quizzes. When questionIds change, every existing assignment snapshot, including started and completed assignments, is updated before success is returned. A partial failure leaves a retryable snapshot version; retry synchronization by submitting an empty PATCH to this endpoint. Students cannot start an assignment whose snapshot is stale.
       servers:
         - url: https://replace-with-quiz-api-id.execute-api.ap-south-1.amazonaws.com
       security:
@@ -1132,6 +1774,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Quiz changed concurrently; retry the update.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '502':
           description: Question service is unavailable.
           content:
@@ -1140,41 +1788,6 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/InternalServerError'
-    delete:
-      tags: [Quiz]
-      summary: Delete a quiz without student assignments
-      description: Requires an administrator or teacher JWT. Teachers can only delete their own quizzes.
-      servers:
-        - url: https://replace-with-quiz-api-id.execute-api.ap-south-1.amazonaws.com
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          description: Quiz deleted.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MessageResponse'
-              example: { message: Quiz deleted }
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          description: Quiz not found.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '409':
-          description: Quiz has student attempts and must be deactivated instead.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
   /quiz/{quizId}/start:
     post:
       tags: [Quiz]
@@ -1482,17 +2095,19 @@ components:
         expiresIn:
           type: integer
           description: Access-token lifetime in seconds.
-    MeResponse:
+    PasswordChangeResponse:
       type: object
-      required: [email, role]
+      required: [token, mustChangePassword]
       properties:
-        email:
+        token:
           type: string
-        role:
-          $ref: '#/components/schemas/UserRole'
+          description: Replacement JWT access token without the first-login restriction.
+        mustChangePassword:
+          type: boolean
+          enum: [false]
     ProfileResponse:
       type: object
-      required: [name, email, role]
+      required: [name, email, role, mustChangePassword]
       properties:
         name:
           type: string
@@ -1501,6 +2116,12 @@ components:
           format: email
         role:
           $ref: '#/components/schemas/UserRole'
+        mustChangePassword:
+          type: boolean
+          description: Whether the user must change a temporary password before accessing application APIs.
+        organizationId:
+          type: string
+          description: Organization scope for org_admin, org_manager, teacher, and student accounts.
         gender:
           allOf:
             - $ref: '#/components/schemas/TeacherGender'
@@ -1545,7 +2166,199 @@ components:
             format: email
     UserRole:
       type: string
-      enum: [admin, teacher, student]
+      enum: [admin, org_admin, org_manager, teacher, student]
+    OrganizationCreateRequest:
+      type: object
+      required: [organizationId, name]
+      properties:
+        organizationId:
+          type: string
+          pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$'
+          minLength: 3
+          maxLength: 40
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        status:
+          type: string
+          enum: [active, inactive]
+    OrganizationUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        status:
+          type: string
+          enum: [active, inactive]
+    OrganizationNameUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+    Organization:
+      type: object
+      required: [organizationId, name, status, createdAt, updatedAt]
+      properties:
+        organizationId:
+          type: string
+        name:
+          type: string
+        emailDomain:
+          type: string
+        status:
+          type: string
+          enum: [active, inactive]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    OrganizationAccountUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+        organizationId:
+          type: string
+          minLength: 1
+          maxLength: 40
+    OrganizationAccountRequest:
+      type: object
+      required: [email, password, name]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+        name:
+          type: string
+          minLength: 1
+        organizationId:
+          type: string
+          minLength: 1
+    StudentCreateRequest:
+      type: object
+      required: [email, password, name]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+        name:
+          type: string
+          minLength: 1
+        organizationId:
+          type: string
+          minLength: 1
+          description: Required for product admins; ignored for organization administrators and managers.
+    OrganizationGroupCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+    OrganizationGroupMembersUpdateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        addEmails:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+            format: email
+        removeEmails:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+            format: email
+    OrganizationGroupSummary:
+      type: object
+      required: [groupId, organizationId, name, createdBy, createdAt, updatedAt, memberCount]
+      properties:
+        groupId:
+          type: string
+        organizationId:
+          type: string
+        name:
+          type: string
+        createdBy:
+          type: string
+          format: email
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        memberCount:
+          type: integer
+          minimum: 0
+    OrganizationGroupMember:
+      type: object
+      required: [email, name]
+      properties:
+        email:
+          type: string
+          format: email
+        name:
+          type: string
+    OrganizationGroup:
+      allOf:
+        - $ref: '#/components/schemas/OrganizationGroupSummary'
+        - type: object
+          required: [members]
+          properties:
+            members:
+              type: array
+              items:
+                $ref: '#/components/schemas/OrganizationGroupMember'
+    OrganizationGroupResponse:
+      type: object
+      required: [group]
+      properties:
+        group:
+          $ref: '#/components/schemas/OrganizationGroup'
+    OrganizationGroupSummaryResponse:
+      type: object
+      required: [group]
+      properties:
+        group:
+          $ref: '#/components/schemas/OrganizationGroupSummary'
+    OrganizationGroupListResponse:
+      type: object
+      required: [groups]
+      properties:
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrganizationGroupSummary'
     TeacherGender:
       type: string
       enum: [male, female, other, prefer_not_to_say]
@@ -1571,25 +2384,60 @@ components:
         topic:
           type: string
           description: Optional; trimmed and lowercased by the service.
-    QuestionUpdate:
+        tags:
+          $ref: '#/components/schemas/QuestionTags'
+    QuestionImportBatch:
       type: object
+      required: [topic, questions]
+      properties:
+        topic:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Selected quiz subject; trimmed and lowercased by the service.
+        questions:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/QuestionImportInput'
+    QuestionImportInput:
+      type: object
+      required: [text, options, correctIndex]
       properties:
         text:
           type: string
           minLength: 1
         options:
           type: array
-          minItems: 2
-          maxItems: 6
+          minItems: 4
+          maxItems: 4
           items:
             type: string
             minLength: 1
         correctIndex:
-          oneOf:
-            - type: integer
-            - type: string
-        topic:
-          type: string
+          type: integer
+          minimum: 0
+          maximum: 3
+          description: Zero-based index of the option marked A, B, C, or D in the CSV.
+        tags:
+          $ref: '#/components/schemas/QuestionTags'
+    QuestionTagsUpdate:
+      type: object
+      required: [tags]
+      properties:
+        tags:
+          $ref: '#/components/schemas/QuestionTags'
+    QuestionTags:
+      type: array
+      maxItems: 10
+      uniqueItems: true
+      description: Optional tags normalized to lowercase with collapsed whitespace. Tags may use letters, numbers, spaces, underscores, periods, plus signs, hashes, and hyphens. Existing questions remain untagged until a teacher adds tags.
+      items:
+        type: string
+        minLength: 1
+        maxLength: 40
+        pattern: '^[a-zA-Z0-9][a-zA-Z0-9 _.+#-]*$'
     Question:
       type: object
       required: [_id, text, options, correctIndex, createdBy, createdAt, updatedAt]
@@ -1608,6 +2456,8 @@ components:
           minimum: 0
         topic:
           type: string
+        tags:
+          $ref: '#/components/schemas/QuestionTags'
         createdBy:
           type: string
         createdAt:
@@ -1787,7 +2637,9 @@ components:
             pattern: '^[a-fA-F0-9]{24}$'
     AssignStudentsRequest:
       type: object
-      required: [studentEmails]
+      anyOf:
+        - required: [studentEmails]
+        - required: [groupIds]
       properties:
         studentEmails:
           type: array
@@ -1797,6 +2649,14 @@ components:
           items:
             type: string
             format: email
+        groupIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
     AssignStudentsResponse:
       type: object
       required: [quizId, assigned, alreadyAssigned]

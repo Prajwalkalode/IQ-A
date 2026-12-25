@@ -54,12 +54,20 @@ function topicQuery(topic) {
 		: '';
 }
 
-async function countQuestions(topic) {
-	const query =
-		typeof topic === 'string' && topic.trim()
-			? `?topic=${encodeURIComponent(topic.trim().toLowerCase())}`
-			: '';
-	const response = await requestQuestionService(`/questions/internal/count${query}`);
+function organizationScopeQuery(organizationId) {
+	return organizationId
+		? `organizationId=${encodeURIComponent(organizationId)}`
+		: 'scope=global';
+}
+
+async function countQuestions(topic, organizationId) {
+	const queries = [organizationScopeQuery(organizationId)];
+	if (typeof topic === 'string' && topic.trim()) {
+		queries.push(`topic=${encodeURIComponent(topic.trim().toLowerCase())}`);
+	}
+	const response = await requestQuestionService(
+		`/questions/internal/count?${queries.join('&')}`,
+	);
 	if (
 		!response ||
 		!Number.isSafeInteger(response.available) ||
@@ -71,9 +79,9 @@ async function countQuestions(topic) {
 	return response.available;
 }
 
-async function getRandomQuestions(count, topic) {
+async function getRandomQuestions(count, topic, organizationId) {
 	const response = await requestQuestionService(
-		`/questions/internal/random?count=${encodeURIComponent(count)}${topicQuery(topic)}`,
+		`/questions/internal/random?count=${encodeURIComponent(count)}${topicQuery(topic)}&${organizationScopeQuery(organizationId)}`,
 	);
 	if (!response || !Array.isArray(response.questions)) {
 		throw new QuestionServiceError('Question service returned invalid questions');
@@ -100,10 +108,13 @@ async function getRandomQuestions(count, topic) {
 	return response;
 }
 
-async function getQuestionsByIds(ids) {
+async function getQuestionsByIds(ids, organizationId) {
 	const response = await requestQuestionService('/questions/internal/selected', {
 		method: 'POST',
-		body: JSON.stringify({ ids }),
+		body: JSON.stringify({
+			ids,
+			...(organizationId ? { organizationId } : { scope: 'global' }),
+		}),
 	});
 	if (!response || !Array.isArray(response.questions)) {
 		throw new QuestionServiceError('Question service returned invalid selected questions');

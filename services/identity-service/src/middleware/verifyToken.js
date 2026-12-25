@@ -1,6 +1,6 @@
 const jwt = require('jsonwebtoken');
 
-function verifyToken(req, res, next) {
+function verifyTokenAllowingPasswordChange(req, res, next) {
 	const authorization = req.get('Authorization');
 	const [scheme, token] = authorization ? authorization.split(' ') : [];
 
@@ -16,4 +16,13 @@ function verifyToken(req, res, next) {
 	}
 }
 
-module.exports = verifyToken;
+function verifyToken(req, res, next) {
+	return verifyTokenAllowingPasswordChange(req, res, () => {
+		if (req.user.mustChangePassword) {
+			return res.status(403).json({ error: 'Password change required' });
+		}
+		return next();
+	});
+}
+
+module.exports = { verifyToken, verifyTokenAllowingPasswordChange };

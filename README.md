@@ -3,11 +3,12 @@ Institute Quiz - Application
 
 ## Terraform
 
-The Terraform configuration in `terraform/` provisions DynamoDB tables,
-Lambda functions, and API Gateway HTTP APIs for the identity, question, quiz,
-and submission services. It also hosts the compiled React UI in a private S3
-bucket served through CloudFront. It requires Terraform 1.11 or newer and the
-AWS provider 6.x.
+The Terraform configuration in `terraform/` provisions DynamoDB tables, ECR
+repositories, Lambda functions, and an API Gateway HTTP API for the identity,
+question, quiz, and submission services. Service Lambdas use Lambda-compatible
+container images. It also hosts the compiled React UI in a private S3 bucket
+served through CloudFront. It requires Terraform 1.11 or newer and the AWS
+provider 6.x.
 
 Terraform state is stored in the `iq-a-state-bucket` S3 bucket at
 `iq-a/terraform.tfstate`, with S3 lockfile locking enabled. Keep this bucket
@@ -18,13 +19,25 @@ development, set `AWS_PROFILE=iq-a`.
 ```powershell
 cd terraform
 terraform init
-terraform apply
 ```
 
-To remove the application stack, including its DynamoDB tables and hosted UI:
+Use the manually triggered **Deploy project** workflow to build, scan, and push
+the four immutable images before Terraform creates or updates the image-based
+Lambda functions. Direct `terraform apply` requires all four images to already
+exist in ECR and a `container_image_tag` in the
+`sha-<40-character-commit>-<run-number>-<run-attempt>` format. Terraform
+outputs `container_image_push_policy_arn`, a least-privilege policy for
+publishing to the four repositories; attach it to the deployment identity
+after the initial infrastructure deployment. The deployment identity still
+needs the Terraform, Lambda, API Gateway, DynamoDB, S3, CloudFront, and IAM
+permissions described below.
+
+To remove the application stack, including its ECR repositories, DynamoDB
+tables, and hosted UI:
 
 ```powershell
-terraform destroy
+$imageTag = "sha-$(git rev-parse HEAD)-1-1"
+terraform destroy -var="container_image_tag=$imageTag"
 ```
 
 This destroys the application stack, including its tables and data, UI bucket,
@@ -35,10 +48,16 @@ The root configuration defaults `project_name` to `quiz-app` and
 `environment` to `dev`; the AWS region is `ap-south-1`.
 
 The manually triggered GitHub Actions workflow in
-`.github/workflows/deploy-project.yml` validates the project, applies
-infrastructure, packages and deploys the services, builds and publishes the
-UI, and smoke-tests both APIs and the hosted frontend. Its run summary shows
-the CloudFront URL. Configure these GitHub Actions secrets:
+`.github/workflows/deploy-project.yml` validates the project, builds and scans
+the four Lambda container images, publishes immutable ECR tags, applies
+infrastructure, deploys the services, builds and publishes the UI, and
+smoke-tests the API and hosted frontend. It deploys only image-based Lambdas.
+If service deployment or API smoke checks fail, it restores the previous images
+when a complete set is available; otherwise it reports that automatic rollback
+is unavailable. Its run summary shows the CloudFront URL. Applying the updated
+Terraform removes the four ZIP handler-only functions; service data is
+unaffected.
+Configure these GitHub Actions secrets:
 
 - `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for the deployment IAM user.
 - `JWT_SECRET` and `INTERNAL_API_KEY` for application authentication.
@@ -46,27 +65,53 @@ the CloudFront URL. Configure these GitHub Actions secrets:
 The deployment IAM user also needs CloudFront distribution and origin-access
 control permissions, including `cloudfront:CreateOriginAccessControl`, plus
 invalidation permissions and S3 bucket configuration/object upload/delete
-permissions for the Terraform-managed UI bucket.
+permissions for the Terraform-managed UI bucket. The first deployment also
+needs permission to create the ECR repositories and their policies; thereafter
+the published ECR push policy can be attached to the deployment identity for
+scoped image publishing.
 The UI bucket is a third, Terraform-managed bucket; it is created when the
 manual deployment workflow is run. The state and external backup buckets remain
 separate and survive project destruction.
 
 Static AWS access keys are long-lived credentials. Keep the deployment user
 dedicated to this repository and rotate its keys periodically.
-Terraform also maintains descriptive text for each service Lambda; the next
-Terraform apply updates the placeholder descriptions shown in the AWS console.
 
 The manually triggered `.github/workflows/destroy-project.yml` workflow
 requires selecting `destroy` to confirm removal. It deletes the project
-infrastructure, including DynamoDB tables and their data, but leaves the
-separate Terraform state bucket in place. Configure the GitHub `destroy`
+infrastructure, including ECR images, DynamoDB tables and their data, but
+leaves the separate Terraform state bucket in place. Configure the GitHub `destroy`
 environment with any desired branch restrictions or approval requirements.
+
+## Local Docker Compose
+
+The root `compose.yaml` builds and runs all four services using their
+Lambda-compatible images, with `local-server.js` as the local entry point.
+Install Docker Desktop, then in PowerShell:
+
+```powershell
+Copy-Item compose.env.example compose.env
+# Edit compose.env: set AWS_PROFILE, AWS_CONFIG_DIR, and local-only secrets.
+# For an SSO profile, authenticate first: aws sso login --profile <profile>
+docker compose --env-file compose.env up --build --pull always -d
+docker compose --env-file compose.env ps
+```
+
+Set `AWS_CONFIG_DIR` to the host AWS configuration directory (for example
+`C:/Users/<you>/.aws`) and `AWS_PROFILE` to a profile with access to the
+development DynamoDB tables named in `compose.env`. Compose mounts that
+directory read-only; it does not start a local DynamoDB emulator and requests
+will use the configured AWS account. Keep it pointed at development data.
+The services bind only to localhost on ports 4001–4004 and have `/health`
+checks. Stop the stack with `docker compose --env-file compose.env down`.
 
 ## DynamoDB backup and restore
 
 The manually triggered `Preserve data` and `Reseed data` workflows save and
-restore all five DynamoDB tables: users, questions, quiz sessions, quiz
-assignments, and submissions. Before using them:
+restore the six application-data DynamoDB tables: users, organization groups,
+questions, quiz sessions, quiz assignments, and submissions. Refresh-token
+sessions are ephemeral and are not backed up. Older snapshots created before
+the organization-groups table was added remain restorable; they do not contain
+or change that table. Before using the workflows:
 
 - Create a separate S3 bucket that is not managed by the project Terraform
   stack, then set the GitHub repository variable `DYNAMODB_BACKUP_BUCKET` to
@@ -74,7 +119,7 @@ assignments, and submissions. Before using them:
   the application infrastructure. If it was added as a GitHub Actions secret
   instead, the workflows also accept it there; the bucket name itself is not
   sensitive.
-- Ensure the AWS deployment user can describe and scan the five DynamoDB
+- Ensure the AWS deployment user can describe and scan all six DynamoDB
   tables, batch-write items to those tables, and get/put objects under
   `snapshots/*` in the backup bucket. Grant `s3:ListBucket` on the bucket
   restricted to the `snapshots/` prefix so the integrated deploy workflow can
@@ -95,7 +140,7 @@ assignments, and submissions. Before using them:
   does not restore data. Newly created tables are blank, while existing table
   contents are left untouched.
 - `Destroy project` has an optional **Preserve data** checkbox. When selected,
-  it backs up all five tables before applying the Terraform destroy plan. Pause
+  it backs up all six tables before applying the Terraform destroy plan. Pause
   application writes and confirm that in the workflow input; a failed backup
   prevents destruction.
 
@@ -133,13 +178,15 @@ chain; set `AWS_PROFILE` for local development.
 
 ## Identity service
 
-The identity service uses the DynamoDB table provisioned by the Terraform
-identity module. Configure `AWS_REGION`, `USERS_TABLE`, and
-`REFRESH_TOKENS_TABLE` in the service environment. With the default Terraform
-variables, the table names are `quiz-app-dev-users` and
-`quiz-app-dev-refresh-tokens`. The AWS SDK uses its default credential provider
-chain; copy `services/identity-service/.env.example` to `.env` and set
-`AWS_PROFILE` for local development.
+The identity service uses DynamoDB tables provisioned by the Terraform
+identity module. Configure `AWS_REGION`, `USERS_TABLE`, `REFRESH_TOKENS_TABLE`,
+`ORGANIZATIONS_TABLE`, and `ORGANIZATION_GROUPS_TABLE` in the service
+environment. With the default Terraform variables, these tables are
+`quiz-app-dev-users`, `quiz-app-dev-refresh-tokens`,
+`quiz-app-dev-organizations`, and `quiz-app-dev-organization-groups`. The AWS
+SDK uses its default credential provider chain; copy
+`services/identity-service/.env.example` to `.env` and set `AWS_PROFILE` for
+local development.
 
 The identity API issues a one-hour JWT access token and a rotating refresh
 credential with a 30-day absolute lifetime. `POST /auth/refresh` atomically
@@ -158,24 +205,23 @@ refresh attempts and replace both returned tokens together.
 ## Running services on AWS Lambda
 
 Each service exports an API Gateway-compatible Lambda handler from
-`src/handler.js`. When configuring a Lambda function, use the service directory
-as the deployment package root and set the handler to `src/handler.handler`.
-Use an API Gateway HTTP API (payload format 2.0) and grant the Lambda execution
-role access to that service's DynamoDB tables. For local development, continue
-to run `npm start`; it starts the Express app from `src/app.js` using
+`src/handler.js`. Its Dockerfile uses the AWS Lambda Node.js 26 base image and
+sets `src/handler.handler` as the image command. For local development,
+`compose.yaml` overrides the entry point to run the Express app from
 `local-server.js`.
 
-The Terraform root creates one Lambda function per service, with names
-`quiz-app-dev-identity`, `quiz-app-dev-question`, `quiz-app-dev-quiz`, and
-`quiz-app-dev-submission` by default. These functions initially contain a
-placeholder handler that returns HTTP 503 until the deployment pipeline uploads
-the service package. Terraform outputs each function's name and ARN for use by
-that pipeline; Terraform ignores later package changes so it will not overwrite
-code deployed by the pipeline. It also ignores subsequent Lambda environment
-changes so the workflow can inject application secrets without storing them in
-Terraform state. The functions have CloudWatch Logs access and DynamoDB access
-limited to their service tables. The quiz and submission functions also have
-narrowly scoped SSM access to the service URL parameters they need.
+Terraform provisions only four image-based Lambda functions, named with a
+`-container` suffix, and routes the common API to them. It provisions
+encrypted, immutable ECR repositories, scans images on push, and retains up to
+30 `sha-` deployment tags per repository. The deploy workflow injects
+application secrets directly into Lambda after Terraform applies, without
+storing those values in Terraform state. The functions have CloudWatch Logs
+access and DynamoDB access limited to their service tables. The quiz and
+submission functions also have narrowly scoped SSM access to the service URL
+parameters they need. Failed deployments roll back only when all four previous
+image tags were captured; there is no ZIP-handler fallback. Terraform
+temporarily retains the archive provider to remove the old ZIP placeholder
+package data from state during migration.
 
 Terraform provisions one common API Gateway HTTP API and routes the existing
 `/auth`, `/questions`, `/quiz`, and `/submissions` paths directly to their
@@ -203,10 +249,18 @@ client.
 
 The React and JavaScript frontend is in `ui/`, scaffolded with Vite. The
 responsive landing page is split into reusable sections and pages. Organization
-sign-up is a coming-soon placeholder; temporary student sign-up uses the
-Identity API's existing `POST /auth/signup` endpoint. Students can sign in
-with their email and password, see assigned tests, start/resume and submit
-them, view their profile, and log out. Assigned tests and Test history open
+sign-up creates an organization and its first `org_admin` through
+`POST /auth/organization-signup`; organization administrators and managers
+provision student accounts through `POST /auth/students`, with organization
+scope derived from their authenticated account; product admins must provide
+the organization ID. There is no public student self-signup endpoint.
+Organization signup does not yet verify control of the submitted email domain,
+so registrants must only claim domains
+they are authorized to manage; domain ownership verification is deferred
+beyond the current 1.3 hardening scope. Students can sign in with their email and
+password, see assigned tests, start/resume and submit them, view their profile,
+and log out. Assigned
+tests and Test history open
 dedicated full-page views with their records in tables. The Results card stays
 on the dashboard and shows submissions from the last 24 hours, with scores only
 when the teacher enables score visibility. If there are no recent attempts, it
@@ -232,24 +286,26 @@ with a unique ID, question count, subject, and optional score visibility, then
 select questions from that subject. The **Manage quizzes** page lists only
 quizzes created by the signed-in teacher, supports changing score visibility,
 active state, and selected questions, and assigns quizzes to selected
-registered students. It also provides live quiz-ID search and shows the five
-most recently created quizzes when no search is entered. Teachers can open
+registered students or organization-scoped student groups. It also provides
+live quiz-ID search and shows the five most recently created quizzes when no
+search is entered. Teachers can open
 **Track quiz progress** from their dashboard or **View progress** on a quiz card
 to review attempts, scores, percentages, submission times, and passed/failed
 status for each student. The quiz service verifies each recipient with Identity
 before assignment. Updating selected questions also updates every existing
-assignment snapshot, including started and completed attempts. The roster
-currently includes all registered students in this deployment; class and
-organization boundaries are not yet modeled. Students see their assigned tests
-on the dashboard and can start, resume, answer, and submit them. Scores appear
-only when the teacher enables score visibility.
+assignment snapshot, including started and completed attempts. Both the roster
+and group-based assignment are scoped to the signed-in teacher's organization;
+teachers without an organization scope cannot access a global student roster.
+Students see their assigned tests on the
+dashboard and can start, resume, answer, and submit them. Scores appear only
+when the teacher enables score visibility.
 Teacher accounts created through
 `POST /auth/teachers` require gender (`male`, `female`, `other`, or
 `prefer_not_to_say`); the profile returns it when recorded. Teacher greetings
 use Sir/Ma'am for male/female and a neutral greeting otherwise. Logout revokes
-the refresh token through `POST /auth/logout`. Successful student signup
-automatically signs the student in and opens the dashboard. API failures are
-shown as user-friendly messages rather than raw server error details.
+the refresh token through `POST /auth/logout`. Successful organization signup
+automatically signs the first org admin in and opens the organization dashboard.
+API failures are shown as user-friendly messages rather than raw server error details.
 
 ```powershell
 # From the repository root, copy the current API endpoint:
@@ -291,24 +347,69 @@ Terraform before using roster, quiz-management, or student-assignment features
 against AWS. Apply the new role/email and student-assignment DynamoDB indexes
 before deploying the corresponding service code.
 
-## Planned roles and UI
+## Organization domains and tenant data
 
-The planned 1.3 roles are:
+Organizations have a unique, normalized email domain (for example,
+`example.edu`). Product admins set it when creating an organization, or the
+first org admin supplies it during self-signup; a domain can be assigned only
+once and cannot later be changed. Organization account forms
+ask for the email prefix and display the fixed `@domain` suffix. Identity
+validates the complete address when provisioning an organization admin,
+manager, teacher, or student. Existing accounts keep their current email
+addresses.
+
+Organization membership is enforced across question, quiz, assignment, and
+submission access. Organization admins can manage academic data only within
+their organization and can list, create, edit, reset passwords for, and delete
+organization-manager, teacher, and student accounts there. Organization
+managers can list, create, edit, reset passwords for, and delete teacher and
+student accounts in their organization, but cannot manage administrators,
+questions, quizzes, or submissions. Teachers retain their quiz ownership
+restrictions. Internal service requests carry the owning
+organization's scope.
+
+The user confirmed that unlinked records were removed from the current
+environment and fresh users were created with organization links, so a
+legacy-record mapping migration is not needed there. Unscoped records present
+in older backups are still not automatically assigned to an organization and
+must remain unavailable to organization accounts unless a migration is
+explicitly planned.
+
+## Roles and UI
+
+The current 1.3 role policy is:
 
 - `admin`: one product-wide administrator who creates organization admins.
-- `org_admin`: full access within one organization.
-- `org_manager`: CRUD access to teacher and student accounts in that
-  organization.
-- `teacher`: create/manage questions and quizzes.
+- `org_admin`: academic data access and full account CRUD within one
+  organization, including viewing its profile and updating its name; can create,
+  rename, and delete student groups and manage their membership. The product
+  admin controls the locked email domain and organization status.
+- `org_manager`: full CRUD for teacher/student accounts within one organization,
+  and can create/rename student groups and manage their membership; cannot
+  delete groups or manage questions, quizzes, submissions, organization-admin,
+  or org-manager accounts.
+- `teacher`: create/manage questions and quizzes, create student groups, and
+  add/remove students in groups; cannot rename or delete groups.
 - `student`: take tests and view their own results.
 
-Public student signup is temporary and is planned to be disabled in 1.3;
-teachers and students will be provisioned by organization staff. The 1.3 login
-flow will resolve and enforce organization membership. The current UI still
-uses the Identity service's `admin`, `teacher`, and `student` roles, without
-organization context. Quiz assignment currently uses the deployment-wide
-student roster; groups, organization boundaries, and deadlines are not
-implemented yet.
+Organization accounts are provisioned by the product admin or organization
+staff using the organization's locked email domain. The UI provides product
+admin, organization admin, and organization manager dashboard experiences.
+Accounts provisioned by an administrator or manager use a temporary password
+and are required to choose a new one at first sign-in. The temporary-password
+token cannot access application APIs until the change succeeds; the user must
+confirm the current password to replace it. Administrator-initiated password
+resets require the user to change it at their next sign-in. The self-service
+Forgot password page remains a separate, unverified recovery flow and is not
+suitable as a production security control.
+Teachers manage groups from a dedicated dashboard card, separate from quiz
+management, and can assign active quizzes to one or more student groups. The
+Quiz service resolves current group membership through an authenticated
+internal Identity endpoint and creates the existing per-student assignment records.
+Individual assignment remains available. Adding a member does not retroactively
+assign previously assigned group quizzes, and removing a member preserves
+existing attempts. Secure account recovery and a reviewed process for mapping
+unscoped legacy academic records remain future follow-up.
 
 ## Current and proposed service architecture
 
@@ -356,11 +457,11 @@ candidate boundaries and design gates in
   The initial callback-handler issue is resolved; the latest deployment and
   common-gateway smoke tests passed, and all four live Lambdas run `nodejs26.x`.
   Terraform 1.11.4 formatting/init/validation pass with the updated provider
-  lockfile. The modular responsive frontend now offers temporary student
-  signup, email/password sign-in, an assigned-quiz student dashboard, profile
-  details, and logout through the Identity API; organization signup remains a
-  placeholder. Student self-signup will be removed when organization signup is
-  implemented. The UI keeps tokens in memory pending the user-consented
+  lockfile. The modular responsive frontend initially offered temporary
+  student signup, email/password sign-in, an assigned-quiz student dashboard,
+  profile
+  details, and logout through the Identity API; 1.3 replaces public student
+  signup with organization onboarding. The UI keeps tokens in memory pending the user-consented
   session-extension flow. The identity API supports hashed, rotating refresh
   credentials so the future UI can extend an active one-hour session without
   asking for credentials again. The refresh-token table and updated Lambda are
@@ -377,21 +478,116 @@ candidate boundaries and design gates in
   question-bank tools, and a student roster selector; teacher profiles
   support gender-based greetings with a neutral fallback. The access token
   remains in memory while the rotating refresh token is kept in per-tab
-  `sessionStorage` to restore the session after reload. Student signup now
-  signs in automatically; API errors are mapped to safe, user-friendly messages.
-- **1.3 - Proposed:** Organization setup with one product `admin`,
-  organization-scoped `org_admin`/`org_manager` roles and login, plus
-  group-based quiz assignment; spreadsheet question import; question tags and
-  pattern search in the existing-question browser and quiz builder; and
-  Dockerized services. Supporting work includes secure onboarding/admin bootstrap,
-  service-to-service security, and stronger release checks. CSV versus native
-  Excel format and the identity-provider choice remain design decisions. The
-  roadmap records current 1.2 behavior and migration notes for existing
-  accounts, quizzes, and individual assignments.
+  `sessionStorage` to restore the session after reload. API errors are mapped
+  to safe, user-friendly messages.
+- **1.3 - In progress:** Organization setup and scoped roles, student groups
+  and group-based assignment, optional CSV question import, and question
+  tagging/search are implemented. Docker migration is the only remaining 1.3
+  implementation. Supporting operations are not tracked as remaining 1.3
+  work. Organization-domain ownership verification is deferred to future
+  work. The existing Identity service remains the authentication boundary;
+  provider migration is not a current 1.3 requirement.
+  Lambda-compatible Dockerfiles, local Compose, Terraform ECR/image-Lambda
+  support, and CI build/scan/deploy workflows are implemented. Terraform now
+  provisions only image-based Lambdas, not ZIP handler placeholders. The
+  Dockerfiles now update Amazon Linux packages from the latest AL2023 release
+  and remove the
+  bundled npm build tool after installing production dependencies; CI image
+  vulnerability validation now passes. CI and deploy builds disable BuildKit
+  provenance/SBOM attestations and load single-platform images for Lambda
+  compatibility. The first AWS attempt was rejected for an unsupported image
+  manifest. Deployment, health, image rollback, and quiz-flow verification
+  remain pending.
+  The frontend/backend API and dead-code audit removed browser-unused legacy
+  endpoints, orphaned handlers, an unused repository lookup and UI role helpers,
+  and unreferenced starter assets; health checks and service-to-service routes
+  remain.
+  The 1.3 role model gives the product `admin` platform-wide setup authority,
+  `org_admin` full authority inside one organization, `org_manager` teacher/
+  student account management, `teacher` question/quiz management, and `student`
+  test-taking/result access.
+  The product-admin frontend dashboard is now scaffolded with organization setup,
+  organization management, and organization-admin provisioning cards. The
+  backend now supports product-admin organization CRUD and organization-admin
+  create/list/update/delete operations. The frontend connects these APIs through
+  inline organization and organization-admin panels.
+  Dedicated organization-admin and organization-manager dashboards are also
+  available with role-specific account management. Organization admins can
+  list, create, edit, reset passwords for, and delete organization-manager,
+  teacher, and student accounts within their organization. Organization
+  managers can list, create, edit, reset passwords for, and delete teacher and
+  student accounts, but cannot manage organization admins or managers.
+  The organization-admin dashboard's organization profile panel displays the
+  organization ID, locked email domain, and status; org admins can update the
+  organization name only.
+  The homepage now supports self-service organization signup, which atomically
+  creates the organization, reserves its unique domain, and creates the
+  registrant as the first org admin. Public student signup is disabled, while
+  existing students can still sign in and organization admins can provision
+  student accounts. Domain ownership verification is deferred to future work.
+  Organization admins and managers create students without submitting an
+  organization ID; the API derives it from the
+  authenticated account, while product-admin requests still require an ID.
+  Administrator- and manager-provisioned accounts must change their temporary
+  password at first sign-in. That token is blocked from application APIs until
+  the change succeeds; admin-initiated password resets enforce the same
+  next-login requirement. Self-service password recovery remains an unverified
+  flow.
+  Frontend pages display “Institute Quiz - Application Version 1.3” in the
+  bottom-right corner.
+  The Product Admin can search organizations by name or ID, page through five
+  results at a time, and search for an organization when provisioning admins.
+  CI runs lint checks for all four backend services; the Identity service lint
+  failure in the organization-create route has been fixed.
+  Non-forced `npm audit fix` updates were applied to all four service lockfiles;
+  all service tests and lint pass. Production dependency audits report no
+  vulnerabilities. Full audits still report two moderate dev-only findings
+  through `nodemon`/`minimatch`; clearing them requires a forced `nodemon`
+  downgrade that was not applied.
+  Organization admins, managers, and teachers can create organization-scoped
+  student groups and manage membership. Managers and organization admins can
+  rename groups; only organization admins can delete them. Teachers can assign
+  quizzes to groups, creating assignments for current registered members.
+  Membership additions affect later group assignments only; removals and group
+  deletion do not revoke existing student assignments. Identity and Quiz route/
+  repository tests plus UI tests, lint, and build pass for this feature.
+  Quiz question edits now persist a versioned target snapshot and reconcile
+  assignment updates idempotently. If a partial failure occurs, an authorized
+  quiz manager can retry synchronization with an empty
+  `PATCH /quiz/{quizId}`; starting a stale assignment repairs it before
+  returning the questions.
+  Organizations now have unique locked email domains; account-provisioning
+  forms collect only the local part and Identity enforces the full domain.
+  Question, quiz, assignment, and submission access is organization-scoped.
+  Existing account emails are preserved. The current environment's unlinked
+  records were removed and users recreated with organization links, so legacy
+  mapping is not needed there; unscoped records in older backups remain
+  unavailable to organization roles unless explicitly migrated. Focused
+  service tests and all four service lint suites pass; UI lint, tests, and
+  production build also pass. Group-based quiz assignment is a separate
+  workstream from organization-role setup and is implemented. Question tagging
+  and search are available in the question bank and quiz question pickers.
+  Tags are optional and hidden until teachers open a question's tagging panel;
+  creators and organization admins can remove them, and teachers can filter by
+  any/all selected tags or search question text. Product admins cannot access
+  question management or tags. Quiz creation retains its quiz-details-first
+  flow. CSV upload is optional: teachers can continue to the question bank
+  without a file, or download a template and import validated questions before
+  selection. CSV validation reports row-level errors, and batch imports are
+  all-or-nothing. Duplicate text within a CSV is rejected; matching questions
+  already in the bank are not currently deduplicated.
 - **1.4 - Proposed:** Cross-cloud submission evaluation and student feedback
   using four Azure NestJS services, Azure Blob, and Kafka; raw submissions and
   feedback remain AWS-owned. A student-facing AWS GET service will sit behind
   the common gateway. The design uses four distinct asymmetric key pairs.
+  Also targeted are live email-availability feedback during student/teacher
+  provisioning and live password-match feedback on the first-login password
+  form, plus clearer selected-versus-new subject behavior when adding a
+  question and a unified search interface for selecting students and groups
+  when assigning quizzes. Browser Back/Forward navigation across frontend
+  screens, including mobile device Back behavior, is also tracked as a 1.4 UI
+  enhancement. Details and backend authorization requirements are tracked in
+  the roadmap.
 - **1.5+ - Optional learning tracks:** Python/RAG, AI-assisted question review
   and feedback, and bounded ECS/Kubernetes experiments. Bulk account
   provisioning and exceptional post-deadline attempts are deferred.

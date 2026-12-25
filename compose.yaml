@@ -1,0 +1,129 @@
+name: iq-a
+
+x-service-base: &service-base
+  init: true
+  restart: unless-stopped
+  entrypoint: ["node"]
+  command: ["local-server.js"]
+  environment: &service-environment
+    AWS_REGION: ${AWS_REGION:?Set AWS_REGION in compose.env}
+    AWS_PROFILE: ${AWS_PROFILE:-default}
+    AWS_CONFIG_FILE: /root/.aws/config
+    AWS_SHARED_CREDENTIALS_FILE: /root/.aws/credentials
+    AWS_SDK_LOAD_CONFIG: "1"
+    JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in compose.env}
+    INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in compose.env}
+  volumes:
+    - type: bind
+      source: ${AWS_CONFIG_DIR:?Set AWS_CONFIG_DIR to your host .aws directory}
+      target: /root/.aws
+      read_only: true
+      bind:
+        create_host_path: false
+
+services:
+  identity:
+    <<: *service-base
+    image: iq-a/identity-service:local
+    build:
+      context: ./services/identity-service
+    environment:
+      <<: *service-environment
+      PORT: "4001"
+      USERS_TABLE: ${USERS_TABLE:?Set USERS_TABLE in compose.env}
+      REFRESH_TOKENS_TABLE: ${REFRESH_TOKENS_TABLE:?Set REFRESH_TOKENS_TABLE in compose.env}
+      ORGANIZATIONS_TABLE: ${ORGANIZATIONS_TABLE:?Set ORGANIZATIONS_TABLE in compose.env}
+      ORGANIZATION_GROUPS_TABLE: ${ORGANIZATION_GROUPS_TABLE:?Set ORGANIZATION_GROUPS_TABLE in compose.env}
+    ports:
+      - "127.0.0.1:4001:4001"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4001/health').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  question:
+    <<: *service-base
+    image: iq-a/question-service:local
+    build:
+      context: ./services/question-service
+    environment:
+      <<: *service-environment
+      PORT: "4002"
+      QUESTIONS_TABLE: ${QUESTIONS_TABLE:?Set QUESTIONS_TABLE in compose.env}
+    ports:
+      - "127.0.0.1:4002:4002"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4002/health').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  quiz:
+    <<: *service-base
+    image: iq-a/quiz-service:local
+    build:
+      context: ./services/quiz-service
+    environment:
+      <<: *service-environment
+      PORT: "4003"
+      QUIZ_SESSIONS_TABLE: ${QUIZ_SESSIONS_TABLE:?Set QUIZ_SESSIONS_TABLE in compose.env}
+      QUIZ_ASSIGNMENTS_TABLE: ${QUIZ_ASSIGNMENTS_TABLE:?Set QUIZ_ASSIGNMENTS_TABLE in compose.env}
+      IDENTITY_SERVICE_URL: http://identity:4001
+      QUESTION_SERVICE_URL: http://question:4002
+    depends_on:
+      identity:
+        condition: service_healthy
+      question:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:4003:4003"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4003/health').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  submission:
+    <<: *service-base
+    image: iq-a/submission-service:local
+    build:
+      context: ./services/submission-service
+    environment:
+      <<: *service-environment
+      PORT: "4004"
+      SUBMISSIONS_TABLE: ${SUBMISSIONS_TABLE:?Set SUBMISSIONS_TABLE in compose.env}
+      QUESTION_SERVICE_URL: http://question:4002
+      QUIZ_SERVICE_URL: http://quiz:4003
+    depends_on:
+      question:
+        condition: service_healthy
+      quiz:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:4004:4004"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4004/health').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s

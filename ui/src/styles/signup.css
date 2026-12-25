@@ -39,6 +39,11 @@
   gap: 18px;
 }
 
+.signup-options-single {
+  max-width: 440px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .signup-option {
   min-height: 310px;
   display: flex;
@@ -196,7 +201,8 @@
   font-weight: 650;
 }
 
-.form-field input {
+.form-field input,
+.form-field select {
   width: 100%;
   min-height: 48px;
   padding: 0 13px;
@@ -208,7 +214,8 @@
   font-size: 14px;
 }
 
-.form-field input:focus-visible {
+.form-field input:focus-visible,
+.form-field select:focus-visible {
   border-color: var(--focus);
   outline: 3px solid rgb(220 104 77 / 18%);
 }

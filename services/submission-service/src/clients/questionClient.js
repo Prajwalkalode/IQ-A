@@ -17,7 +17,7 @@ async function questionServiceUrl(path) {
 	return `${baseUrl}${path}`;
 }
 
-async function getAnswers(ids) {
+async function getAnswers(ids, organizationId) {
 	if (!process.env.INTERNAL_API_KEY) {
 		throw new QuestionServiceError('INTERNAL_API_KEY is not configured');
 	}
@@ -30,7 +30,12 @@ async function getAnswers(ids) {
 				'x-internal-key': process.env.INTERNAL_API_KEY,
 				'content-type': 'application/json',
 			},
-			body: JSON.stringify({ ids }),
+			body: JSON.stringify({
+				ids,
+				...(organizationId
+					? { organizationId }
+					: { scope: 'global' }),
+			}),
 			signal: AbortSignal.timeout(5000),
 		});
 	} catch (error) {
