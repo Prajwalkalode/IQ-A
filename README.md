@@ -44,7 +44,9 @@ terraform destroy -var="container_image_tag=$imageTag"
 
 This destroys the application stack, including its tables and data, UI bucket,
 and CloudFront distribution. It does not delete the separate Terraform state
-bucket or the external DynamoDB backup bucket.
+bucket or the external DynamoDB backup bucket. This command operates on the
+AWS root only; use the GitHub Actions destroy workflow to remove the full
+AWS-and-Azure stack.
 
 The AWS root configuration defaults `project_name` to `quiz-app` and
 `environment` to `dev`; the AWS region is `ap-south-1`.
@@ -127,10 +129,16 @@ Static AWS access keys are long-lived credentials. Keep the deployment user
 dedicated to this repository and rotate its keys periodically.
 
 The manually triggered `.github/workflows/destroy-project.yml` workflow
-requires selecting `destroy` to confirm removal. It deletes the project
-infrastructure, including ECR images, DynamoDB tables and their data, but
-leaves the separate Terraform state bucket in place. Configure the GitHub `destroy`
-environment with any desired branch restrictions or approval requirements.
+requires selecting `destroy` to confirm removal. After confirming credentials
+and optionally backing up DynamoDB data, it destroys resources in order:
+frontend, Azure Blob storage, then the remaining AWS infrastructure. A failed
+stage prevents the next stage from running. The Azure stage deletes the
+Terraform-managed storage account and container, including answer-key blobs;
+the pre-created Azure resource group is retained. The optional backup covers
+DynamoDB only, not Azure blobs. The separate Terraform state and external
+DynamoDB backup buckets are retained. Make `AZURE_CREDENTIALS` available to
+the GitHub `destroy` environment, and configure that environment with any
+desired branch restrictions or approval requirements.
 
 ## Local Docker Compose
 
@@ -660,9 +668,12 @@ candidate boundaries and design gates in
   answer keys; quiz-session stream events enqueue them to SQS for asynchronous
   Azure Blob upload using SSM-managed configuration. Encrypted payloads are no
   longer stored in DynamoDB. The deployment pipeline now gates AWS,
-  Azure Blob, and frontend deployment as sequential stages. Live Azure apply
-  and delivery verification, plus the separate cross-cloud submission
-  evaluation and feedback flow, remain pending; raw submissions and feedback
+  Azure Blob, and frontend deployment as sequential stages. Azure infrastructure
+  deployment is verified; end-to-end answer-key delivery and the separate
+  cross-cloud submission evaluation and feedback flow remain pending. The
+  confirmed destroy workflow removes frontend, Azure Blob storage, and then
+  remaining AWS resources in order; it retains the manually managed Azure
+  resource group and does not back up Azure blobs. Raw submissions and feedback
   stay AWS-owned. Quiz-service lint and all 32 Quiz tests, including answer-key
   queue handling, pass. See the roadmap for details.
 - **1.5+ - Optional learning tracks:** Python/RAG, AI-assisted question review

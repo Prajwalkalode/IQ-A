@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm_destroy:
-        description: Select "destroy" to permanently delete project infrastructure and DynamoDB data.
+        description: Select "destroy" to permanently delete project infrastructure, DynamoDB data, and Azure answer-key blobs.
         required: true
         type: choice
         options:
@@ -12,7 +12,7 @@ on:
           - 'destroy'
         default: 'cancel'
       preserve_data:
-        description: Back up all DynamoDB data to the external S3 bucket before destroying infrastructure.
+        description: Back up DynamoDB data to the external S3 bucket before destroying infrastructure. Azure blobs are not backed up.
         required: true
         type: boolean
         default: false
@@ -33,15 +33,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  destroy:
-    name: Destroy project infrastructure
+  prepare_destroy:
+    name: Confirm destruction and preserve data
     runs-on: ubuntu-latest
     environment: destroy
     timeout-minutes: 60
     env:
       AWS_REGION: ap-south-1
       DYNAMODB_BACKUP_BUCKET: ${{ vars.DYNAMODB_BACKUP_BUCKET || secrets.DYNAMODB_BACKUP_BUCKET }}
-      CONTAINER_IMAGE_TAG: sha-${{ github.sha }}-${{ github.run_number }}-${{ github.run_attempt }}
     steps:
       - name: Require explicit confirmation
         env:
@@ -67,7 +66,27 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ap-south-1
 
-      - name: Initialize Terraform
+      - name: Verify AWS identity
+        run: aws sts get-caller-identity > /dev/null
+
+      - name: Validate Azure credentials before destruction
+        env:
+          AZURE_CREDENTIALS_JSON: ${{ secrets.AZURE_CREDENTIALS }}
+        run: |
+          set -euo pipefail
+
+          jq --exit-status '
+            . as $credentials
+            | ["clientId", "clientSecret", "subscriptionId", "tenantId"]
+            | all(.[]; . as $key | ($credentials[$key] | type == "string" and length > 0))
+          ' <<< "$AZURE_CREDENTIALS_JSON" > /dev/null
+
+      - name: Verify Azure authentication before destruction
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Initialize AWS Terraform state
         working-directory: terraform/aws
         run: terraform init -input=false -lockfile=readonly
 
@@ -134,7 +153,36 @@ jobs:
           SNAPSHOT_ID: ${{ steps.snapshot.outputs.snapshot_id }}
         run: python .github/scripts/dynamodb_data.py preserve --snapshot-id "$SNAPSHOT_ID" --writes-paused
 
-      - name: Disable CloudFront before destroying the UI
+  destroy_frontend:
+    name: Destroy frontend
+    needs: prepare_destroy
+    runs-on: ubuntu-latest
+    environment: destroy
+    timeout-minutes: 60
+    env:
+      AWS_REGION: ap-south-1
+      CONTAINER_IMAGE_TAG: sha-${{ github.sha }}-${{ github.run_number }}-${{ github.run_attempt }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.11.4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ap-south-1
+
+      - name: Initialize AWS Terraform state
+        working-directory: terraform/aws
+        run: terraform init -input=false -lockfile=readonly
+
+      - name: Disable CloudFront before destroying the frontend
         run: |
           set -euo pipefail
 
@@ -149,10 +197,123 @@ jobs:
             aws cloudfront wait distribution-deployed --id "$distribution_id"
           fi
 
-      - name: Plan infrastructure destruction
+      - name: Plan frontend destruction
         working-directory: terraform/aws
-        run: terraform plan -destroy -input=false -var="container_image_tag=$CONTAINER_IMAGE_TAG" -out="$RUNNER_TEMP/terraform-destroy.tfplan"
+        run: |
+          terraform plan -destroy \
+            -input=false \
+            -lock-timeout=5m \
+            -var="container_image_tag=$CONTAINER_IMAGE_TAG" \
+            -target=aws_cloudfront_distribution.ui \
+            -target=aws_cloudfront_origin_access_control.ui \
+            -target=aws_s3_bucket_policy.ui_cloudfront_read \
+            -target=aws_s3_bucket_server_side_encryption_configuration.ui \
+            -target=aws_s3_bucket_public_access_block.ui \
+            -target=aws_s3_bucket_ownership_controls.ui \
+            -target=aws_s3_bucket.ui \
+            -out="$RUNNER_TEMP/frontend-destroy.tfplan"
 
-      - name: Destroy infrastructure
+      - name: Destroy frontend
         working-directory: terraform/aws
-        run: terraform apply -input=false "$RUNNER_TEMP/terraform-destroy.tfplan"
+        run: terraform apply -input=false "$RUNNER_TEMP/frontend-destroy.tfplan"
+
+  destroy_azure:
+    name: Destroy Azure Blob storage
+    needs: destroy_frontend
+    runs-on: ubuntu-latest
+    environment: destroy
+    timeout-minutes: 60
+    env:
+      AWS_REGION: ap-south-1
+      TF_VAR_location: ${{ vars.AZURE_LOCATION || 'centralindia' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.11.4
+
+      - name: Configure AWS credentials for Terraform state
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ap-south-1
+
+      - name: Authenticate to Azure
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Export Azure credentials for Terraform
+        env:
+          AZURE_CREDENTIALS_JSON: ${{ secrets.AZURE_CREDENTIALS }}
+        run: |
+          set -euo pipefail
+
+          client_id="$(jq -er '.clientId | select(type == "string" and length > 0)' <<< "$AZURE_CREDENTIALS_JSON")"
+          client_secret="$(jq -er '.clientSecret | select(type == "string" and length > 0)' <<< "$AZURE_CREDENTIALS_JSON")"
+          subscription_id="$(jq -er '.subscriptionId | select(type == "string" and length > 0)' <<< "$AZURE_CREDENTIALS_JSON")"
+          tenant_id="$(jq -er '.tenantId | select(type == "string" and length > 0)' <<< "$AZURE_CREDENTIALS_JSON")"
+
+          echo "::add-mask::$client_id"
+          echo "::add-mask::$client_secret"
+          echo "::add-mask::$subscription_id"
+          echo "::add-mask::$tenant_id"
+          {
+            echo "ARM_CLIENT_ID=$client_id"
+            echo "ARM_CLIENT_SECRET=$client_secret"
+            echo "ARM_SUBSCRIPTION_ID=$subscription_id"
+            echo "ARM_TENANT_ID=$tenant_id"
+          } >> "$GITHUB_ENV"
+
+      - name: Initialize Azure Terraform state
+        working-directory: terraform/azure
+        run: terraform init -input=false -lockfile=readonly
+
+      - name: Plan Azure infrastructure destruction
+        working-directory: terraform/azure
+        run: terraform plan -destroy -input=false -lock-timeout=5m -out="$RUNNER_TEMP/azure-destroy.tfplan"
+
+      - name: Destroy Azure Blob storage
+        working-directory: terraform/azure
+        run: terraform apply -input=false "$RUNNER_TEMP/azure-destroy.tfplan"
+
+  destroy_aws:
+    name: Destroy remaining AWS infrastructure
+    needs: destroy_azure
+    runs-on: ubuntu-latest
+    environment: destroy
+    timeout-minutes: 60
+    env:
+      AWS_REGION: ap-south-1
+      CONTAINER_IMAGE_TAG: sha-${{ github.sha }}-${{ github.run_number }}-${{ github.run_attempt }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.11.4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ap-south-1
+
+      - name: Initialize AWS Terraform state
+        working-directory: terraform/aws
+        run: terraform init -input=false -lockfile=readonly
+
+      - name: Plan remaining AWS infrastructure destruction
+        working-directory: terraform/aws
+        run: terraform plan -destroy -input=false -lock-timeout=5m -var="container_image_tag=$CONTAINER_IMAGE_TAG" -out="$RUNNER_TEMP/aws-destroy.tfplan"
+
+      - name: Destroy remaining AWS infrastructure
+        working-directory: terraform/aws
+        run: terraform apply -input=false "$RUNNER_TEMP/aws-destroy.tfplan"

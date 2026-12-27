@@ -655,7 +655,7 @@ assignment remain separate workstreams.
 
 ## 1.4 - Cross-cloud quiz evaluation and feedback
 
-**Status: Frontend improvements, Azure Blob infrastructure-as-code, and the initial encrypted answer-key delivery path are implemented; live Azure deployment and cross-cloud evaluation/feedback remain pending**
+**Status: Frontend improvements, Azure Blob infrastructure, and the initial encrypted answer-key delivery path are implemented; end-to-end answer-key delivery and cross-cloud evaluation/feedback remain pending**
 
 The target flow moves answer evaluation and feedback generation out of the
 AWS Submission service. The Submission service still does not evaluate answers
@@ -750,15 +750,21 @@ or reuse a key for both encryption and signing.
   SAS and stores it in AWS SSM. The AWS deployment stage syncs the GitHub
   Actions signing private key, passphrase, and Azure public encryption key to
   their SSM SecureStrings. Quiz Lambda decryption is restricted to configured
-  SSM parameters and SSM-mediated KMS use. Infrastructure validation passes;
-  live Azure apply and delivery verification remain pending.
+  SSM parameters and SSM-mediated KMS use. Infrastructure validation and live
+  Azure deployment pass; end-to-end answer-key delivery verification remains
+  pending.
 - [x] Order deployment as validation -> AWS infrastructure/services -> Azure
   Blob infrastructure -> frontend, with each stage waiting for the previous
   stage to succeed. Validate the Azure Terraform configuration in CI.
+- [x] Split the confirmed destruction workflow into dependent stages ordered
+  frontend -> Azure Blob -> remaining AWS infrastructure. Create any requested
+  DynamoDB backup before the first deletion. The workflow removes Azure
+  answer-key blobs but retains the pre-created resource group, Terraform state,
+  and external backup buckets; Azure blobs are not included in the DynamoDB
+  backup.
 - [x] Disable broad AzureRM resource-provider auto-registration because the
   pipeline service principal cannot register unrelated subscription providers.
-  `Microsoft.Storage` must be registered before Azure apply; the deployment
-  stage still needs live verification.
+  `Microsoft.Storage` must be registered before Azure apply.
 - [x] Use the manually created `quiz-app-dev-answer-keys` resource group as a
   Terraform data source instead of asking the service principal to create it.
   The principal still needs Contributor access scoped to that group.
