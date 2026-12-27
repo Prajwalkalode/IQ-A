@@ -2,8 +2,11 @@ import { useState } from 'react'
 import { checkRegisteredEmail, resetUserPassword } from '../api/identityApi'
 import { getUserFacingMessage } from '../api/userFacingErrors'
 import LoadingSpinner from '../components/LoadingSpinner'
+import PasswordConfirmationFeedback from '../components/PasswordConfirmationFeedback'
+import PasswordInput from '../components/PasswordInput'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
+import { getPasswordConfirmationStatus } from '../utils/passwordConfirmation'
 import '../styles/landing.css'
 import '../styles/signup.css'
 
@@ -15,6 +18,7 @@ function ForgotPasswordPage({ onBack, onLogin }) {
   const [errorMessage, setErrorMessage] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const confirmationStatus = getPasswordConfirmationStatus(password, confirmPassword)
 
   const checkEmail = async (event) => {
     event.preventDefault()
@@ -44,7 +48,7 @@ function ForgotPasswordPage({ onBack, onLogin }) {
       setErrorMessage('Password must be at least 8 characters.')
       return
     }
-    if (password !== confirmPassword) {
+    if (confirmationStatus === 'mismatch') {
       setErrorMessage('Passwords do not match.')
       return
     }
@@ -100,10 +104,10 @@ function ForgotPasswordPage({ onBack, onLogin }) {
               <p className="signup-status" role="status">{successMessage}</p>
               <label className="form-field">
                 <span>New password</span>
-                <input
+                <PasswordInput
+                  aria-label="New password"
                   autoComplete="new-password"
                   name="password"
-                  type="password"
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                   minLength={8}
@@ -112,18 +116,27 @@ function ForgotPasswordPage({ onBack, onLogin }) {
               </label>
               <label className="form-field">
                 <span>Confirm new password</span>
-                <input
+                <PasswordInput
+                  aria-label="Confirm new password"
                   autoComplete="new-password"
                   name="confirmPassword"
-                  type="password"
                   value={confirmPassword}
                   onChange={(event) => setConfirmPassword(event.target.value)}
                   minLength={8}
                   required
+                  aria-describedby="forgot-password-confirmation"
                 />
               </label>
+              <PasswordConfirmationFeedback
+                id="forgot-password-confirmation"
+                status={confirmationStatus}
+              />
               {errorMessage ? <p className="form-error" role="alert">{errorMessage}</p> : null}
-              <button className="button button-primary button-large form-submit" type="submit" disabled={isSubmitting}>
+              <button
+                className="button button-primary button-large form-submit"
+                type="submit"
+                disabled={isSubmitting || confirmationStatus === 'mismatch'}
+              >
                 {isSubmitting ? <LoadingSpinner label="Updating password…" /> : 'Update password'}
               </button>
             </form>

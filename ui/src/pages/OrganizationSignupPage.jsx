@@ -4,8 +4,11 @@ import { getUserFacingMessage, UserFacingError } from '../api/userFacingErrors'
 import CheckIcon from '../components/CheckIcon'
 import LoadingSpinner from '../components/LoadingSpinner'
 import OrganizationEmailField from '../components/OrganizationEmailField'
+import PasswordConfirmationFeedback from '../components/PasswordConfirmationFeedback'
+import PasswordInput from '../components/PasswordInput'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
+import { getPasswordConfirmationStatus } from '../utils/passwordConfirmation'
 import '../styles/landing.css'
 import '../styles/signup.css'
 
@@ -16,13 +19,19 @@ function OrganizationSignupPage({ onBack, onHome, onLogin, onAuthenticated }) {
   const [adminName, setAdminName] = useState('')
   const [emailLocalPart, setEmailLocalPart] = useState('')
   const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [accountCreated, setAccountCreated] = useState(false)
+  const confirmationStatus = getPasswordConfirmationStatus(password, confirmPassword)
 
   const handleSubmit = async (event) => {
     event.preventDefault()
     setErrorMessage('')
+    if (confirmationStatus === 'mismatch') {
+      setErrorMessage('Passwords do not match.')
+      return
+    }
     setIsSubmitting(true)
     let registrationSucceeded = false
     try {
@@ -36,10 +45,12 @@ function OrganizationSignupPage({ onBack, onHome, onLogin, onAuthenticated }) {
       })
       registrationSucceeded = true
       setPassword('')
+      setConfirmPassword('')
       await onAuthenticated(user)
     } catch (error) {
       if (registrationSucceeded || (error instanceof UserFacingError && error.accountCreated)) {
         setPassword('')
+        setConfirmPassword('')
         setAccountCreated(true)
       } else {
         setErrorMessage(
@@ -148,9 +159,9 @@ function OrganizationSignupPage({ onBack, onHome, onLogin, onAuthenticated }) {
 
                 <label className="form-field">
                   <span>Password</span>
-                  <input
+                  <PasswordInput
+                    aria-label="Password"
                     autoComplete="new-password"
-                    type="password"
                     minLength={8}
                     maxLength={128}
                     value={password}
@@ -158,6 +169,23 @@ function OrganizationSignupPage({ onBack, onHome, onLogin, onAuthenticated }) {
                     required
                   />
                 </label>
+                <label className="form-field">
+                  <span>Confirm password</span>
+                  <PasswordInput
+                    aria-label="Confirm password"
+                    autoComplete="new-password"
+                    minLength={8}
+                    maxLength={128}
+                    value={confirmPassword}
+                    onChange={(event) => setConfirmPassword(event.target.value)}
+                    required
+                    aria-describedby="organization-password-confirmation"
+                  />
+                </label>
+                <PasswordConfirmationFeedback
+                  id="organization-password-confirmation"
+                  status={confirmationStatus}
+                />
 
                 {errorMessage ? (
                   <p className="form-error" role="alert">
@@ -168,7 +196,7 @@ function OrganizationSignupPage({ onBack, onHome, onLogin, onAuthenticated }) {
                 <button
                   className="button button-primary button-large form-submit"
                   type="submit"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || confirmationStatus === 'mismatch'}
                 >
                   {isSubmitting ? (
                     <LoadingSpinner label="Creating organization and signing you in…" />

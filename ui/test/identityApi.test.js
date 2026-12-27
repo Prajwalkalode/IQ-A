@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { apiConfig } from '../src/config.js'
 import {
+  checkOrganizationAccountEmail,
   checkRegisteredEmail,
   changeOwnPassword,
   authenticateUser,
@@ -520,6 +521,29 @@ describe('identity API', () => {
           await deleteOrganizationAccount('org-admin-token', 'student', 'student@nims.com'),
           { message: 'Organization account deleted' },
         )
+      })
+  })
+
+  it('checks organization account email availability with the scoped identity API', async () => {
+    await withMockedApi(async (url, options) => {
+      const requestUrl = new URL(url)
+      assert.equal(
+        requestUrl.pathname,
+        '/auth/organization/accounts/teacher/email-availability',
+      )
+      assert.equal(requestUrl.searchParams.get('email'), 'new.teacher+nims@example.edu')
+      assert.equal(options.method || 'GET', 'GET')
+      assert.equal(options.headers.Authorization, 'Bearer org-admin-token')
+      return createResponse(200, { available: true })
+    }, async () => {
+      assert.equal(
+        await checkOrganizationAccountEmail(
+          'org-admin-token',
+          'teacher',
+          'new.teacher+nims@example.edu',
+        ),
+        true,
+      )
     })
   })
 })

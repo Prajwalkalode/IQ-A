@@ -246,6 +246,23 @@
   line-height: 1.5;
 }
 
+.form-field > .organization-email-availability.is-available {
+  color: #315a3f;
+}
+
+.form-field > .organization-email-availability.is-invalid,
+.form-field > .organization-email-availability.is-taken,
+.form-field > .organization-email-availability.is-error {
+  color: #a83e2a;
+}
+
+.form-field > .organization-email-availability.is-invalid,
+.form-field > .organization-email-availability.is-taken,
+.form-field > .organization-email-availability.is-error,
+.form-field > .password-confirmation-status.is-mismatch {
+  color: #a83e2a;
+}
+
 .dashboard-welcome {
   display: flex;
   align-items: flex-end;

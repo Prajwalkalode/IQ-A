@@ -2,8 +2,11 @@ import { useState } from 'react'
 import { changeOwnPassword } from '../api/identityApi'
 import { getUserFacingMessage } from '../api/userFacingErrors'
 import LoadingSpinner from '../components/LoadingSpinner'
+import PasswordConfirmationFeedback from '../components/PasswordConfirmationFeedback'
+import PasswordInput from '../components/PasswordInput'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
+import { getPasswordConfirmationStatus } from '../utils/passwordConfirmation'
 import '../styles/landing.css'
 import '../styles/signup.css'
 
@@ -13,11 +16,12 @@ function FirstLoginPasswordPage({ token, onLogout, onPasswordChanged }) {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const confirmationStatus = getPasswordConfirmationStatus(newPassword, confirmPassword)
 
   const handleSubmit = async (event) => {
     event.preventDefault()
     setErrorMessage('')
-    if (newPassword !== confirmPassword) {
+    if (confirmationStatus === 'mismatch') {
       setErrorMessage('New passwords do not match.')
       return
     }
@@ -56,9 +60,9 @@ function FirstLoginPasswordPage({ token, onLogout, onPasswordChanged }) {
           <form className="signup-form" onSubmit={handleSubmit}>
             <label className="form-field">
               <span>Temporary password</span>
-              <input
+              <PasswordInput
+                aria-label="Temporary password"
                 autoComplete="current-password"
-                type="password"
                 value={currentPassword}
                 onChange={(event) => setCurrentPassword(event.target.value)}
                 required
@@ -66,9 +70,9 @@ function FirstLoginPasswordPage({ token, onLogout, onPasswordChanged }) {
             </label>
             <label className="form-field">
               <span>New password</span>
-              <input
+              <PasswordInput
+                aria-label="New password"
                 autoComplete="new-password"
-                type="password"
                 minLength={8}
                 maxLength={128}
                 value={newPassword}
@@ -78,21 +82,23 @@ function FirstLoginPasswordPage({ token, onLogout, onPasswordChanged }) {
             </label>
             <label className="form-field">
               <span>Confirm new password</span>
-              <input
+              <PasswordInput
+                aria-label="Confirm new password"
                 autoComplete="new-password"
-                type="password"
                 minLength={8}
                 maxLength={128}
                 value={confirmPassword}
                 onChange={(event) => setConfirmPassword(event.target.value)}
                 required
+                aria-describedby="password-confirmation-status"
               />
             </label>
+            <PasswordConfirmationFeedback status={confirmationStatus} />
             {errorMessage ? <p className="form-error" role="alert">{errorMessage}</p> : null}
             <button
               className="button button-primary button-large form-submit"
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || confirmationStatus === 'mismatch'}
             >
               {isSubmitting ? <LoadingSpinner label="Updating password…" /> : 'Set new password'}
             </button>

@@ -203,6 +203,17 @@
   font-weight: 700;
 }
 
+.quiz-recipient-results {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.quiz-recipient-results .quiz-group-selection {
+  min-height: 100%;
+}
+
 .quiz-management-panel .quiz-selection-count {
   margin-top: -8px;
 }
@@ -263,6 +274,10 @@
 
 @media (max-width: 560px) {
   .organization-group-create-form {
+    grid-template-columns: 1fr;
+  }
+
+  .quiz-recipient-results {
     grid-template-columns: 1fr;
   }
 }

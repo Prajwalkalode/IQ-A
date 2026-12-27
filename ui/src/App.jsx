@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import {
   authenticateStoredUser,
@@ -23,6 +23,7 @@ import TeacherDashboardPage from './pages/TeacherDashboardPage'
 import TeacherManageQuizPage from './pages/TeacherManageQuizPage'
 import TeacherQuizDetailsPage from './pages/TeacherQuizDetailsPage'
 import TeacherQuizQuestionsPage from './pages/TeacherQuizQuestionsPage'
+import { getAppPageFromHistoryState, withAppPageHistoryState } from './utils/appHistory'
 import { getInitialQuestionSelection } from './utils/quizDetails'
 
 function App() {
@@ -35,6 +36,8 @@ function App() {
     refreshToken,
     restoreNotice,
   } = useSelector((state) => state.app)
+  const currentPageRef = useRef(page)
+  const skipNextPagePushRef = useRef(false)
 
   useEffect(() => {
     if (!refreshToken) {
@@ -42,6 +45,46 @@ function App() {
     }
     dispatch(restoreStoredSession({ refreshToken }))
   }, [dispatch, refreshToken])
+
+  useEffect(() => {
+    const historyPage = getAppPageFromHistoryState(window.history.state)
+    if (historyPage && historyPage !== currentPageRef.current) {
+      skipNextPagePushRef.current = true
+      dispatch(setPage(historyPage))
+    } else {
+      window.history.replaceState(
+        withAppPageHistoryState(window.history.state, currentPageRef.current),
+        '',
+        window.location.href,
+      )
+    }
+
+    const handlePopState = (event) => {
+      const nextPage = getAppPageFromHistoryState(event.state)
+      if (!nextPage || nextPage === currentPageRef.current) {
+        return
+      }
+      skipNextPagePushRef.current = true
+      dispatch(setPage(nextPage))
+    }
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [dispatch])
+
+  useEffect(() => {
+    currentPageRef.current = page
+    if (skipNextPagePushRef.current) {
+      skipNextPagePushRef.current = false
+      return
+    }
+    if (getAppPageFromHistoryState(window.history.state) !== page) {
+      window.history.pushState(
+        withAppPageHistoryState(window.history.state, page),
+        '',
+        window.location.href,
+      )
+    }
+  }, [page])
 
   const handleLogout = async () => {
     if (!user) {

@@ -8,6 +8,7 @@ import {
 } from '../api/quizApi'
 import { getQuizSubmissions } from '../api/submissionApi'
 import { getUserFacingMessage } from '../api/userFacingErrors'
+import { filterAssignmentRecipients } from '../utils/assignmentRecipients'
 import AccountMenu from '../components/AccountMenu'
 import Brand from '../components/Brand'
 import LoadingSpinner from '../components/LoadingSpinner'
@@ -59,7 +60,7 @@ function TeacherManageQuizPage({
   const [questionError, setQuestionError] = useState('')
   const [selectedStudents, setSelectedStudents] = useState([])
   const [selectedGroups, setSelectedGroups] = useState([])
-  const [studentSearch, setStudentSearch] = useState('')
+  const [recipientSearch, setRecipientSearch] = useState('')
   const [savingQuizId, setSavingQuizId] = useState('')
   const [isSavingPanel, setIsSavingPanel] = useState(false)
   const [actionError, setActionError] = useState('')
@@ -231,17 +232,13 @@ function TeacherManageQuizPage({
     }
   }, [activeQuizId, activeQuizTopic, panel?.type, questionTagRetry, token])
 
-  const visibleStudents = useMemo(() => {
-    const search = studentSearch.trim().toLowerCase()
-    if (!search) {
-      return students
+  const { visibleStudents, visibleGroups } = useMemo(() => {
+    const recipients = filterAssignmentRecipients(students, groups, recipientSearch)
+    return {
+      visibleStudents: recipients.students,
+      visibleGroups: recipients.groups,
     }
-    return students.filter(
-      (student) =>
-        student.name.toLowerCase().includes(search) ||
-        student.email.toLowerCase().includes(search),
-    )
-  }, [studentSearch, students])
+  }, [groups, recipientSearch, students])
 
   const visibleQuizzes = useMemo(() => {
     const search = quizSearch.trim().toLowerCase()
@@ -300,7 +297,7 @@ function TeacherManageQuizPage({
     setPanel({ type: 'students', quizId: quiz.quizId })
     setSelectedStudents([])
     setSelectedGroups([])
-    setStudentSearch('')
+    setRecipientSearch('')
     setActionError('')
     setFeedback('')
   }
@@ -779,110 +776,136 @@ function TeacherManageQuizPage({
                         Assign individually, to one or more student groups, or both. Group assignments include
                         current members only; membership changes affect future assignments.
                       </p>
-                      <fieldset className="quiz-group-selection">
-                        <legend>Assign to groups</legend>
-                        {isLoadingGroups ? (
-                          <div className="existing-questions-loading" role="status">
-                            <LoadingSpinner label="Loading groups…" />
-                          </div>
-                        ) : null}
-                        {groupError ? (
-                          <p className="question-error" role="alert">{groupError}</p>
-                        ) : null}
-                        {!isLoadingGroups && !groupError && groups.length === 0 ? (
-                          <p className="existing-questions-empty" role="status">
-                            No student groups yet. Create one from Manage groups on your dashboard.
-                          </p>
-                        ) : null}
-                        {groups.map((group) => (
-                          <label className="quiz-roster-student" key={group.groupId}>
-                            <input
-                              type="checkbox"
-                              checked={selectedGroups.includes(group.groupId)}
-                              disabled={isSavingPanel}
-                              onChange={() =>
-                                setSelectedGroups((current) =>
-                                  current.includes(group.groupId)
-                                    ? current.filter((id) => id !== group.groupId)
-                                    : [...current, group.groupId],
-                                )
-                              }
-                            />
-                            <span>
-                              <strong>{group.name}</strong>
-                              <small>{group.memberCount} students</small>
-                            </span>
-                          </label>
-                        ))}
-                      </fieldset>
-                      {isLoadingStudents ? (
-                        <div className="existing-questions-loading" role="status">
-                          <LoadingSpinner label="Loading students…" />
-                        </div>
-                      ) : null}
-                      {studentError ? (
-                        <div className="question-feedback question-feedback-error" role="alert">
-                          <span>{studentError}</span>
-                          <button
-                            className="question-text-button"
-                            type="button"
-                            onClick={retryStudentList}
-                          >
-                            Try again
-                          </button>
-                        </div>
-                      ) : null}
-                      {!isLoadingStudents && !studentError && students.length === 0 ? (
-                        <p className="existing-questions-empty" role="status">
-                          No registered students are available to assign.
-                        </p>
-                      ) : null}
-                      {!isLoadingStudents && !studentError && students.length > 0 ? (
-                        <>
-                          <label className="question-field">
-                            <span>Find a student by name or email</span>
-                            <input
-                              type="search"
-                              value={studentSearch}
-                              onChange={(event) => setStudentSearch(event.target.value)}
-                            />
-                          </label>
-                          <div className="quiz-roster-toolbar">
-                            <span>{selectedStudents.length}/{MAX_ASSIGNED_STUDENTS} selected</span>
-                            <button
-                              className="question-text-button"
-                              type="button"
-                              onClick={toggleVisibleStudents}
-                            >
-                              {allVisibleStudentsSelected ? 'Clear visible students' : 'Select visible students'}
-                            </button>
-                          </div>
-                          <div className="quiz-roster-list">
-                            {visibleStudents.map((student) => {
-                              const isSelected = selectedStudents.includes(student.email)
-                              return (
-                                <label className="quiz-roster-student" key={student.email}>
+                      <label className="question-field">
+                        <span>Search students or groups</span>
+                        <input
+                          type="search"
+                          value={recipientSearch}
+                          onChange={(event) => setRecipientSearch(event.target.value)}
+                          aria-describedby="quiz-recipient-search-help"
+                        />
+                      </label>
+                      <p id="quiz-recipient-search-help" className="question-helper">
+                        Search students by name or email, or groups by name.
+                      </p>
+                      <div className="quiz-recipient-results">
+                        <fieldset className="quiz-group-selection">
+                          <legend>Groups ({selectedGroups.length} selected)</legend>
+                          {isLoadingGroups ? (
+                            <div className="existing-questions-loading" role="status">
+                              <LoadingSpinner label="Loading groups…" />
+                            </div>
+                          ) : null}
+                          {groupError ? (
+                            <p className="question-error" role="alert">{groupError}</p>
+                          ) : null}
+                          {!isLoadingGroups && !groupError && groups.length === 0 ? (
+                            <p className="existing-questions-empty" role="status">
+                              No student groups yet. Create one from Manage groups on your dashboard.
+                            </p>
+                          ) : null}
+                          {!isLoadingGroups && !groupError && groups.length > 0 && visibleGroups.length === 0 ? (
+                            <p className="existing-questions-empty" role="status">
+                              No groups match this search.
+                            </p>
+                          ) : null}
+                          {visibleGroups.length > 0 ? (
+                            <div className="quiz-roster-list">
+                              {visibleGroups.map((group) => (
+                                <label className="quiz-roster-student" key={group.groupId}>
                                   <input
                                     type="checkbox"
-                                    checked={isSelected}
-                                    disabled={
-                                      isSavingPanel ||
-                                      (!isSelected && selectedStudents.length >= MAX_ASSIGNED_STUDENTS)
+                                    checked={selectedGroups.includes(group.groupId)}
+                                    disabled={isSavingPanel}
+                                    onChange={() =>
+                                      setSelectedGroups((current) =>
+                                        current.includes(group.groupId)
+                                          ? current.filter((id) => id !== group.groupId)
+                                          : [...current, group.groupId],
+                                      )
                                     }
-                                    onChange={() => toggleStudent(student.email)}
                                   />
-                                  <span><strong>{student.name}</strong><small>{student.email}</small></span>
+                                  <span>
+                                    <strong>{group.name}</strong>
+                                    <small>{group.memberCount} students</small>
+                                  </span>
                                 </label>
-                              )
-                            })}
-                            {visibleStudents.length === 0 ? (
-                              <p className="existing-questions-empty" role="status">
-                                No students match that search.
-                              </p>
-                            ) : null}
-                          </div>
-                        </>
-                      ) : null}
+                              ))}
+                            </div>
+                          ) : null}
+                        </fieldset>
+                        <fieldset className="quiz-group-selection">
+                          <legend>Students ({selectedStudents.length} selected)</legend>
+                          {isLoadingStudents ? (
+                            <div className="existing-questions-loading" role="status">
+                              <LoadingSpinner label="Loading students…" />
+                            </div>
+                          ) : null}
+                          {studentError ? (
+                            <div className="question-feedback question-feedback-error" role="alert">
+                              <span>{studentError}</span>
+                              <button
+                                className="question-text-button"
+                                type="button"
+                                onClick={retryStudentList}
+                              >
+                                Try again
+                              </button>
+                            </div>
+                          ) : null}
+                          {!isLoadingStudents && !studentError && students.length === 0 ? (
+                            <p className="existing-questions-empty" role="status">
+                              No registered students are available to assign.
+                            </p>
+                          ) : null}
+                          {!isLoadingStudents && !studentError && students.length > 0 ? (
+                            <>
+                              <div className="quiz-roster-toolbar">
+                                <span>{selectedStudents.length}/{MAX_ASSIGNED_STUDENTS} selected</span>
+                                <button
+                                  className="question-text-button"
+                                  type="button"
+                                  onClick={toggleVisibleStudents}
+                                >
+                                  {allVisibleStudentsSelected
+                                    ? 'Clear visible students'
+                                    : 'Select visible students'}
+                                </button>
+                              </div>
+                              {visibleStudents.length === 0 ? (
+                                <p className="existing-questions-empty" role="status">
+                                  No students match this search.
+                                </p>
+                              ) : null}
+                              {visibleStudents.length > 0 ? (
+                                <div className="quiz-roster-list">
+                                  {visibleStudents.map((student) => {
+                                    const isSelected = selectedStudents.includes(student.email)
+                                    return (
+                                      <label className="quiz-roster-student" key={student.email}>
+                                        <input
+                                          type="checkbox"
+                                          checked={isSelected}
+                                          disabled={
+                                            isSavingPanel ||
+                                            (!isSelected &&
+                                              selectedStudents.length >= MAX_ASSIGNED_STUDENTS)
+                                          }
+                                          onChange={() => toggleStudent(student.email)}
+                                        />
+                                        <span>
+                                          <strong>{student.name}</strong>
+                                          <small>{student.email}</small>
+                                        </span>
+                                      </label>
+                                    )
+                                  })}
+                                </div>
+                              ) : null}
+                            </>
+                          ) : null}
+                        </fieldset>
+                      </div>
                       <div className="quiz-management-actions">
                         <button
                           className="button button-primary"
