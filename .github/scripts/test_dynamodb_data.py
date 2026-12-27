@@ -57,17 +57,16 @@ class DynamoDbDataTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             dynamodb_data.validate_snapshot_id("../manifest")
 
-    def test_table_names_allow_missing_answer_key_table_for_older_deployments(self):
+    def test_table_names_include_only_live_application_tables(self):
         environment = {
             env_name: f"{logical_name}-table"
             for logical_name, env_name in dynamodb_data.TABLE_ENV.items()
-            if logical_name != "quiz_answer_keys"
         }
 
         with patch.dict(os.environ, environment, clear=True):
             table_names = dynamodb_data.table_names_from_env()
 
-        self.assertEqual(set(table_names), set(dynamodb_data.PRE_ANSWER_KEY_TABLES))
+        self.assertEqual(set(table_names), set(dynamodb_data.TABLE_ENV))
 
     def test_scan_table_paginates_with_consistent_reads(self):
         dynamodb = Mock()
@@ -357,14 +356,17 @@ class DynamoDbDataTests(unittest.TestCase):
             current_writes = list(dynamodb.writes)
             manifest_key = dynamodb_data.object_key(snapshot_id, "manifest.json")
             legacy_manifest = json.loads(s3.objects[manifest_key])
-            legacy_manifest["tables"].pop("quiz_answer_keys")
-            s3.objects[manifest_key] = json.dumps(legacy_manifest).encode("utf-8")
-            s3.objects.pop(
-                dynamodb_data.object_key(
+            legacy_manifest["tables"]["quiz_answer_keys"] = {
+                "objectKey": dynamodb_data.object_key(
                     snapshot_id,
                     "quiz_answer_keys.jsonl.gz",
-                )
-            )
+                ),
+                "itemCount": 0,
+                "sha256": "0" * 64,
+                "keySchema": [],
+                "keyTypes": {},
+            }
+            s3.objects[manifest_key] = json.dumps(legacy_manifest).encode("utf-8")
             dynamodb.writes.clear()
             dynamodb_data.reseed_data(
                 snapshot_id,
@@ -388,7 +390,7 @@ class DynamoDbDataTests(unittest.TestCase):
             s3.objects,
         )
         self.assertEqual(len(legacy_writes), len(dynamodb_data.PRE_ANSWER_KEY_TABLES))
-        self.assertNotIn(table_names["quiz_answer_keys"], {
+        self.assertNotIn("quiz-answer-keys-table", {
             next(iter(requests)) for requests in legacy_writes
         })
 

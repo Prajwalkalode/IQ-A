@@ -102,8 +102,10 @@ parameter ARNs.
 The deployment IAM user also needs CloudFront distribution and origin-access
 control permissions, including `cloudfront:CreateOriginAccessControl`, plus
 invalidation permissions and S3 bucket configuration/object upload/delete
-permissions for the Terraform-managed UI bucket, and `ssm:PutParameter` plus
-KMS encryption permission for the answer-key SecureStrings. The first
+permissions for the Terraform-managed UI bucket, SQS queue management and
+Lambda event-source mapping permissions for answer-key delivery, and
+`ssm:PutParameter` plus KMS encryption permission for the answer-key
+SecureStrings. The first
 deployment also needs permission to create the ECR repositories and their
 policies; thereafter the published ECR push policy can be attached to the
 deployment identity for scoped image publishing. The Azure service principal
@@ -142,21 +144,24 @@ Set `AWS_CONFIG_DIR` to the host AWS configuration directory (for example
 development DynamoDB tables named in `compose.env`. Compose mounts that
 directory read-only; it does not start a local DynamoDB emulator and requests
 will use the configured AWS account. Keep it pointed at development data.
+Local Compose runs the HTTP API only; answer-key signing, queueing, and Blob
+delivery are handled by the deployed Lambda event sources.
 The services bind only to localhost on ports 4001–4004 and have `/health`
 checks. Stop the stack with `docker compose --env-file compose.env down`.
 
 ## DynamoDB backup and restore
 
 The manually triggered `Preserve data` and `Reseed data` workflows save and
-restore the seven application-data DynamoDB tables: users, organization groups,
-questions, quiz sessions, quiz assignments, encrypted quiz answer keys, and
-submissions. Refresh-token sessions are ephemeral and are not backed up.
-Snapshots made before the answer-key table was added, and older snapshots made
-before the organization-groups table was added, remain restorable; tables absent
-from those snapshots are left unchanged. On older deployments where the
-answer-key table is not yet in Terraform state, the workflows report that it is
-skipped; deploy the updated infrastructure before restoring a snapshot that
-contains answer keys. Before using the workflows:
+restore the six application-data DynamoDB tables: users, organization groups,
+questions, quiz sessions, quiz assignments, and submissions. Encrypted answer
+keys are not stored in DynamoDB or included in these snapshots; Azure Blob holds
+the durable answer-key objects. Refresh-token sessions are ephemeral and are
+not backed up. Older snapshots containing the retired answer-key table remain
+valid, but that table's records are intentionally ignored on restore. Before
+deploying the change, ensure any pending answer-key deliveries in the old table
+have been resolved; Terraform will remove that table. Older snapshots made
+before the organization-groups table was added also remain restorable. Before
+using the workflows:
 
 - Create a separate S3 bucket that is not managed by the project Terraform
   stack, then set the GitHub repository variable `DYNAMODB_BACKUP_BUCKET` to
@@ -164,7 +169,7 @@ contains answer keys. Before using the workflows:
   the application infrastructure. If it was added as a GitHub Actions secret
   instead, the workflows also accept it there; the bucket name itself is not
   sensitive.
-- Ensure the AWS deployment user can describe and scan all seven DynamoDB
+- Ensure the AWS deployment user can describe and scan all six DynamoDB
   tables, batch-write items to those tables, and get/put objects under
   `snapshots/*` in the backup bucket. Grant `s3:ListBucket` on the bucket
   restricted to the `snapshots/` prefix so the integrated deploy workflow can
@@ -185,7 +190,7 @@ contains answer keys. Before using the workflows:
   does not restore data. Newly created tables are blank, while existing table
   contents are left untouched.
 - `Destroy project` has an optional **Preserve data** checkbox. When selected,
-  it backs up all seven tables before applying the Terraform destroy plan. Pause
+  it backs up all six tables before applying the Terraform destroy plan. Pause
   application writes and confirm that in the workflow input; a failed backup
   prevents destruction.
 
@@ -197,17 +202,22 @@ retention; S3 storage and requests can incur charges.
 
 ## Quiz service
 
-The quiz service uses DynamoDB tables provisioned by the Terraform quiz module.
-Configure `AWS_REGION`, `QUIZ_SESSIONS_TABLE`, `QUIZ_ASSIGNMENTS_TABLE`, and
-`QUIZ_ANSWER_KEYS_TABLE` in the service environment. The answer-key table stores
-signed and encrypted version records and streams them for asynchronous Azure
-Blob delivery. With the default Terraform variables, the table names are
-`quiz-app-dev-quiz-sessions`, `quiz-app-dev-quiz-assignments`, and
-`quiz-app-dev-quiz-answer-keys`.
+The quiz service uses the quiz sessions and assignments DynamoDB tables
+provisioned by Terraform. Quiz-session stream events generate signed, encrypted
+answer keys and enqueue them in SQS; the SQS-triggered Lambda uploads each
+version as an Azure Blob object. The encrypted payload is never stored in a
+DynamoDB table. Configure `AWS_REGION`, `QUIZ_SESSIONS_TABLE`, and
+`QUIZ_ASSIGNMENTS_TABLE` for the service. Terraform sets
+`ANSWER_KEY_DELIVERY_QUEUE_URL` on the Lambda; its queue URL is available with
+`terraform -chdir=terraform\aws output -raw quiz_answer_key_delivery_queue_url`.
+The local Compose API server does not consume DynamoDB Streams or SQS events.
+The default table names are `quiz-app-dev-quiz-sessions` and
+`quiz-app-dev-quiz-assignments`.
 
 The AWS SDK uses its default credential provider chain. For local development,
-set `AWS_PROFILE` to the profile that has access to these tables and the answer
-key SSM parameters, including `kms:Decrypt` permission for their SecureStrings.
+set `AWS_PROFILE` to the profile that has access to these tables. The deployed
+Lambda also needs access to the answer-key SSM SecureStrings and associated KMS
+decryption.
 
 ## Question service
 
@@ -640,13 +650,14 @@ candidate boundaries and design gates in
   inputs. Backend route handlers are organized into feature modules within
   the same four services; deployments and API contracts are unchanged.
   Teacher-created quizzes now produce versioned, PGP-signed and encrypted
-  answer keys; a DynamoDB stream delivers them asynchronously to Azure Blob
-  using SSM-managed configuration. The deployment pipeline now gates AWS,
+  answer keys; quiz-session stream events enqueue them to SQS for asynchronous
+  Azure Blob upload using SSM-managed configuration. Encrypted payloads are no
+  longer stored in DynamoDB. The deployment pipeline now gates AWS,
   Azure Blob, and frontend deployment as sequential stages. Live Azure apply
   and delivery verification, plus the separate cross-cloud submission
   evaluation and feedback flow, remain pending; raw submissions and feedback
-  stay AWS-owned. Quiz-service lint and all 29 Quiz tests pass after removing
-  obsolete unused helpers. See the roadmap for details.
+  stay AWS-owned. Quiz-service lint and all 32 Quiz tests, including answer-key
+  queue handling, pass. See the roadmap for details.
 - **1.5+ - Optional learning tracks:** Python/RAG, AI-assisted question review
   and feedback, and bounded ECS/Kubernetes experiments. Bulk account
   provisioning and exceptional post-deadline attempts are deferred.

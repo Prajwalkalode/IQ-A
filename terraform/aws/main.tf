@@ -285,7 +285,6 @@ module "quiz_lambda" {
   dynamodb_table_arns = [
     module.quiz.quiz_sessions_table_arn,
     module.quiz.quiz_assignments_table_arn,
-    module.quiz.quiz_answer_keys_table_arn,
   ]
   dynamodb_actions = [
     "dynamodb:DeleteItem",
@@ -293,19 +292,21 @@ module "quiz_lambda" {
     "dynamodb:PutItem",
     "dynamodb:Query",
     "dynamodb:Scan",
-    "dynamodb:TransactWriteItems",
     "dynamodb:UpdateItem",
   ]
   dynamodb_stream_arns = [
-    module.quiz.quiz_answer_keys_table_stream_arn,
+    module.quiz.quiz_sessions_table_stream_arn,
   ]
   sqs_queue_arns = [
+    aws_sqs_queue.quiz_answer_key_delivery.arn,
+  ]
+  sqs_destination_queue_arns = [
     aws_sqs_queue.quiz_answer_key_delivery_dlq.arn,
   ]
   environment_variables = {
     QUIZ_SESSIONS_TABLE                               = module.quiz.quiz_sessions_table_name
     QUIZ_ASSIGNMENTS_TABLE                            = module.quiz.quiz_assignments_table_name
-    QUIZ_ANSWER_KEYS_TABLE                            = module.quiz.quiz_answer_keys_table_name
+    ANSWER_KEY_DELIVERY_QUEUE_URL                     = aws_sqs_queue.quiz_answer_key_delivery.url
     IDENTITY_SERVICE_URL_PARAMETER                    = "/${var.project_name}/${var.environment}/services/identity/url"
     QUESTION_SERVICE_URL_PARAMETER                    = "/${var.project_name}/${var.environment}/services/question/url"
     ANSWER_KEY_SIGNING_PRIVATE_KEY_PARAMETER          = "/${var.project_name}/${var.environment}/integrations/answer-key/signing-private-key"
@@ -329,8 +330,19 @@ resource "aws_sqs_queue" "quiz_answer_key_delivery_dlq" {
   sqs_managed_sse_enabled   = true
 }
 
-resource "aws_lambda_event_source_mapping" "quiz_answer_key_delivery" {
-  event_source_arn              = module.quiz.quiz_answer_keys_table_stream_arn
+resource "aws_sqs_queue" "quiz_answer_key_delivery" {
+  name                       = "${var.project_name}-${var.environment}-quiz-answer-key-delivery"
+  message_retention_seconds  = 345600
+  visibility_timeout_seconds = 180
+  sqs_managed_sse_enabled    = true
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.quiz_answer_key_delivery_dlq.arn
+    maxReceiveCount     = 5
+  })
+}
+
+resource "aws_lambda_event_source_mapping" "quiz_answer_key_stream" {
+  event_source_arn              = module.quiz.quiz_sessions_table_stream_arn
   function_name                 = module.quiz_lambda.function_name
   starting_position             = "LATEST"
   batch_size                    = 1
@@ -339,7 +351,7 @@ resource "aws_lambda_event_source_mapping" "quiz_answer_key_delivery" {
 
   filter_criteria {
     filter {
-      pattern = jsonencode({ eventName = ["INSERT"] })
+      pattern = jsonencode({ eventName = ["INSERT", "MODIFY"] })
     }
   }
 
@@ -348,6 +360,12 @@ resource "aws_lambda_event_source_mapping" "quiz_answer_key_delivery" {
       destination_arn = aws_sqs_queue.quiz_answer_key_delivery_dlq.arn
     }
   }
+}
+
+resource "aws_lambda_event_source_mapping" "quiz_answer_key_delivery" {
+  event_source_arn = aws_sqs_queue.quiz_answer_key_delivery.arn
+  function_name    = module.quiz_lambda.function_name
+  batch_size       = 1
 }
 
 module "submission_lambda" {

@@ -10,14 +10,7 @@ process.env.INTERNAL_API_KEY = 'quiz-service-test-internal-key';
 
 const quizAssignmentRepository = require('../src/repositories/quizAssignmentRepository');
 const quizSessionRepository = require('../src/repositories/quizSessionRepository');
-const answerKeyCrypto = require('../src/services/answerKeyCrypto');
 const questionClient = require('../src/clients/questionClient');
-
-const generatedAnswerKeys = [];
-answerKeyCrypto.createEncryptedAnswerKey = async (input) => {
-	generatedAnswerKeys.push(input);
-	return `encrypted:${input.quizId}:v${input.version}`;
-};
 
 const app = require('../src/app');
 const { request, startServer } = require('../http-helper');
@@ -25,7 +18,6 @@ const { request, startServer } = require('../http-helper');
 const ssmMock = mockClient(SSMClient);
 const sessions = [];
 const assignments = [];
-const answerKeys = [];
 let bankQuestions = [];
 let server;
 let questionServer;
@@ -118,7 +110,7 @@ identityApp.post('/auth/teachers/resolve', (req, res) => {
 
 quizSessionRepository.findByQuizId = async (quizId) =>
 	sessions.find((session) => session.quizId === quizId) || null;
-quizSessionRepository.createWithAnswerKey = async (session, payload) => {
+quizSessionRepository.createWithAnswerKey = async (session) => {
 	if (sessions.some((item) => item.quizId === session.quizId)) {
 		const error = new Error('Duplicate quiz ID');
 		error.name = 'ConditionalCheckFailedException';
@@ -136,12 +128,6 @@ quizSessionRepository.createWithAnswerKey = async (session, payload) => {
 		updatedAt: new Date().toISOString(),
 	};
 	sessions.push(created);
-	answerKeys.push({
-		quizId: created.quizId,
-		version: 1,
-		payload,
-		status: 'pending',
-	});
 	return created;
 };
 quizSessionRepository.listAll = async () =>
@@ -152,7 +138,7 @@ quizSessionRepository.listByCreator = async (createdBy) =>
 		.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
 quizSessionRepository.listByOrganization = async (organizationId) =>
 	sessions.filter((session) => session.organizationId === organizationId);
-quizSessionRepository.updateWithAnswerKey = async (current, updates, payload) => {
+quizSessionRepository.updateWithAnswerKey = async (current, updates) => {
 	const session = sessions.find((item) => item.quizId === current.quizId);
 	if (!session || session.__v !== current.__v) {
 		return null;
@@ -162,12 +148,6 @@ quizSessionRepository.updateWithAnswerKey = async (current, updates, payload) =>
 		answerKeyVersion,
 		updatedAt: new Date().toISOString(),
 		__v: session.__v + 1,
-	});
-	answerKeys.push({
-		quizId: session.quizId,
-		version: answerKeyVersion,
-		payload,
-		status: 'pending',
 	});
 	return session;
 };
@@ -331,8 +311,6 @@ describe('quiz-service HTTP routes', () => {
 	beforeEach(() => {
 		sessions.length = 0;
 		assignments.length = 0;
-		answerKeys.length = 0;
-		generatedAnswerKeys.length = 0;
 		upstreamError = false;
 		assignmentUpdatesBeforeFailure = null;
 		afterAssignmentCreate = null;
@@ -350,7 +328,7 @@ describe('quiz-service HTTP routes', () => {
 		process.env.IDENTITY_SERVICE_URL = identityServer.baseUrl;
 	});
 
-	it('creates quiz sessions with selected questions and queues a versioned answer key', async () => {
+	it('creates quiz sessions with answer-key version metadata', async () => {
 		assert.deepEqual(await request(server.baseUrl, '/health'), {
 			status: 200,
 			body: { status: 'quiz-service ok' },
@@ -441,13 +419,7 @@ describe('quiz-service HTTP routes', () => {
 		assert.equal(created.body.createdBy, 'teacher@example.com');
 		assert.equal(created.body.revealScore, true);
 		assert.equal(created.body.answerKeyVersion, 1);
-		assert.equal(answerKeys.length, 1);
-		assert.equal(answerKeys[0].status, 'pending');
-		assert.equal(answerKeys[0].payload, 'encrypted:math-quiz:v1');
-		assert.deepEqual(generatedAnswerKeys[0].answers, [
-			{ _id: '1'.padStart(24, '0'), correctIndex: 0 },
-			{ _id: '2'.padStart(24, '0'), correctIndex: 1 },
-		]);
+		assert.equal('payload' in sessions[0], false);
 
 		const duplicate = await request(server.baseUrl, '/quiz', {
 			method: 'POST',
@@ -821,8 +793,6 @@ describe('quiz-service HTTP routes', () => {
 		assert.equal(update.status, 200);
 		assert.deepEqual(update.body.questionIds, [nextId]);
 		assert.equal(update.body.answerKeyVersion, 2);
-		assert.equal(answerKeys.length, 2);
-		assert.equal(answerKeys[1].payload, 'encrypted:editable-quiz:v2');
 		assert.equal('questionSnapshotVersion' in update.body, false);
 		assert.equal(assignments[0].status, 'completed');
 		assert.equal(assignments[0].questionSnapshotVersion, 1);

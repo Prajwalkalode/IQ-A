@@ -1,9 +1,9 @@
 const { randomUUID } = require('node:crypto');
 const {
 	GetCommand,
+	PutCommand,
 	QueryCommand,
 	ScanCommand,
-	TransactWriteCommand,
 	UpdateCommand,
 } = require('@aws-sdk/lib-dynamodb');
 const documentClient = require('./dynamoClient');
@@ -17,30 +17,8 @@ const TABLE_NAME = () => {
 	return tableName;
 };
 
-const ANSWER_KEY_TABLE_NAME = () => {
-	const tableName = process.env.QUIZ_ANSWER_KEYS_TABLE;
-	if (!tableName) {
-		throw new Error('QUIZ_ANSWER_KEYS_TABLE is not configured');
-	}
-	return tableName;
-};
-
 function toSession(item) {
 	return item || null;
-}
-
-function isConditionalTransactionFailure(error) {
-	return (
-		error.name === 'TransactionCanceledException' &&
-		Array.isArray(error.CancellationReasons) &&
-		error.CancellationReasons.some((reason) => reason.Code === 'ConditionalCheckFailed')
-	);
-}
-
-function duplicateQuizError(cause) {
-	const error = new Error('Quiz or answer-key version already exists', { cause });
-	error.name = 'ConditionalCheckFailedException';
-	return error;
 }
 
 async function findByQuizId(quizId) {
@@ -54,7 +32,7 @@ async function findByQuizId(quizId) {
 	return toSession(result.Item);
 }
 
-async function createWithAnswerKey(input, payload) {
+async function createWithAnswerKey(input) {
 	const data = quizSessionSchema.parse(input);
 	const now = new Date().toISOString();
 	const session = {
@@ -68,41 +46,14 @@ async function createWithAnswerKey(input, payload) {
 		createdAt: now,
 		updatedAt: now,
 	};
-	try {
-		await documentClient.send(
-			new TransactWriteCommand({
-				TransactItems: [
-					{
-						Put: {
-							TableName: TABLE_NAME(),
-							Item: session,
-							ConditionExpression: 'attribute_not_exists(#quizId)',
-							ExpressionAttributeNames: { '#quizId': 'quizId' },
-						},
-					},
-					{
-						Put: {
-							TableName: ANSWER_KEY_TABLE_NAME(),
-							Item: {
-								quizId: session.quizId,
-								version: session.answerKeyVersion,
-								payload,
-								status: 'pending',
-								createdAt: now,
-							},
-							ConditionExpression: 'attribute_not_exists(#version)',
-							ExpressionAttributeNames: { '#version': 'version' },
-						},
-					},
-				],
-			}),
-		);
-	} catch (error) {
-		if (isConditionalTransactionFailure(error)) {
-			throw duplicateQuizError(error);
-		}
-		throw error;
-	}
+	await documentClient.send(
+		new PutCommand({
+			TableName: TABLE_NAME(),
+			Item: session,
+			ConditionExpression: 'attribute_not_exists(#quizId)',
+			ExpressionAttributeNames: { '#quizId': 'quizId' },
+		}),
+	);
 	return session;
 }
 
@@ -154,7 +105,7 @@ async function listByOrganization(organizationId) {
 	);
 }
 
-async function updateWithAnswerKey(session, updates, payload) {
+async function updateWithAnswerKey(session, updates) {
 	const now = new Date().toISOString();
 	const answerKeyVersion = (session.answerKeyVersion || 0) + 1;
 	const updateEntries = Object.entries({
@@ -181,37 +132,18 @@ async function updateWithAnswerKey(session, updates, payload) {
 	ExpressionAttributeValues[':zero'] = 0;
 
 	try {
-		await documentClient.send(
-			new TransactWriteCommand({
-				TransactItems: [
-					{
-						Update: {
-							TableName: TABLE_NAME(),
-							Key: { quizId: session.quizId },
-							UpdateExpression,
-							ConditionExpression,
-							ExpressionAttributeNames,
-							ExpressionAttributeValues,
-						},
-					},
-					{
-						Put: {
-							TableName: ANSWER_KEY_TABLE_NAME(),
-							Item: {
-								quizId: session.quizId,
-								version: answerKeyVersion,
-								payload,
-								status: 'pending',
-								createdAt: now,
-							},
-							ConditionExpression: 'attribute_not_exists(#version)',
-							ExpressionAttributeNames: { '#version': 'version' },
-						},
-					},
-				],
+		const result = await documentClient.send(
+			new UpdateCommand({
+				TableName: TABLE_NAME(),
+				Key: { quizId: session.quizId },
+				UpdateExpression,
+				ConditionExpression,
+				ExpressionAttributeNames,
+				ExpressionAttributeValues,
+				ReturnValues: 'ALL_NEW',
 			}),
 		);
-		return {
+		return result.Attributes || {
 			...session,
 			...updates,
 			answerKeyVersion,
@@ -219,7 +151,7 @@ async function updateWithAnswerKey(session, updates, payload) {
 			__v: expectedVersion + 1,
 		};
 	} catch (error) {
-		if (isConditionalTransactionFailure(error)) {
+		if (error.name === 'ConditionalCheckFailedException') {
 			return null;
 		}
 		throw error;

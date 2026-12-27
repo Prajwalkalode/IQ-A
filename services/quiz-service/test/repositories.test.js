@@ -6,7 +6,6 @@ const {
 	PutCommand,
 	QueryCommand,
 	ScanCommand,
-	TransactWriteCommand,
 	UpdateCommand,
 } = require('@aws-sdk/lib-dynamodb');
 const { mockClient } = require('aws-sdk-client-mock');
@@ -14,7 +13,6 @@ const { mockClient } = require('aws-sdk-client-mock');
 process.env.AWS_REGION = 'ap-south-1';
 process.env.QUIZ_SESSIONS_TABLE = 'quiz-sessions-test';
 process.env.QUIZ_ASSIGNMENTS_TABLE = 'quiz-assignments-test';
-process.env.QUIZ_ANSWER_KEYS_TABLE = 'quiz-answer-keys-test';
 
 const documentClientMock = mockClient(DynamoDBDocumentClient);
 const quizAssignmentRepository = require('../src/repositories/quizAssignmentRepository');
@@ -42,16 +40,16 @@ describe('quiz session repository', () => {
 		});
 	});
 
-	it('atomically creates a quiz and its encrypted first answer-key version', async () => {
-		documentClientMock.on(TransactWriteCommand).resolves({});
+	it('creates quiz metadata without storing the answer-key payload', async () => {
+		documentClientMock.on(PutCommand).resolves({});
 
 		const created = await quizSessionRepository.createWithAnswerKey({
 			quizId: ' Math-Quiz ',
 			questionCount: '2',
 			questionIds: ['a'.repeat(24), 'b'.repeat(24)],
 			createdBy: 'teacher@example.com',
-		}, 'armored-answer-key');
-		const input = documentClientMock.commandCalls(TransactWriteCommand)[0].args[0].input;
+		});
+		const input = documentClientMock.commandCalls(PutCommand)[0].args[0].input;
 
 		assert.equal(created.quizId, 'math-quiz');
 		assert.equal(created.questionCount, 2);
@@ -63,17 +61,11 @@ describe('quiz session repository', () => {
 		assert.equal(created.questionSnapshotsSyncedVersion, 0);
 		assert.equal(typeof created.createdAt, 'string');
 		assert.equal(created.createdAt, created.updatedAt);
-		assert.equal(input.TransactItems[0].Put.TableName, 'quiz-sessions-test');
-		assert.equal(input.TransactItems[0].Put.ConditionExpression, 'attribute_not_exists(#quizId)');
-		assert.deepEqual(input.TransactItems[0].Put.Item.questionIds, ['a'.repeat(24), 'b'.repeat(24)]);
-		assert.equal(input.TransactItems[1].Put.TableName, 'quiz-answer-keys-test');
-		assert.deepEqual(input.TransactItems[1].Put.Item, {
-			quizId: 'math-quiz',
-			version: 1,
-			payload: 'armored-answer-key',
-			status: 'pending',
-			createdAt: created.createdAt,
-		});
+		assert.equal(input.TableName, 'quiz-sessions-test');
+		assert.equal(input.ConditionExpression, 'attribute_not_exists(#quizId)');
+		assert.deepEqual(input.Item.questionIds, ['a'.repeat(24), 'b'.repeat(24)]);
+		assert.equal(input.Item.answerKeyVersion, 1);
+		assert.equal('payload' in input.Item, false);
 	});
 
 	it('queries the creator index in descending order without consistent reads', async () => {
@@ -99,7 +91,14 @@ describe('quiz session repository', () => {
 			true,
 		);
 
-		documentClientMock.on(TransactWriteCommand).resolves({});
+		documentClientMock.on(UpdateCommand).resolves({
+			Attributes: {
+				quizId: 'math-quiz',
+				__v: 5,
+				answerKeyVersion: 3,
+				revealScore: true,
+			},
+		});
 		const session = {
 			quizId: 'math-quiz',
 			__v: 4,
@@ -109,10 +108,8 @@ describe('quiz session repository', () => {
 		const updated = await quizSessionRepository.updateWithAnswerKey(
 			session,
 			{ revealScore: true },
-			'next-armored-key',
 		);
-		const transaction = documentClientMock.commandCalls(TransactWriteCommand)[0].args[0].input;
-		const input = transaction.TransactItems[0].Update;
+		const input = documentClientMock.commandCalls(UpdateCommand)[0].args[0].input;
 		assert.equal(updated.answerKeyVersion, 3);
 		assert.equal(updated.revealScore, true);
 		assert.equal(input.ConditionExpression, 'attribute_exists(#quizId) AND (#version = :expectedVersion OR (attribute_not_exists(#version) AND :expectedVersion = :zero))');
@@ -121,28 +118,24 @@ describe('quiz session repository', () => {
 		assert.equal(input.ExpressionAttributeNames['#field2'], 'updatedAt');
 		assert.equal(input.ExpressionAttributeNames['#version'], '__v');
 		assert.equal(input.ExpressionAttributeValues[':value0'], true);
-		assert.equal(transaction.TransactItems[1].Put.Item.version, 3);
-		assert.equal(transaction.TransactItems[1].Put.Item.payload, 'next-armored-key');
+		assert.equal(input.ReturnValues, 'ALL_NEW');
 	});
 
 	it('conditionally advances snapshot targets and records the synchronized version', async () => {
-		documentClientMock.on(TransactWriteCommand).resolves({});
 		documentClientMock.on(UpdateCommand).resolves({
 			Attributes: { quizId: 'math-quiz', questionSnapshotVersion: 1 },
 		});
 		await quizSessionRepository.updateWithAnswerKey(
 			{ quizId: 'math-quiz', __v: 0, answerKeyVersion: 0 },
 			{ questionSnapshotVersion: 1, questionSnapshots: [{ questionId: 'q1' }] },
-			'armored-answer-key',
 		);
-		const transaction = documentClientMock.commandCalls(TransactWriteCommand)[0].args[0].input;
-		let input = transaction.TransactItems[0].Update;
+		let input = documentClientMock.commandCalls(UpdateCommand)[0].args[0].input;
 		assert.match(input.ConditionExpression, /#version = :expectedVersion/);
 		assert.equal(input.ExpressionAttributeNames['#field0'], 'questionSnapshotVersion');
 		assert.equal(input.ExpressionAttributeValues[':expectedVersion'], 0);
 
 		await quizSessionRepository.markQuestionSnapshotSynced('math-quiz', 1);
-		input = documentClientMock.commandCalls(UpdateCommand)[0].args[0].input;
+		input = documentClientMock.commandCalls(UpdateCommand)[1].args[0].input;
 		assert.equal(
 			input.ConditionExpression,
 			'attribute_exists(#quizId) AND #snapshotVersion = :version',

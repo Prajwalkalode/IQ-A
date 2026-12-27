@@ -9,12 +9,8 @@ const {
 const internalOnly = require('../../middleware/internalOnly');
 const requireRole = require('../../middleware/requireRole');
 const verifyToken = require('../../middleware/verifyToken');
-const {
-	getAnswersByIds,
-	getQuestionsByIds,
-} = require('../../clients/questionClient');
+const { getQuestionsByIds } = require('../../clients/questionClient');
 const identityClient = require('../../clients/identityClient');
-const answerKeyCrypto = require('../../services/answerKeyCrypto');
 const {
 	assignmentListResponse,
 	assignmentResponse,
@@ -172,9 +168,7 @@ module.exports = {
 	internalOnly,
 	requireRole,
 	verifyToken,
-	getAnswersByIds,
 	getQuestionsByIds,
-	createEncryptedAnswerKey: answerKeyCrypto.createEncryptedAnswerKey,
 	identityClient,
 	assignmentListResponse,
 	assignmentResponse,

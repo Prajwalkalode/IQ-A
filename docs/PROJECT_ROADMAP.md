@@ -741,16 +741,17 @@ or reuse a key for both encryption and signing.
   Identity service tests (39), UI and Identity lint, UI production build, and
   OpenAPI YAML parsing pass; browser Back/Forward was verified between home
   and signup; `git diff --check` is clean.
-- [x] For teacher-created quizzes, generate a versioned answer key, sign and
-  encrypt it with SSM-managed OpenPGP keys, store only the protected payload in
-  DynamoDB, and asynchronously deliver each version to Azure Blob with retry
-  and dead-letter handling. Azure Terraform provisions a private Blob container,
-  and the pipeline creates a create/write-only upload SAS and stores it in AWS
-  SSM. The AWS deployment stage also syncs the GitHub Actions signing private
-  key, passphrase, and Azure public encryption key to their SSM SecureStrings.
-  Quiz Lambda decryption is restricted to configured SSM parameters and
-  SSM-mediated KMS use. Infrastructure validation passes; live Azure apply and
-  delivery verification remain pending.
+- [x] For teacher-created quizzes, generate versioned answer keys, sign and
+  encrypt them with SSM-managed OpenPGP keys, and deliver them asynchronously
+  to Azure Blob with retry and dead-letter handling. Encrypted payloads are
+  transient SQS messages, not DynamoDB items; quiz-session stream events carry
+  only quiz metadata and trigger key generation. Azure Terraform provisions a
+  private Blob container, and the pipeline creates a create/write-only upload
+  SAS and stores it in AWS SSM. The AWS deployment stage syncs the GitHub
+  Actions signing private key, passphrase, and Azure public encryption key to
+  their SSM SecureStrings. Quiz Lambda decryption is restricted to configured
+  SSM parameters and SSM-mediated KMS use. Infrastructure validation passes;
+  live Azure apply and delivery verification remain pending.
 - [x] Order deployment as validation -> AWS infrastructure/services -> Azure
   Blob infrastructure -> frontend, with each stage waiting for the previous
   stage to succeed. Validate the Azure Terraform configuration in CI.
@@ -759,10 +760,11 @@ or reuse a key for both encryption and signing.
   remote state keys. Formatting and validation pass for both roots; AWS
   validation reports existing provider deprecation warnings for `range_key`.
 - [x] Remove obsolete unused Quiz question-query helpers and verify Quiz
-  service lint and all 29 Quiz tests pass.
-- [x] Include the encrypted answer-key table in DynamoDB backup/restore and
-  destruction workflows. Restore remains compatible with snapshots created
-  before the answer-key table was added.
+  service lint and all 32 Quiz tests pass.
+- [x] Remove the answer-key payload table and its backup/restore configuration.
+  Legacy snapshots containing that table remain readable, but those retired
+  records are ignored on restore. Drain pending deliveries from existing
+  deployments before applying the table removal.
 - [ ] Define who owns raw submissions in AWS S3 and their DynamoDB processing
   state, retention, deletion, and retry lifecycle.
 - [ ] Select the managed Kafka-compatible broker/provider and configure

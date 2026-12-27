@@ -3,12 +3,10 @@ module.exports = function registerRoutes(router, context) {
 		quizSessionRepository,
 		quizSessionSchema,
 		quizSessionUpdateSchema,
-		getAnswersByIds,
 		getQuestionsByIds,
 		isDuplicateKeyError,
 		normalize,
 		questionSnapshots,
-		createEncryptedAnswerKey,
 		quizSessionResponse,
 		sendRouteError,
 		quizManager,
@@ -48,16 +46,7 @@ module.exports = function registerRoutes(router, context) {
 				});
 			}
 
-			const answers = await getAnswersByIds(session.questionIds, session.organizationId);
-			const encryptedAnswerKey = await createEncryptedAnswerKey({
-				quizId: session.quizId,
-				version: 1,
-				answers,
-			});
-			const createdSession = await quizSessionRepository.createWithAnswerKey(
-				session,
-				encryptedAnswerKey,
-			);
+			const createdSession = await quizSessionRepository.createWithAnswerKey(session);
 			return res.status(201).json(quizSessionResponse(createdSession));
 		} catch (error) {
 			if (isDuplicateKeyError(error)) {
@@ -142,17 +131,9 @@ module.exports = function registerRoutes(router, context) {
 					validatedUpdates.questionSnapshots = questionSnapshots(selectedQuestions);
 				}
 
-				const answerKeyVersion = (session.answerKeyVersion || 0) + 1;
-				const answers = await getAnswersByIds(questionIds, session.organizationId);
-				const encryptedAnswerKey = await createEncryptedAnswerKey({
-					quizId,
-					version: answerKeyVersion,
-					answers,
-				});
 				let updatedSession = await quizSessionRepository.updateWithAnswerKey(
 					session,
 					validatedUpdates,
-					encryptedAnswerKey,
 				);
 				if (!updatedSession) {
 					return res.status(409).json({ error: 'Quiz changed; retry the update' });

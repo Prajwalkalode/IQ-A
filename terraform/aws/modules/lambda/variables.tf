@@ -58,7 +58,13 @@ variable "dynamodb_stream_arns" {
 }
 
 variable "sqs_queue_arns" {
-  description = "SQS queues the function may send messages to."
+  description = "SQS queues the function may send and receive messages from."
+  type        = list(string)
+  default     = []
+}
+
+variable "sqs_destination_queue_arns" {
+  description = "SQS destination queues the function may send failure records to."
   type        = list(string)
   default     = []
 }

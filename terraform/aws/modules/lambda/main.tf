@@ -92,18 +92,31 @@ resource "aws_iam_role_policy" "dynamodb_stream" {
 }
 
 resource "aws_iam_role_policy" "sqs" {
-  count = length(var.sqs_queue_arns) > 0 ? 1 : 0
+  count = length(var.sqs_queue_arns) > 0 || length(var.sqs_destination_queue_arns) > 0 ? 1 : 0
 
   name = "${var.function_name}-sqs"
   role = aws_iam_role.execution.id
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect   = "Allow"
-      Action   = ["sqs:SendMessage"]
-      Resource = var.sqs_queue_arns
-    }]
+    Statement = concat(
+      length(var.sqs_queue_arns) > 0 ? [{
+        Effect = "Allow"
+        Action = [
+          "sqs:ChangeMessageVisibility",
+          "sqs:DeleteMessage",
+          "sqs:GetQueueAttributes",
+          "sqs:ReceiveMessage",
+          "sqs:SendMessage",
+        ]
+        Resource = var.sqs_queue_arns
+      }] : [],
+      length(var.sqs_destination_queue_arns) > 0 ? [{
+        Effect   = "Allow"
+        Action   = ["sqs:SendMessage"]
+        Resource = var.sqs_destination_queue_arns
+      }] : [],
+    )
   })
 }
 
