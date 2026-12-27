@@ -10,15 +10,14 @@ locals {
   storage_account_name = "${local.storage_name_prefix}${local.storage_name_suffix}"
 }
 
-resource "azurerm_resource_group" "answer_keys" {
-  name     = "${var.project_name}-${var.environment}-answer-keys"
-  location = var.location
+data "azurerm_resource_group" "answer_keys" {
+  name = "${var.project_name}-${var.environment}-answer-keys"
 }
 
 resource "azurerm_storage_account" "answer_keys" {
   name                            = local.storage_account_name
-  resource_group_name             = azurerm_resource_group.answer_keys.name
-  location                        = azurerm_resource_group.answer_keys.location
+  resource_group_name             = data.azurerm_resource_group.answer_keys.name
+  location                        = var.location
   account_tier                    = "Standard"
   account_replication_type        = "LRS"
   https_traffic_only_enabled      = true

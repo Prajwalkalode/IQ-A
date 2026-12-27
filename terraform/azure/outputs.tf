@@ -1,6 +1,6 @@
 output "resource_group_name" {
-  description = "Resource group containing the answer-key storage account."
-  value       = azurerm_resource_group.answer_keys.name
+  description = "Existing resource group containing the answer-key storage account."
+  value       = data.azurerm_resource_group.answer_keys.name
 }
 
 output "storage_account_name" {

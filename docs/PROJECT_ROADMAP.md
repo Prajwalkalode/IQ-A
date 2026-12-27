@@ -759,6 +759,9 @@ or reuse a key for both encryption and signing.
   pipeline service principal cannot register unrelated subscription providers.
   `Microsoft.Storage` must be registered before Azure apply; the deployment
   stage still needs live verification.
+- [x] Use the manually created `quiz-app-dev-answer-keys` resource group as a
+  Terraform data source instead of asking the service principal to create it.
+  The principal still needs Contributor access scoped to that group.
 - [x] Separate the Terraform roots into `terraform/aws/` and
   `terraform/azure/`, update pipeline and operator paths, and preserve both
   remote state keys. Formatting and validation pass for both roots; AWS
