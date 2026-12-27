@@ -416,6 +416,11 @@ unscoped legacy academic records remain future follow-up.
 The current backend consists of four domain services—identity, question, quiz,
 and submission—routed through one common API Gateway using distinct route
 prefixes. Future service decomposition should preserve that public entry point.
+Within those services, Express route registrations are grouped into feature
+modules for authentication, organization/account administration, question
+operations, quiz definitions/assignments/sessions, and submission workflows.
+This is code organization only: the four Lambda deployments, route prefixes,
+API behavior, and data ownership remain unchanged.
 Cognito remains a possible long-term identity provider, but is deferred while
 the first UI uses the existing Identity service. A common public gateway does
 not rule out separate protected internal service endpoints; current
@@ -581,9 +586,11 @@ candidate boundaries and design gates in
   student/group assignment search, browser Back/Forward navigation, and the
   UI version label update. Password confirmation feedback is now available on
   organization signup and password reset, with show/hide controls on password
-  inputs. Cross-cloud evaluation and feedback using Azure, Blob, and Kafka
-  remain proposed; raw submissions and feedback stay AWS-owned. See the
-  roadmap for implementation and authorization details.
+  inputs. Backend route handlers are organized into feature modules within
+  the same four services; deployments and API contracts are unchanged.
+  Cross-cloud evaluation and feedback using Azure, Blob, and Kafka remain
+  proposed; raw submissions and feedback stay AWS-owned. See the roadmap for
+  implementation and authorization details.
 - **1.5+ - Optional learning tracks:** Python/RAG, AI-assisted question review
   and feedback, and bounded ECS/Kubernetes experiments. Bulk account
   provisioning and exceptional post-deadline attempts are deferred.
