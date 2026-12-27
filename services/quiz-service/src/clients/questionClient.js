@@ -48,66 +48,6 @@ async function requestQuestionService(path, options = {}) {
 	}
 }
 
-function topicQuery(topic) {
-	return typeof topic === 'string' && topic.trim()
-		? `&topic=${encodeURIComponent(topic.trim().toLowerCase())}`
-		: '';
-}
-
-function organizationScopeQuery(organizationId) {
-	return organizationId
-		? `organizationId=${encodeURIComponent(organizationId)}`
-		: 'scope=global';
-}
-
-async function countQuestions(topic, organizationId) {
-	const queries = [organizationScopeQuery(organizationId)];
-	if (typeof topic === 'string' && topic.trim()) {
-		queries.push(`topic=${encodeURIComponent(topic.trim().toLowerCase())}`);
-	}
-	const response = await requestQuestionService(
-		`/questions/internal/count?${queries.join('&')}`,
-	);
-	if (
-		!response ||
-		!Number.isSafeInteger(response.available) ||
-		response.available < 0
-	) {
-		throw new QuestionServiceError('Question service returned an invalid count');
-	}
-
-	return response.available;
-}
-
-async function getRandomQuestions(count, topic, organizationId) {
-	const response = await requestQuestionService(
-		`/questions/internal/random?count=${encodeURIComponent(count)}${topicQuery(topic)}&${organizationScopeQuery(organizationId)}`,
-	);
-	if (!response || !Array.isArray(response.questions)) {
-		throw new QuestionServiceError('Question service returned invalid questions');
-	}
-	if (
-		Object.prototype.hasOwnProperty.call(response, 'available') &&
-		(!Number.isSafeInteger(response.available) || response.available < 0)
-	) {
-		throw new QuestionServiceError('Question service returned an invalid count');
-	}
-	if (
-		response.questions.some(
-			(question) =>
-				!question ||
-				typeof question._id !== 'string' ||
-				typeof question.text !== 'string' ||
-				!Array.isArray(question.options) ||
-				question.options.some((option) => typeof option !== 'string'),
-		)
-	) {
-		throw new QuestionServiceError('Question service returned invalid questions');
-	}
-
-	return response;
-}
-
 async function getQuestionsByIds(ids, organizationId) {
 	const response = await requestQuestionService('/questions/internal/selected', {
 		method: 'POST',
@@ -136,4 +76,39 @@ async function getQuestionsByIds(ids, organizationId) {
 	return response.questions;
 }
 
-module.exports = { countQuestions, getQuestionsByIds, getRandomQuestions };
+async function getAnswersByIds(ids, organizationId) {
+	const response = await requestQuestionService('/questions/internal/answers', {
+		method: 'POST',
+		body: JSON.stringify({
+			ids,
+			...(organizationId ? { organizationId } : { scope: 'global' }),
+		}),
+	});
+	if (
+		!Array.isArray(response) ||
+		response.length !== ids.length ||
+		response.some(
+			(answer) =>
+				!answer ||
+				typeof answer._id !== 'string' ||
+				!Number.isInteger(answer.correctIndex),
+		)
+	) {
+		throw new QuestionServiceError('Question service returned invalid answers');
+	}
+
+	const answerIds = new Set(response.map((answer) => answer._id.toLowerCase()));
+	if (
+		answerIds.size !== ids.length ||
+		ids.some((id) => !answerIds.has(id.toLowerCase()))
+	) {
+		throw new QuestionServiceError('Question service returned incomplete answers');
+	}
+
+	const answersById = new Map(
+		response.map((answer) => [answer._id.toLowerCase(), answer]),
+	);
+	return ids.map((id) => answersById.get(id.toLowerCase()));
+}
+
+module.exports = { getAnswersByIds, getQuestionsByIds };

@@ -5,7 +5,6 @@ module.exports = function registerRoutes(router, context) {
 		quizAssignmentRequestSchema,
 		internalOnly,
 		getQuestionsByIds,
-		getRandomQuestions,
 		identityClient,
 		assignmentListResponse,
 		isDuplicateKeyError,
@@ -72,6 +71,7 @@ module.exports = function registerRoutes(router, context) {
 				studentEmail: assignment.studentEmail,
 				status: assignment.status,
 				questionIds: assignment.questions.map(({ questionId }) => questionId),
+				answerKeyVersion: assignment.answerKeyVersion || session.answerKeyVersion || 0,
 				organizationId: assignment.organizationId,
 				revealScore: session.revealScore,
 				assignedByName:
@@ -234,25 +234,18 @@ module.exports = function registerRoutes(router, context) {
 
 			let snapshots = session.questionSnapshots;
 			if (!Array.isArray(snapshots)) {
-				let questions;
-				const hasSelectedQuestions = Array.isArray(session.questionIds);
-				if (session.questionIds) {
-					questions = await getQuestionsByIds(
-						session.questionIds,
-						session.organizationId,
-					);
-				} else {
-					const randomResult = await getRandomQuestions(
-						session.questionCount,
-						session.topic,
-						session.organizationId,
-					);
-					questions = randomResult.questions;
+				if (!Array.isArray(session.questionIds)) {
+					return res.status(409).json({
+						error: 'Select teacher-created questions before assigning this quiz',
+					});
 				}
+				const questions = await getQuestionsByIds(
+					session.questionIds,
+					session.organizationId,
+				);
 				if (
 					questions.length !== session.questionCount ||
-					(hasSelectedQuestions &&
-						session.topic &&
+					(session.topic &&
 						questions.some((question) => normalize(question.topic) !== session.topic))
 				) {
 					return res.status(409).json({ error: 'Quiz questions are no longer available' });
@@ -271,6 +264,7 @@ module.exports = function registerRoutes(router, context) {
 								organizationId: session.organizationId,
 								questions: snapshots,
 								questionSnapshotVersion: snapshotVersion(session),
+								answerKeyVersion: session.answerKeyVersion || 0,
 								assignedByEmail: req.user.email,
 								assignedByName: req.user.name || req.user.email,
 							});

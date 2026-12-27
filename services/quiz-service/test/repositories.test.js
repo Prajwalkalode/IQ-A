@@ -40,10 +40,10 @@ describe('quiz session repository', () => {
 		});
 	});
 
-	it('validates and conditionally creates a timestamped session', async () => {
+	it('creates quiz metadata without storing the answer-key payload', async () => {
 		documentClientMock.on(PutCommand).resolves({});
 
-		const created = await quizSessionRepository.create({
+		const created = await quizSessionRepository.createWithAnswerKey({
 			quizId: ' Math-Quiz ',
 			questionCount: '2',
 			questionIds: ['a'.repeat(24), 'b'.repeat(24)],
@@ -56,6 +56,7 @@ describe('quiz session repository', () => {
 		assert.equal(created.revealScore, false);
 		assert.equal(created.isActive, true);
 		assert.deepEqual(created.questionIds, ['a'.repeat(24), 'b'.repeat(24)]);
+		assert.equal(created.answerKeyVersion, 1);
 		assert.equal(created.questionSnapshotVersion, 0);
 		assert.equal(created.questionSnapshotsSyncedVersion, 0);
 		assert.equal(typeof created.createdAt, 'string');
@@ -63,7 +64,8 @@ describe('quiz session repository', () => {
 		assert.equal(input.TableName, 'quiz-sessions-test');
 		assert.equal(input.ConditionExpression, 'attribute_not_exists(#quizId)');
 		assert.deepEqual(input.Item.questionIds, ['a'.repeat(24), 'b'.repeat(24)]);
-		assert.deepEqual(input.ExpressionAttributeNames, { '#quizId': 'quizId' });
+		assert.equal(input.Item.answerKeyVersion, 1);
+		assert.equal('payload' in input.Item, false);
 	});
 
 	it('queries the creator index in descending order without consistent reads', async () => {
@@ -90,25 +92,42 @@ describe('quiz session repository', () => {
 		);
 
 		documentClientMock.on(UpdateCommand).resolves({
-			Attributes: { quizId: 'math-quiz', revealScore: true },
+			Attributes: {
+				quizId: 'math-quiz',
+				__v: 5,
+				answerKeyVersion: 3,
+				revealScore: true,
+			},
 		});
-		await quizSessionRepository.update('math-quiz', { revealScore: true });
+		const session = {
+			quizId: 'math-quiz',
+			__v: 4,
+			answerKeyVersion: 2,
+			revealScore: false,
+		};
+		const updated = await quizSessionRepository.updateWithAnswerKey(
+			session,
+			{ revealScore: true },
+		);
 		const input = documentClientMock.commandCalls(UpdateCommand)[0].args[0].input;
-		assert.equal(input.ConditionExpression, 'attribute_exists(#quizId)');
+		assert.equal(updated.answerKeyVersion, 3);
+		assert.equal(updated.revealScore, true);
+		assert.equal(input.ConditionExpression, 'attribute_exists(#quizId) AND (#version = :expectedVersion OR (attribute_not_exists(#version) AND :expectedVersion = :zero))');
 		assert.equal(input.ExpressionAttributeNames['#field0'], 'revealScore');
-		assert.equal(input.ExpressionAttributeNames['#field1'], 'updatedAt');
+		assert.equal(input.ExpressionAttributeNames['#field1'], 'answerKeyVersion');
+		assert.equal(input.ExpressionAttributeNames['#field2'], 'updatedAt');
 		assert.equal(input.ExpressionAttributeNames['#version'], '__v');
 		assert.equal(input.ExpressionAttributeValues[':value0'], true);
+		assert.equal(input.ReturnValues, 'ALL_NEW');
 	});
 
 	it('conditionally advances snapshot targets and records the synchronized version', async () => {
 		documentClientMock.on(UpdateCommand).resolves({
 			Attributes: { quizId: 'math-quiz', questionSnapshotVersion: 1 },
 		});
-		await quizSessionRepository.update(
-			'math-quiz',
+		await quizSessionRepository.updateWithAnswerKey(
+			{ quizId: 'math-quiz', __v: 0, answerKeyVersion: 0 },
 			{ questionSnapshotVersion: 1, questionSnapshots: [{ questionId: 'q1' }] },
-			0,
 		);
 		let input = documentClientMock.commandCalls(UpdateCommand)[0].args[0].input;
 		assert.match(input.ConditionExpression, /#version = :expectedVersion/);
@@ -198,13 +217,16 @@ describe('quiz assignment repository', () => {
 			'student@example.com',
 			questions,
 			1,
+			2,
 		);
 		const updateInput = documentClientMock.commandCalls(UpdateCommand)[1].args[0].input;
 		assert.equal(updateInput.ExpressionAttributeNames['#questions'], 'questions');
 		assert.equal(updateInput.ExpressionAttributeNames['#snapshotVersion'], 'questionSnapshotVersion');
+		assert.equal(updateInput.ExpressionAttributeNames['#answerKeyVersion'], 'answerKeyVersion');
 		assert.deepEqual(updateInput.ExpressionAttributeValues[':questions'], questions);
 		assert.equal(updateInput.ExpressionAttributeValues[':snapshotVersion'], 1);
-		assert.match(updateInput.ConditionExpression, /#snapshotVersion < :snapshotVersion/);
+		assert.equal(updateInput.ExpressionAttributeValues[':answerKeyVersion'], 2);
+		assert.match(updateInput.ConditionExpression, /#answerKeyVersion < :answerKeyVersion/);
 	});
 
 	it('conditionally completes an assignment with aliased status and timestamps', async () => {

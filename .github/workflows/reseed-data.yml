@@ -74,7 +74,7 @@ jobs:
           terraform_version: 1.11.4
 
       - name: Initialize Terraform state
-        working-directory: terraform
+        working-directory: terraform/aws
         run: terraform init -input=false -lockfile=readonly
 
       - name: Read DynamoDB table names from Terraform state
@@ -82,7 +82,10 @@ jobs:
           set -euo pipefail
 
           while IFS='=' read -r env_name output_name; do
-            table_name="$(terraform -chdir=terraform output -raw "$output_name")"
+            if ! table_name="$(terraform -chdir=terraform/aws output -raw "$output_name" 2>/dev/null)"; then
+              echo "::error::Could not read Terraform output $output_name."
+              exit 1
+            fi
             if [[ ! "$table_name" =~ ^[A-Za-z0-9_.-]{3,255}$ ]]; then
               echo "::error::Terraform returned an invalid table name for $output_name."
               exit 1

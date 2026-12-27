@@ -49,11 +49,74 @@ resource "aws_iam_role_policy" "ssm" {
 
   policy = jsonencode({
     Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameter"]
+        Resource = var.ssm_parameter_arns
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt"]
+        Resource = "*"
+        Condition = {
+          StringEquals = {
+            "kms:ViaService"                      = "ssm.${var.aws_region}.amazonaws.com"
+            "kms:EncryptionContext:PARAMETER_ARN" = var.ssm_parameter_arns
+          }
+        }
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "dynamodb_stream" {
+  count = length(var.dynamodb_stream_arns) > 0 ? 1 : 0
+
+  name = "${var.function_name}-dynamodb-stream"
+  role = aws_iam_role.execution.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
     Statement = [{
-      Effect   = "Allow"
-      Action   = ["ssm:GetParameter"]
-      Resource = var.ssm_parameter_arns
+      Effect = "Allow"
+      Action = [
+        "dynamodb:DescribeStream",
+        "dynamodb:GetRecords",
+        "dynamodb:GetShardIterator",
+        "dynamodb:ListStreams",
+      ]
+      Resource = var.dynamodb_stream_arns
     }]
+  })
+}
+
+resource "aws_iam_role_policy" "sqs" {
+  count = length(var.sqs_queue_arns) > 0 || length(var.sqs_destination_queue_arns) > 0 ? 1 : 0
+
+  name = "${var.function_name}-sqs"
+  role = aws_iam_role.execution.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = concat(
+      length(var.sqs_queue_arns) > 0 ? [{
+        Effect = "Allow"
+        Action = [
+          "sqs:ChangeMessageVisibility",
+          "sqs:DeleteMessage",
+          "sqs:GetQueueAttributes",
+          "sqs:ReceiveMessage",
+          "sqs:SendMessage",
+        ]
+        Resource = var.sqs_queue_arns
+      }] : [],
+      length(var.sqs_destination_queue_arns) > 0 ? [{
+        Effect   = "Allow"
+        Action   = ["sqs:SendMessage"]
+        Resource = var.sqs_destination_queue_arns
+      }] : [],
+    )
   })
 }
 
@@ -82,12 +145,15 @@ resource "aws_lambda_function" "container" {
     aws_iam_role_policy_attachment.basic_execution,
     aws_iam_role_policy.dynamodb,
     aws_iam_role_policy.ssm,
+    aws_iam_role_policy.dynamodb_stream,
+    aws_iam_role_policy.sqs,
   ]
 
   lifecycle {
     ignore_changes = [
       image_uri,
-      environment,
+      environment[0].variables["JWT_SECRET"],
+      environment[0].variables["INTERNAL_API_KEY"],
     ]
   }
 }

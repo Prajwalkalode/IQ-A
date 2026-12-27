@@ -9,11 +9,7 @@ const {
 const internalOnly = require('../../middleware/internalOnly');
 const requireRole = require('../../middleware/requireRole');
 const verifyToken = require('../../middleware/verifyToken');
-const {
-	countQuestions,
-	getQuestionsByIds,
-	getRandomQuestions,
-} = require('../../clients/questionClient');
+const { getQuestionsByIds } = require('../../clients/questionClient');
 const identityClient = require('../../clients/identityClient');
 const {
 	assignmentListResponse,
@@ -67,6 +63,10 @@ function assignmentSnapshotVersion(assignment) {
 	return assignment.questionSnapshotVersion || 0;
 }
 
+function assignmentAnswerKeyVersion(assignment) {
+	return assignment.answerKeyVersion || 0;
+}
+
 async function snapshotsForSession(session) {
 	if (Array.isArray(session.questionSnapshots)) {
 		return session.questionSnapshots;
@@ -85,16 +85,23 @@ async function snapshotsForSession(session) {
 
 async function synchronizeAssignmentSnapshot(assignment, session) {
 	const version = snapshotVersion(session);
-	if (assignmentSnapshotVersion(assignment) >= version) {
+	const answerKeyVersion = session.answerKeyVersion || 0;
+	const needsQuestionUpdate = assignmentSnapshotVersion(assignment) < version;
+	const needsAnswerKeyUpdate =
+		assignmentAnswerKeyVersion(assignment) < answerKeyVersion;
+	if (!needsQuestionUpdate && !needsAnswerKeyUpdate) {
 		return assignment;
 	}
 
-	const snapshots = await snapshotsForSession(session);
+	const snapshots = needsQuestionUpdate
+		? await snapshotsForSession(session)
+		: assignment.questions;
 	const updated = await quizAssignmentRepository.updateQuestions(
 		assignment.quizId,
 		assignment.studentEmail,
 		snapshots,
 		version,
+		answerKeyVersion,
 	);
 	if (updated) {
 		return updated;
@@ -104,7 +111,11 @@ async function synchronizeAssignmentSnapshot(assignment, session) {
 		assignment.quizId,
 		assignment.studentEmail,
 	);
-	if (!current || assignmentSnapshotVersion(current) < version) {
+	if (
+		!current ||
+		assignmentSnapshotVersion(current) < version ||
+		assignmentAnswerKeyVersion(current) < answerKeyVersion
+	) {
 		throw new Error(
 			`Failed to synchronize question snapshot for ${assignment.quizId}/${assignment.studentEmail}`,
 		);
@@ -157,9 +168,7 @@ module.exports = {
 	internalOnly,
 	requireRole,
 	verifyToken,
-	countQuestions,
 	getQuestionsByIds,
-	getRandomQuestions,
 	identityClient,
 	assignmentListResponse,
 	assignmentResponse,
@@ -177,6 +186,7 @@ module.exports = {
 	teacherDoesNotOwnSession,
 	snapshotVersion,
 	assignmentSnapshotVersion,
+	assignmentAnswerKeyVersion,
 	snapshotsForSession,
 	synchronizeAssignmentSnapshot,
 	reconcileQuizSnapshots,

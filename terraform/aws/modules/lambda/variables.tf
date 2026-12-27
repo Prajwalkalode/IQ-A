@@ -3,6 +3,11 @@ variable "function_name" {
   type        = string
 }
 
+variable "aws_region" {
+  description = "AWS region used to scope SSM-mediated KMS decryption."
+  type        = string
+}
+
 variable "description" {
   description = "Description displayed for the Lambda function."
   type        = string
@@ -41,7 +46,25 @@ variable "dynamodb_table_permissions" {
 }
 
 variable "ssm_parameter_arns" {
-  description = "SSM parameters the function may read."
+  description = "SSM parameters the function may read and decrypt."
+  type        = list(string)
+  default     = []
+}
+
+variable "dynamodb_stream_arns" {
+  description = "DynamoDB Streams the function may consume."
+  type        = list(string)
+  default     = []
+}
+
+variable "sqs_queue_arns" {
+  description = "SQS queues the function may send and receive messages from."
+  type        = list(string)
+  default     = []
+}
+
+variable "sqs_destination_queue_arns" {
+  description = "SQS destination queues the function may send failure records to."
   type        = list(string)
   default     = []
 }

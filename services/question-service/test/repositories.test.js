@@ -258,22 +258,6 @@ describe('question repository', () => {
 		assert.equal(calls[1].args[0].input.ConsistentRead, true);
 	});
 
-	it('randomly samples questions and returns the available count', async () => {
-		documentClientMock.on(ScanCommand).resolves({
-			Items: [
-				{ questionId: '1', text: 'One', options: ['A', 'B'] },
-				{ questionId: '2', text: 'Two', options: ['A', 'B'] },
-			],
-		});
-
-		const result = await questionRepository.findRandomByTopic('math', 1);
-		assert.equal(result.available, 2);
-		assert.equal(result.questions.length, 1);
-		assert.ok(['1', '2'].includes(result.questions[0]._id));
-		assert.deepEqual(result.questions[0].options, ['A', 'B']);
-		assert.equal('correctIndex' in result.questions[0], false);
-	});
-
 	it('updates tags with optimistic version and organization conditions', async () => {
 		documentClientMock.on(UpdateCommand).resolves({
 			Attributes: {

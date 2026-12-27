@@ -1258,74 +1258,6 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
-  /questions/internal/random:
-    get:
-      tags: [Questions]
-      summary: Select random questions for an internal service
-      description: Requires the internal API key. Correct answers are never returned.
-      servers:
-        - url: https://replace-with-question-api-id.execute-api.ap-south-1.amazonaws.com
-      security:
-        - internalApiKey: []
-      parameters:
-        - name: count
-          in: query
-          required: true
-          schema:
-            type: integer
-            minimum: 1
-        - name: topic
-          in: query
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Selected questions. `available` is present when fewer than requested exist.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RandomQuestionsResponse'
-        '400':
-          description: Count must be a positive integer.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
-  /questions/internal/count:
-    get:
-      tags: [Questions]
-      summary: Count available questions for an internal service
-      servers:
-        - url: https://replace-with-question-api-id.execute-api.ap-south-1.amazonaws.com
-      security:
-        - internalApiKey: []
-      parameters:
-        - name: topic
-          in: query
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Number of questions matching the optional topic.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [available]
-                properties:
-                  available:
-                    type: integer
-                    minimum: 0
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
   /questions/internal/selected:
     post:
       tags: [Questions]
@@ -1515,7 +1447,7 @@ paths:
               $ref: '#/components/schemas/CreateQuizRequest'
       responses:
         '201':
-          description: Created quiz session.
+          description: Quiz and encrypted answer-key version are persisted atomically; Azure Blob delivery runs asynchronously.
           content:
             application/json:
               schema:
@@ -1537,13 +1469,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
-          description: The available question bank is too small, or selected questions are unavailable or do not match the subject.
+          description: Selected questions are unavailable or do not match the subject.
           content:
             application/json:
               schema:
-                oneOf:
-                  - $ref: '#/components/schemas/InsufficientQuestionsResponse'
-                  - $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/ErrorResponse'
         '502':
           description: Question service is unavailable.
           content:
@@ -2557,14 +2487,6 @@ components:
           type: array
           items:
             type: string
-    RandomQuestionsResponse:
-      type: object
-      required: [questions]
-      properties:
-        questions:
-          type: array
-          items:
-            $ref: '#/components/schemas/QuizAssignmentQuestion'
     QuizAssignmentQuestion:
       type: object
       required: [questionId, text, options]
@@ -2577,10 +2499,6 @@ components:
           type: array
           items:
             type: string
-        available:
-          type: integer
-          minimum: 0
-          description: Included only when fewer questions are available than requested.
     SelectedQuestion:
       type: object
       required: [_id, text, options]
@@ -2615,6 +2533,7 @@ components:
         - isActive
         - createdAt
         - updatedAt
+        - answerKeyVersion
       properties:
         _id:
           type: string
@@ -2638,6 +2557,11 @@ components:
           items:
             type: string
             pattern: '^[a-fA-F0-9]{24}$'
+          description: Fixed question set selected by the teacher.
+        answerKeyVersion:
+          type: integer
+          minimum: 1
+          description: Latest encrypted answer key version queued for Azure Blob delivery.
         createdBy:
           type: string
         isActive:
@@ -2652,7 +2576,7 @@ components:
           type: integer
     CreateQuizRequest:
       type: object
-      required: [quizId, questionCount]
+      required: [quizId, questionCount, questionIds]
       properties:
         quizId:
           type: string
@@ -2674,12 +2598,13 @@ components:
           minItems: 1
           maxItems: 100
           uniqueItems: true
-          description: Selected question IDs. When provided, its length must equal questionCount.
+          description: Required teacher-selected question IDs. Its length must equal questionCount.
           items:
             type: string
             pattern: '^[a-fA-F0-9]{24}$'
     QuizUpdate:
       type: object
+      description: Every non-empty accepted update creates the next answer-key version.
       properties:
         revealScore:
           type: boolean
@@ -2756,7 +2681,7 @@ components:
           format: email
     InternalQuizSession:
       type: object
-      required: [quizId, createdBy, questionCount, revealScore, isActive]
+      required: [quizId, createdBy, questionCount, revealScore, isActive, answerKeyVersion]
       properties:
         quizId:
           type: string
@@ -2768,9 +2693,12 @@ components:
           type: boolean
         isActive:
           type: boolean
+        answerKeyVersion:
+          type: integer
+          minimum: 1
     InternalAssignment:
       type: object
-      required: [quizId, studentEmail, status, questionIds, revealScore]
+      required: [quizId, studentEmail, status, questionIds, answerKeyVersion, revealScore]
       properties:
         quizId:
           type: string
@@ -2783,6 +2711,9 @@ components:
           type: array
           items:
             type: string
+        answerKeyVersion:
+          type: integer
+          minimum: 1
         revealScore:
           type: boolean
     QuizStartResponse:
@@ -2799,18 +2730,7 @@ components:
         questions:
           type: array
           items:
-            $ref: '#/components/schemas/PublicQuestion'
-    InsufficientQuestionsResponse:
-      type: object
-      required: [error, requested, available]
-      properties:
-        error:
-          type: string
-          example: Not enough questions available
-        requested:
-          type: integer
-        available:
-          type: integer
+            $ref: '#/components/schemas/QuizAssignmentQuestion'
     SubmitAnswer:
       type: object
       required: [questionId, selectedIndex]

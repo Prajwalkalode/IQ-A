@@ -2,6 +2,8 @@ resource "aws_dynamodb_table" "quiz_sessions" {
   name                        = "${var.project_name}-${var.environment}-quiz-sessions"
   billing_mode                = "PAY_PER_REQUEST"
   hash_key                    = "quizId"
+  stream_enabled              = true
+  stream_view_type            = "NEW_AND_OLD_IMAGES"
   deletion_protection_enabled = false
 
   attribute {

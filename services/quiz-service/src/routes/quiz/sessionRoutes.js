@@ -5,7 +5,6 @@ module.exports = function registerRoutes(router, context) {
 		quizAssignmentSchema,
 		internalOnly,
 		getQuestionsByIds,
-		getRandomQuestions,
 		assignmentResponse,
 		isDuplicateKeyError,
 		normalize,
@@ -36,6 +35,7 @@ module.exports = function registerRoutes(router, context) {
 				questionCount: session.questionCount,
 				revealScore: session.revealScore,
 				isActive: session.isActive,
+				answerKeyVersion: session.answerKeyVersion || 0,
 			});
 		} catch (error) {
 			return sendRouteError(res, error, 'Failed to retrieve quiz session');
@@ -85,34 +85,23 @@ module.exports = function registerRoutes(router, context) {
 
 			let assignedQuestions = session.questionSnapshots;
 			if (!Array.isArray(assignedQuestions)) {
-				let questions;
-				if (session.questionIds) {
-					const selectedQuestions = await getQuestionsByIds(
-						session.questionIds,
-						session.organizationId,
-					);
-					if (
-						selectedQuestions.length !== session.questionCount ||
-						(session.topic &&
-							selectedQuestions.some((question) => normalize(question.topic) !== session.topic))
-					) {
-						return res.status(409).json({
-							error: 'Selected questions are no longer available',
-						});
-					}
-					questions = selectedQuestions;
-				} else {
-					const randomResult = await getRandomQuestions(
-						session.questionCount,
-						session.topic,
-						session.organizationId,
-					);
-					if (Object.prototype.hasOwnProperty.call(randomResult, 'available')) {
-						return res.status(409).json({
-							error: 'Not enough questions available right now',
-						});
-					}
-					questions = randomResult.questions;
+				if (!Array.isArray(session.questionIds)) {
+					return res.status(409).json({
+						error: 'Select teacher-created questions before starting this quiz',
+					});
+				}
+				const questions = await getQuestionsByIds(
+					session.questionIds,
+					session.organizationId,
+				);
+				if (
+					questions.length !== session.questionCount ||
+					(session.topic &&
+						questions.some((question) => normalize(question.topic) !== session.topic))
+				) {
+					return res.status(409).json({
+						error: 'Selected questions are no longer available',
+					});
 				}
 				assignedQuestions = questionSnapshots(questions);
 			}
@@ -122,6 +111,7 @@ module.exports = function registerRoutes(router, context) {
 				organizationId: session.organizationId,
 				questions: assignedQuestions,
 				questionSnapshotVersion: snapshotVersion(session),
+				answerKeyVersion: session.answerKeyVersion || 0,
 				startedAt: new Date(),
 			});
 

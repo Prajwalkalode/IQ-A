@@ -26,7 +26,11 @@ TABLE_ENV = {
     "quiz_assignments": "QUIZ_ASSIGNMENTS_TABLE",
     "submissions": "SUBMISSIONS_TABLE",
 }
-LEGACY_TABLES = frozenset(TABLE_ENV) - {"organization_groups"}
+RETIRED_TABLES = frozenset({"quiz_answer_keys"})
+PRE_ANSWER_KEY_TABLES = frozenset(TABLE_ENV)
+LEGACY_TABLES = PRE_ANSWER_KEY_TABLES - {"organization_groups"}
+LEGACY_ANSWER_KEY_TABLES = PRE_ANSWER_KEY_TABLES | RETIRED_TABLES
+LEGACY_ANSWER_KEY_TABLES_WITHOUT_GROUPS = LEGACY_TABLES | RETIRED_TABLES
 SNAPSHOT_ID_PATTERN = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[0-9]+-[0-9]+$")
 SNAPSHOT_PREFIX = "snapshots"
 SNAPSHOT_MANIFEST_KEY_PATTERN = re.compile(
@@ -255,7 +259,10 @@ def _validate_manifest(manifest, snapshot_id):
     tables = manifest.get("tables")
     if not isinstance(tables, dict) or set(tables) not in (
         set(TABLE_ENV),
+        PRE_ANSWER_KEY_TABLES,
         LEGACY_TABLES,
+        LEGACY_ANSWER_KEY_TABLES,
+        LEGACY_ANSWER_KEY_TABLES_WITHOUT_GROUPS,
     ):
         raise ValueError("Snapshot manifest does not contain the expected tables.")
 
@@ -419,7 +426,13 @@ def reseed_data(snapshot_id, bucket, region, table_names):
 
     target_metadata = {}
     for logical_name, saved in manifest_tables.items():
-        table_name = table_names[logical_name]
+        if logical_name in RETIRED_TABLES:
+            continue
+        table_name = table_names.get(logical_name)
+        if not table_name:
+            raise ValueError(
+                f"Snapshot contains {logical_name}, but no target table is configured."
+            )
         _wait_for_active_table(dynamodb, table_name)
         metadata = table_metadata(dynamodb, table_name)
         if (
@@ -435,6 +448,8 @@ def reseed_data(snapshot_id, bucket, region, table_names):
         temp_dir = Path(directory)
         snapshot_files = {}
         for logical_name, table_info in manifest_tables.items():
+            if logical_name in RETIRED_TABLES:
+                continue
             file_path = temp_dir / f"{logical_name}.jsonl.gz"
             s3.download_file(bucket, table_info["objectKey"], str(file_path))
             _verify_snapshot_file(
@@ -468,7 +483,12 @@ def reseed_data(snapshot_id, bucket, region, table_names):
                 restored_count += len(batch)
             print(f"Restored {restored_count} items into {logical_name}.")
 
-    _summary(snapshot_id, bucket, manifest_tables, "restore")
+    restored_tables = {
+        logical_name: table_info
+        for logical_name, table_info in manifest_tables.items()
+        if logical_name not in RETIRED_TABLES
+    }
+    _summary(snapshot_id, bucket, restored_tables, "restore")
 
 
 def main():

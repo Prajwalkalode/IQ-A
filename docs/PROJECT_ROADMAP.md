@@ -655,11 +655,13 @@ assignment remain separate workstreams.
 
 ## 1.4 - Cross-cloud quiz evaluation and feedback
 
-**Status: Frontend improvements complete; cross-cloud architecture and providers remain proposed**
+**Status: Frontend improvements, Azure Blob infrastructure, and the initial encrypted answer-key delivery path are implemented; end-to-end answer-key delivery and cross-cloud evaluation/feedback remain pending**
 
 The target flow moves answer evaluation and feedback generation out of the
-AWS Submission service. The existing implementation remains unchanged until
-the contracts, data ownership, security, and migration have been designed.
+AWS Submission service. The Submission service still does not evaluate answers
+or generate feedback. The implemented answer-key delivery path is a separate
+first integration step for teacher-created quizzes; it does not yet send
+submissions to Azure or change the evaluation flow.
 
 ### Decisions captured for planning
 
@@ -683,7 +685,8 @@ These are the current direction, not implemented infrastructure:
   route. The common public API Gateway routes the student's request to this
   service; Azure processing services have no direct public gateway URLs.
 - Require TLS in transit, message signing, and payload encryption with distinct
-  key purposes. OpenPGP is a candidate, not yet the final format.
+  key purposes. The answer-key path uses OpenPGP; cross-language formats and
+  key lifecycle for the future feedback flow remain to be finalized.
 
 The planned flow is AWS submission -> AWS signing/encryption worker -> Kafka ->
 Azure Blob -> Azure decryption service -> Azure validation service -> AI
@@ -738,6 +741,43 @@ or reuse a key for both encryption and signing.
   Identity service tests (39), UI and Identity lint, UI production build, and
   OpenAPI YAML parsing pass; browser Back/Forward was verified between home
   and signup; `git diff --check` is clean.
+- [x] For teacher-created quizzes, generate versioned answer keys, sign and
+  encrypt them with SSM-managed OpenPGP keys, and deliver them asynchronously
+  to Azure Blob with retry and dead-letter handling. Encrypted payloads are
+  transient SQS messages, not DynamoDB items; quiz-session stream events carry
+  only quiz metadata and trigger key generation. Azure Terraform provisions a
+  private Blob container, and the pipeline creates a create/write-only upload
+  SAS and stores it in AWS SSM. The AWS deployment stage syncs the GitHub
+  Actions signing private key, passphrase, and Azure public encryption key to
+  their SSM SecureStrings. Quiz Lambda decryption is restricted to configured
+  SSM parameters and SSM-mediated KMS use. Infrastructure validation and live
+  Azure deployment pass; end-to-end answer-key delivery verification remains
+  pending.
+- [x] Order deployment as validation -> AWS infrastructure/services -> Azure
+  Blob infrastructure -> frontend, with each stage waiting for the previous
+  stage to succeed. Validate the Azure Terraform configuration in CI.
+- [x] Split the confirmed destruction workflow into dependent stages ordered
+  frontend -> Azure Blob -> remaining AWS infrastructure. Create any requested
+  DynamoDB backup before the first deletion. The workflow removes Azure
+  answer-key blobs but retains the pre-created resource group, Terraform state,
+  and external backup buckets; Azure blobs are not included in the DynamoDB
+  backup.
+- [x] Disable broad AzureRM resource-provider auto-registration because the
+  pipeline service principal cannot register unrelated subscription providers.
+  `Microsoft.Storage` must be registered before Azure apply.
+- [x] Use the manually created `quiz-app-dev-answer-keys` resource group as a
+  Terraform data source instead of asking the service principal to create it.
+  The principal still needs Contributor access scoped to that group.
+- [x] Separate the Terraform roots into `terraform/aws/` and
+  `terraform/azure/`, update pipeline and operator paths, and preserve both
+  remote state keys. Formatting and validation pass for both roots; AWS
+  validation reports existing provider deprecation warnings for `range_key`.
+- [x] Remove obsolete unused Quiz question-query helpers and verify Quiz
+  service lint and all 32 Quiz tests pass.
+- [x] Remove the answer-key payload table and its backup/restore configuration.
+  Legacy snapshots containing that table remain readable, but those retired
+  records are ignored on restore. Drain pending deliveries from existing
+  deployments before applying the table removal.
 - [ ] Define who owns raw submissions in AWS S3 and their DynamoDB processing
   state, retention, deletion, and retry lifecycle.
 - [ ] Select the managed Kafka-compatible broker/provider and configure

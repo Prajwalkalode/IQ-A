@@ -3,7 +3,6 @@ module.exports = function registerRoutes(router, context) {
 		quizSessionRepository,
 		quizSessionSchema,
 		quizSessionUpdateSchema,
-		countQuestions,
 		getQuestionsByIds,
 		isDuplicateKeyError,
 		normalize,
@@ -31,34 +30,23 @@ module.exports = function registerRoutes(router, context) {
 				organizationId: req.user.organizationId,
 			});
 
-			if (session.questionIds) {
-				const selectedQuestions = await getQuestionsByIds(
-					session.questionIds,
-					session.organizationId,
-				);
-				if (selectedQuestions.length !== session.questionCount) {
-					return res.status(422).json({ error: 'Some selected questions are unavailable' });
-				}
-				if (
-					session.topic &&
-					selectedQuestions.some((question) => normalize(question.topic) !== session.topic)
-				) {
-					return res.status(422).json({
-						error: 'Selected questions must match the selected subject',
-					});
-				}
-			} else {
-				const available = await countQuestions(session.topic, session.organizationId);
-				if (available < session.questionCount) {
-					return res.status(422).json({
-						error: 'Not enough questions available',
-						requested: session.questionCount,
-						available,
-					});
-				}
+			const selectedQuestions = await getQuestionsByIds(
+				session.questionIds,
+				session.organizationId,
+			);
+			if (selectedQuestions.length !== session.questionCount) {
+				return res.status(422).json({ error: 'Some selected questions are unavailable' });
+			}
+			if (
+				session.topic &&
+				selectedQuestions.some((question) => normalize(question.topic) !== session.topic)
+			) {
+				return res.status(422).json({
+					error: 'Selected questions must match the selected subject',
+				});
 			}
 
-			const createdSession = await quizSessionRepository.create(session);
+			const createdSession = await quizSessionRepository.createWithAnswerKey(session);
 			return res.status(201).json(quizSessionResponse(createdSession));
 		} catch (error) {
 			if (isDuplicateKeyError(error)) {
@@ -109,60 +97,48 @@ module.exports = function registerRoutes(router, context) {
 
 			if (Object.keys(updates).length) {
 				const validatedUpdates = quizSessionUpdateSchema.parse(updates);
-				let snapshots;
-				if (validatedUpdates.questionIds) {
-					if (validatedUpdates.questionIds.length !== session.questionCount) {
-						return res.status(400).json({
-							error: 'questionIds must match the quiz question count',
-						});
-					}
-					const selectedQuestions = await getQuestionsByIds(
-						validatedUpdates.questionIds,
-						session.organizationId,
-					);
-					if (
-						selectedQuestions.length !== session.questionCount ||
-						(session.topic &&
-							selectedQuestions.some(
-								(question) => normalize(question.topic) !== session.topic,
-							))
-					) {
-						return res.status(422).json({
-							error: 'Selected questions must be available and match the quiz subject',
-						});
-					}
-					snapshots = questionSnapshots(selectedQuestions);
+				const questionIds = validatedUpdates.questionIds || session.questionIds;
+				if (!Array.isArray(questionIds)) {
+					return res.status(409).json({
+						error: 'Select teacher-created questions before updating this quiz',
+					});
 				}
-				let updatedSession;
-				const questionIdsChanged = snapshots && JSON.stringify(validatedUpdates.questionIds) !==
-					JSON.stringify(session.questionIds || []);
+				if (questionIds.length !== session.questionCount) {
+					return res.status(400).json({
+						error: 'questionIds must match the quiz question count',
+					});
+				}
+
+				const selectedQuestions = await getQuestionsByIds(
+					questionIds,
+					session.organizationId,
+				);
+				if (
+					selectedQuestions.length !== session.questionCount ||
+					(session.topic &&
+						selectedQuestions.some(
+							(question) => normalize(question.topic) !== session.topic,
+						))
+				) {
+					return res.status(422).json({
+						error: 'Selected questions must be available and match the quiz subject',
+					});
+				}
+				const questionIdsChanged =
+					JSON.stringify(questionIds) !== JSON.stringify(session.questionIds || []);
 				if (questionIdsChanged) {
-					const version = snapshotVersion(session) + 1;
-					updatedSession = await quizSessionRepository.update(
-						quizId,
-						{
-							...validatedUpdates,
-							questionSnapshotVersion: version,
-							questionSnapshots: snapshots,
-						},
-						session.__v || 0,
-					);
-					if (!updatedSession) {
-						return res.status(409).json({ error: 'Quiz changed; retry the update' });
-					}
-					updatedSession = await reconcileQuizSnapshots(quizId, updatedSession);
-				} else {
-					updatedSession = await quizSessionRepository.update(quizId, validatedUpdates);
-					if (!updatedSession) {
-						return res.status(404).json({ error: 'Quiz not found' });
-					}
-					if (
-						snapshotVersion(updatedSession) >
-						(updatedSession.questionSnapshotsSyncedVersion || 0)
-					) {
-						updatedSession = await reconcileQuizSnapshots(quizId, updatedSession);
-					}
+					validatedUpdates.questionSnapshotVersion = snapshotVersion(session) + 1;
+					validatedUpdates.questionSnapshots = questionSnapshots(selectedQuestions);
 				}
+
+				let updatedSession = await quizSessionRepository.updateWithAnswerKey(
+					session,
+					validatedUpdates,
+				);
+				if (!updatedSession) {
+					return res.status(409).json({ error: 'Quiz changed; retry the update' });
+				}
+				updatedSession = await reconcileQuizSnapshots(quizId, updatedSession);
 				return res.status(200).json(quizSessionResponse(updatedSession));
 			}
 			const currentSession =

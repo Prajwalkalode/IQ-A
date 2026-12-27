@@ -32,7 +32,7 @@ async function findByQuizId(quizId) {
 	return toSession(result.Item);
 }
 
-async function create(input) {
+async function createWithAnswerKey(input) {
 	const data = quizSessionSchema.parse(input);
 	const now = new Date().toISOString();
 	const session = {
@@ -41,6 +41,7 @@ async function create(input) {
 		...data,
 		questionSnapshotVersion: 0,
 		questionSnapshotsSyncedVersion: 0,
+		answerKeyVersion: 1,
 		isActive: true,
 		createdAt: now,
 		updatedAt: now,
@@ -104,9 +105,14 @@ async function listByOrganization(organizationId) {
 	);
 }
 
-async function update(quizId, updates, expectedVersion) {
+async function updateWithAnswerKey(session, updates) {
 	const now = new Date().toISOString();
-	const updateEntries = Object.entries({ ...updates, updatedAt: now });
+	const answerKeyVersion = (session.answerKeyVersion || 0) + 1;
+	const updateEntries = Object.entries({
+		...updates,
+		answerKeyVersion,
+		updatedAt: now,
+	});
 	const ExpressionAttributeNames = {};
 	const ExpressionAttributeValues = {};
 	const UpdateExpression = `SET ${updateEntries
@@ -119,19 +125,17 @@ async function update(quizId, updates, expectedVersion) {
 	ExpressionAttributeNames['#quizId'] = 'quizId';
 	ExpressionAttributeNames['#version'] = '__v';
 	ExpressionAttributeValues[':one'] = 1;
-	let ConditionExpression = 'attribute_exists(#quizId)';
-	if (expectedVersion !== undefined) {
-		ConditionExpression +=
-			' AND (#version = :expectedVersion OR (attribute_not_exists(#version) AND :expectedVersion = :zero))';
-		ExpressionAttributeValues[':expectedVersion'] = expectedVersion;
-		ExpressionAttributeValues[':zero'] = 0;
-	}
+	const expectedVersion = session.__v || 0;
+	const ConditionExpression =
+		'attribute_exists(#quizId) AND (#version = :expectedVersion OR (attribute_not_exists(#version) AND :expectedVersion = :zero))';
+	ExpressionAttributeValues[':expectedVersion'] = expectedVersion;
+	ExpressionAttributeValues[':zero'] = 0;
 
 	try {
 		const result = await documentClient.send(
 			new UpdateCommand({
 				TableName: TABLE_NAME(),
-				Key: { quizId },
+				Key: { quizId: session.quizId },
 				UpdateExpression,
 				ConditionExpression,
 				ExpressionAttributeNames,
@@ -139,7 +143,13 @@ async function update(quizId, updates, expectedVersion) {
 				ReturnValues: 'ALL_NEW',
 			}),
 		);
-		return result.Attributes;
+		return result.Attributes || {
+			...session,
+			...updates,
+			answerKeyVersion,
+			updatedAt: now,
+			__v: expectedVersion + 1,
+		};
 	} catch (error) {
 		if (error.name === 'ConditionalCheckFailedException') {
 			return null;
@@ -184,11 +194,11 @@ async function markQuestionSnapshotSynced(quizId, version) {
 }
 
 module.exports = {
-	create,
+	createWithAnswerKey,
 	findByQuizId,
 	listAll: scanAll,
 	listByCreator,
 	listByOrganization,
 	markQuestionSnapshotSynced,
-	update,
+	updateWithAnswerKey,
 };
