@@ -79,6 +79,9 @@ state bucket at `iq-a/azure-answer-keys.tfstate`. The Azure stage creates an
 HTTPS-only SAS limited to creating and writing blobs, then stores the URL as a
 SecureString at
 `/quiz-app/dev/integrations/answer-key/azure-blob-container-sas-url` in AWS SSM.
+The AzureRM provider does not automatically register resource providers;
+`Microsoft.Storage` must already be registered in the subscription. This avoids
+requiring the deployment service principal to register unrelated providers.
 The SAS expires after one year and is refreshed on each deployment; redeploy
 before it expires if the pipeline has been idle for an extended period. During
 AWS deployment, the pipeline writes the three answer-key Actions secrets to
@@ -110,8 +113,9 @@ deployment also needs permission to create the ECR repositories and their
 policies; thereafter the published ECR push policy can be attached to the
 deployment identity for scoped image publishing. The Azure service principal
 must be allowed to create the resource group and storage account and list the
-storage account key used to issue the scoped SAS; prefer a dedicated,
-least-privilege deployment identity.
+storage account key used to issue the scoped SAS; `Microsoft.Storage` must be
+registered before running the pipeline. Prefer a dedicated, least-privilege
+deployment identity.
 The UI bucket is a third, Terraform-managed bucket; it is created when the
 manual deployment workflow is run. The state and external backup buckets remain
 separate and survive project destruction.

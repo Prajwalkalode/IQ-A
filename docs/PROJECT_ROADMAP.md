@@ -755,6 +755,10 @@ or reuse a key for both encryption and signing.
 - [x] Order deployment as validation -> AWS infrastructure/services -> Azure
   Blob infrastructure -> frontend, with each stage waiting for the previous
   stage to succeed. Validate the Azure Terraform configuration in CI.
+- [x] Disable broad AzureRM resource-provider auto-registration because the
+  pipeline service principal cannot register unrelated subscription providers.
+  `Microsoft.Storage` must be registered before Azure apply; the deployment
+  stage still needs live verification.
 - [x] Separate the Terraform roots into `terraform/aws/` and
   `terraform/azure/`, update pipeline and operator paths, and preserve both
   remote state keys. Formatting and validation pass for both roots; AWS
