@@ -30,7 +30,8 @@ The summaries below are based on the merged history of `developing/1.0` and
 ## Architecture update proposal
 
 **Status: Common gateway defined in Terraform; deployment pending.
-Service decomposition remains proposed.**
+Code-level route modularization complete; deployment-level service
+decomposition remains proposed.**
 
 The current deployment has four domain-oriented services and four public API
 Gateways. Terraform now defines one common public API Gateway, with distinct
@@ -39,6 +40,17 @@ replaces the four existing gateways with this one; it does not retain legacy
 gateways. Splitting service responsibilities into smaller independently
 deployed services remains a later proposal, not an instruction to create them
 immediately.
+
+### Completed code modularization
+
+- [x] Split Express route registrations into feature-focused modules for
+  Identity authentication, organization/account management, and directory
+  operations; Question public and internal operations; Quiz definitions,
+  assignments, and sessions; and Submission creation and reads/reports.
+  Preserve existing paths, middleware, status codes, response shapes, and the
+  four deployed service boundaries. Validation: all Identity (39), Quiz (24),
+  Question (19), and Submission (12) tests pass; all four service lint suites
+  pass.
 
 ### Candidate capability boundaries
 
