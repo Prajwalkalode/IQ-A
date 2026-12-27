@@ -4,6 +4,7 @@ import {
   createOrganizationAccount,
 } from '../api/identityApi'
 import { getUserFacingMessage } from '../api/userFacingErrors'
+import PasswordInput from './PasswordInput'
 import OrganizationEmailField from './OrganizationEmailField'
 import {
   composeOrganizationEmail,
@@ -159,8 +160,8 @@ function OrganizationAccountProvisioningPanel({ role, token, emailDomain, onCrea
           ) : null}
           <label className="form-field">
             <span>Temporary password (change required at first sign-in)</span>
-            <input
-              type="password"
+            <PasswordInput
+              aria-label="Temporary password (change required at first sign-in)"
               autoComplete="new-password"
               minLength={8}
               maxLength={128}

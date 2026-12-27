@@ -14,6 +14,7 @@ import AccountMenu from '../components/AccountMenu'
 import Brand from '../components/Brand'
 import LoadingSpinner from '../components/LoadingSpinner'
 import OrganizationEmailField from '../components/OrganizationEmailField'
+import PasswordInput from '../components/PasswordInput'
 import SiteFooter from '../components/SiteFooter'
 import {
   filterOrganizations,
@@ -687,8 +688,8 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
                   />
                   <label className="form-field">
                     <span>Temporary password (change required at first sign-in)</span>
-                    <input
-                      type="password"
+                    <PasswordInput
+                      aria-label="Temporary password (change required at first sign-in)"
                       value={orgAdminForm.password}
                       minLength={8}
                       onChange={(event) => setOrgAdminForm((current) => ({
@@ -774,8 +775,8 @@ function ProductAdminDashboardPage({ profile, token, onLogout }) {
                     </label>
                     <label className="form-field">
                       <span>New password (optional)</span>
-                      <input
-                        type="password"
+                      <PasswordInput
+                        aria-label="New password (optional)"
                         value={editOrgAdmin.password}
                         minLength={8}
                         onChange={(event) => setEditOrgAdmin((current) => ({

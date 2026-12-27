@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { authenticateUser } from '../api/identityApi'
 import { getUserFacingMessage } from '../api/userFacingErrors'
 import LoadingSpinner from '../components/LoadingSpinner'
+import PasswordInput from '../components/PasswordInput'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
 import '../styles/landing.css'
@@ -65,10 +66,10 @@ function StudentLoginPage({
 
             <label className="form-field">
               <span>Password</span>
-              <input
+              <PasswordInput
+                aria-label="Password"
                 autoComplete="current-password"
                 name="password"
-                type="password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 required

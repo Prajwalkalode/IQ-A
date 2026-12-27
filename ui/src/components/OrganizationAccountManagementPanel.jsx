@@ -6,6 +6,7 @@ import {
 } from '../api/identityApi'
 import { getUserFacingMessage } from '../api/userFacingErrors'
 import OrganizationAccountProvisioningPanel from './OrganizationAccountProvisioningPanel'
+import PasswordInput from './PasswordInput'
 
 const roleLabels = {
   org_manager: 'organization manager',
@@ -191,8 +192,8 @@ function OrganizationAccountManagementPanel({ role, token, emailDomain }) {
           ) : null}
           <label className="form-field">
             <span>New password (leave blank to keep current)</span>
-            <input
-              type="password"
+            <PasswordInput
+            aria-label="New password (leave blank to keep current)"
               autoComplete="new-password"
               minLength={8}
               maxLength={128}

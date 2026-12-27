@@ -579,9 +579,11 @@ candidate boundaries and design gates in
 - **1.4 - In progress:** Implemented live account-email availability and
   first-login password-match feedback, clearer new-subject selection, unified
   student/group assignment search, browser Back/Forward navigation, and the
-  UI version label update. Cross-cloud evaluation and feedback using Azure,
-  Blob, and Kafka remain proposed; raw submissions and feedback stay
-  AWS-owned. See the roadmap for implementation and authorization details.
+  UI version label update. Password confirmation feedback is now available on
+  organization signup and password reset, with show/hide controls on password
+  inputs. Cross-cloud evaluation and feedback using Azure, Blob, and Kafka
+  remain proposed; raw submissions and feedback stay AWS-owned. See the
+  roadmap for implementation and authorization details.
 - **1.5+ - Optional learning tracks:** Python/RAG, AI-assisted question review
   and feedback, and bounded ECS/Kubernetes experiments. Bulk account
   provisioning and exceptional post-deadline attempts are deferred.

@@ -703,6 +703,9 @@ or reuse a key for both encryption and signing.
   fields contain values, show a green match indicator or a red mismatch
   indicator with an inline explanation; preserve server-side password-change
   validation and prevent submission when the values differ.
+- [x] Add confirm-password validation with match/mismatch feedback to
+  organization signup and password reset. Provide accessible show/hide
+  controls for password inputs across the frontend.
 - [x] Improve the add-question subject selector: when an existing subject is
   selected and the new-subject field is empty, continue with the selected
   subject. Add a clear/close control for new-subject entry, and show an inline
