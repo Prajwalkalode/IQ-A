@@ -122,15 +122,15 @@ jobs:
           terraform_version: 1.11.4
 
       - name: Check formatting
-        working-directory: terraform
+        working-directory: terraform/aws
         run: terraform fmt -check -recursive
 
       - name: Initialize providers
-        working-directory: terraform
+        working-directory: terraform/aws
         run: terraform init -backend=false -input=false -lockfile=readonly
 
       - name: Validate configuration
-        working-directory: terraform
+        working-directory: terraform/aws
         run: terraform validate
 
   terraform-azure:

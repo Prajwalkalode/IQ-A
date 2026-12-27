@@ -118,14 +118,14 @@ jobs:
           aws-region: ap-south-1
 
       - name: Initialize Terraform
-        working-directory: terraform
+        working-directory: terraform/aws
         run: terraform init -input=false -lockfile=readonly
 
       - name: Create ECR repositories
         run: |
           set -euo pipefail
 
-          terraform -chdir=terraform apply \
+          terraform -chdir=terraform/aws apply \
             -input=false \
             -auto-approve \
             -target=aws_ecr_repository.services \
@@ -137,7 +137,7 @@ jobs:
 
           rollback_file="$RUNNER_TEMP/iq-a-image-rollback.json"
           printf '{}' > "$rollback_file"
-          if terraform -chdir=terraform output -json container_lambda_function_names > "$RUNNER_TEMP/container-lambda-names.json" 2>/dev/null; then
+          if terraform -chdir=terraform/aws output -json container_lambda_function_names > "$RUNNER_TEMP/container-lambda-names.json" 2>/dev/null; then
             for service in identity question quiz submission; do
               function_name="$(jq -r --arg service "$service" '.[$service] // empty' "$RUNNER_TEMP/container-lambda-names.json")"
               if [[ -z "$function_name" ]]; then
@@ -224,7 +224,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          repositories="$(terraform -chdir=terraform output -json container_image_repository_urls)"
+          repositories="$(terraform -chdir=terraform/aws output -json container_image_repository_urls)"
           for service in identity question quiz submission; do
             repository="$(jq -r --arg service "$service" '.[$service]' <<< "$repositories")"
             image_uri="${repository}:${CONTAINER_IMAGE_TAG}"
@@ -233,12 +233,12 @@ jobs:
           done
 
       - name: Plan infrastructure and Lambda container deployment
-        working-directory: terraform
+        working-directory: terraform/aws
         run: terraform plan -input=false -var="container_image_tag=$CONTAINER_IMAGE_TAG" -out="$RUNNER_TEMP/terraform.tfplan"
 
       - name: Apply infrastructure and route API to container Lambdas
         id: terraform_apply
-        working-directory: terraform
+        working-directory: terraform/aws
         run: terraform apply -input=false "$RUNNER_TEMP/terraform.tfplan"
 
       - name: Configure Lambda application secrets
@@ -249,9 +249,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          refresh_tokens_table="$(terraform -chdir=terraform output -raw identity_refresh_tokens_table_name)"
+          refresh_tokens_table="$(terraform -chdir=terraform/aws output -raw identity_refresh_tokens_table_name)"
           for service in identity question quiz submission; do
-            function_name="$(terraform -chdir=terraform output -raw "${service}_lambda_function_name")"
+            function_name="$(terraform -chdir=terraform/aws output -raw "${service}_lambda_function_name")"
             current_env="$RUNNER_TEMP/${service}-current.json"
             merged_env="$RUNNER_TEMP/${service}-merged.json"
             lambda_env="$RUNNER_TEMP/${service}-environment.json"
@@ -316,9 +316,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          repositories="$(terraform -chdir=terraform output -json container_image_repository_urls)"
+          repositories="$(terraform -chdir=terraform/aws output -json container_image_repository_urls)"
           for service in identity question quiz submission; do
-            function_name="$(terraform -chdir=terraform output -raw "${service}_lambda_function_name")"
+            function_name="$(terraform -chdir=terraform/aws output -raw "${service}_lambda_function_name")"
             repository="$(jq -r --arg service "$service" '.[$service]' <<< "$repositories")"
             aws lambda update-function-code \
               --function-name "$function_name" \
@@ -331,7 +331,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          endpoint="$(terraform -chdir=terraform output -raw api_endpoint)"
+          endpoint="$(terraform -chdir=terraform/aws output -raw api_endpoint)"
           for service in identity question quiz submission; do
             expected="${service}-service ok"
             response="$(curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 "$endpoint/health/$service")"
@@ -373,7 +373,7 @@ jobs:
           rollback_file="${IMAGE_ROLLBACK_FILE:?Missing captured image rollback data}"
           previous_image_count="$(jq '[.[] | select(length > 0)] | length' "$rollback_file")"
           if [[ "$previous_image_count" == "4" ]]; then
-            function_names="$(terraform -chdir=terraform output -json container_lambda_function_names)"
+            function_names="$(terraform -chdir=terraform/aws output -json container_lambda_function_names)"
             for service in identity question quiz submission; do
               function_name="$(jq -r --arg service "$service" '.[$service]' <<< "$function_names")"
               image_uri="$(jq -r --arg service "$service" '.[$service]' "$rollback_file")"
@@ -413,7 +413,7 @@ jobs:
           set -euo pipefail
 
           while IFS='=' read -r env_name output_name; do
-            if ! table_name="$(terraform -chdir=terraform output -raw "$output_name" 2>/dev/null)"; then
+            if ! table_name="$(terraform -chdir=terraform/aws output -raw "$output_name" 2>/dev/null)"; then
               if [[ "$env_name" == "QUIZ_ANSWER_KEYS_TABLE" ]]; then
                 echo "::notice::The answer-key table is not present in Terraform state."
                 continue
@@ -578,7 +578,7 @@ jobs:
           aws-region: ap-south-1
 
       - name: Initialize AWS Terraform state
-        working-directory: terraform
+        working-directory: terraform/aws
         run: terraform init -input=false -lockfile=readonly
 
       - name: Build frontend
@@ -586,12 +586,12 @@ jobs:
           set -euo pipefail
 
           npm ci --prefix ui
-          api_endpoint="$(terraform -chdir=terraform output -raw api_endpoint)"
+          api_endpoint="$(terraform -chdir=terraform/aws output -raw api_endpoint)"
           VITE_API_BASE_URL="$api_endpoint" npm run build --prefix ui
 
       - name: Wait for CloudFront distribution
         run: |
-          distribution_id="$(terraform -chdir=terraform output -raw ui_cloudfront_distribution_id)"
+          distribution_id="$(terraform -chdir=terraform/aws output -raw ui_cloudfront_distribution_id)"
           aws cloudfront wait distribution-deployed --id "$distribution_id"
 
       - name: Publish UI and invalidate CloudFront
@@ -599,9 +599,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          bucket_name="$(terraform -chdir=terraform output -raw ui_bucket_name)"
-          distribution_id="$(terraform -chdir=terraform output -raw ui_cloudfront_distribution_id)"
-          ui_url="$(terraform -chdir=terraform output -raw ui_url)"
+          bucket_name="$(terraform -chdir=terraform/aws output -raw ui_bucket_name)"
+          distribution_id="$(terraform -chdir=terraform/aws output -raw ui_cloudfront_distribution_id)"
+          ui_url="$(terraform -chdir=terraform/aws output -raw ui_url)"
 
           aws s3 sync ui/dist "s3://$bucket_name" \
             --delete \

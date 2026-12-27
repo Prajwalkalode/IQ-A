@@ -754,6 +754,10 @@ or reuse a key for both encryption and signing.
 - [x] Order deployment as validation -> AWS infrastructure/services -> Azure
   Blob infrastructure -> frontend, with each stage waiting for the previous
   stage to succeed. Validate the Azure Terraform configuration in CI.
+- [x] Separate the Terraform roots into `terraform/aws/` and
+  `terraform/azure/`, update pipeline and operator paths, and preserve both
+  remote state keys. Formatting and validation pass for both roots; AWS
+  validation reports existing provider deprecation warnings for `range_key`.
 - [x] Remove obsolete unused Quiz question-query helpers and verify Quiz
   service lint and all 29 Quiz tests pass.
 - [x] Include the encrypted answer-key table in DynamoDB backup/restore and

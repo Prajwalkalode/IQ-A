@@ -3,12 +3,13 @@ Institute Quiz - Application
 
 ## Terraform
 
-The Terraform configuration in `terraform/` provisions DynamoDB tables, ECR
+The AWS Terraform root in `terraform/aws/` provisions DynamoDB tables, ECR
 repositories, Lambda functions, and an API Gateway HTTP API for the identity,
 question, quiz, and submission services. Service Lambdas use Lambda-compatible
 container images. It also hosts the compiled React UI in a private S3 bucket
-served through CloudFront. It requires Terraform 1.11 or newer and the AWS
-provider 6.x.
+served through CloudFront. The separate Azure root in `terraform/azure/`
+provisions the private answer-key Blob container. The AWS root requires
+Terraform 1.11 or newer and the AWS provider 6.x.
 
 Terraform state is stored in the `iq-a-state-bucket` S3 bucket at
 `iq-a/terraform.tfstate`, with S3 lockfile locking enabled. Keep this bucket
@@ -17,7 +18,7 @@ Terraform uses the standard AWS credential provider chain. For local
 development, set `AWS_PROFILE=iq-a`.
 
 ```powershell
-cd terraform
+cd terraform\aws
 terraform init
 ```
 
@@ -36,6 +37,7 @@ To remove the application stack, including its ECR repositories, DynamoDB
 tables, and hosted UI:
 
 ```powershell
+cd terraform\aws
 $imageTag = "sha-$(git rev-parse HEAD)-1-1"
 terraform destroy -var="container_image_tag=$imageTag"
 ```
@@ -44,7 +46,7 @@ This destroys the application stack, including its tables and data, UI bucket,
 and CloudFront distribution. It does not delete the separate Terraform state
 bucket or the external DynamoDB backup bucket.
 
-The root configuration defaults `project_name` to `quiz-app` and
+The AWS root configuration defaults `project_name` to `quiz-app` and
 `environment` to `dev`; the AWS region is `ap-south-1`.
 
 The manually triggered GitHub Actions workflow in
@@ -273,8 +275,9 @@ ZIP placeholder package data from state during migration.
 
 Terraform provisions one common API Gateway HTTP API and routes the existing
 `/auth`, `/questions`, `/quiz`, and `/submissions` paths directly to their
-service Lambdas using payload format 2.0. Use `terraform output api_endpoint`
-for the shared base URL; application route paths remain unchanged.
+service Lambdas using payload format 2.0. Use
+`terraform -chdir=terraform\aws output -raw api_endpoint` for the shared base
+URL; application route paths remain unchanged.
 `/health/{identity|question|quiz|submission}` checks each routed Lambda, while
 `/health` checks identity through the common gateway. Quiz and submission call
 Question and Quiz over the common gateway using their existing SSM-discovered
@@ -357,9 +360,9 @@ API failures are shown as user-friendly messages rather than raw server error de
 
 ```powershell
 # From the repository root, copy the current API endpoint:
-terraform -chdir=terraform output -raw api_endpoint
+terraform -chdir=terraform\aws output -raw api_endpoint
 # After the manual deployment workflow creates the hosted frontend:
-terraform -chdir=terraform output -raw ui_url
+terraform -chdir=terraform\aws output -raw ui_url
 
 cd ui
 npm install

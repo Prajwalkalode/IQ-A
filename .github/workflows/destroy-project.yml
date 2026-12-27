@@ -68,7 +68,7 @@ jobs:
           aws-region: ap-south-1
 
       - name: Initialize Terraform
-        working-directory: terraform
+        working-directory: terraform/aws
         run: terraform init -input=false -lockfile=readonly
 
       - name: Require backup bucket configuration
@@ -95,7 +95,7 @@ jobs:
           set -euo pipefail
 
           while IFS='=' read -r env_name output_name; do
-            if ! table_name="$(terraform -chdir=terraform output -raw "$output_name" 2>/dev/null)"; then
+            if ! table_name="$(terraform -chdir=terraform/aws output -raw "$output_name" 2>/dev/null)"; then
               if [[ "$env_name" == "QUIZ_ANSWER_KEYS_TABLE" ]]; then
                 echo "::notice::The answer-key table is not present in Terraform state; preserving the existing tables only."
                 continue
@@ -143,21 +143,21 @@ jobs:
         run: |
           set -euo pipefail
 
-          if terraform -chdir=terraform state list | grep -Fxq 'aws_cloudfront_distribution.ui'; then
-            terraform -chdir=terraform apply \
+          if terraform -chdir=terraform/aws state list | grep -Fxq 'aws_cloudfront_distribution.ui'; then
+            terraform -chdir=terraform/aws apply \
               -input=false \
               -auto-approve \
               -target=aws_cloudfront_distribution.ui \
               -var='ui_distribution_enabled=false' \
               -var="container_image_tag=$CONTAINER_IMAGE_TAG"
-            distribution_id="$(terraform -chdir=terraform output -raw ui_cloudfront_distribution_id)"
+            distribution_id="$(terraform -chdir=terraform/aws output -raw ui_cloudfront_distribution_id)"
             aws cloudfront wait distribution-deployed --id "$distribution_id"
           fi
 
       - name: Plan infrastructure destruction
-        working-directory: terraform
+        working-directory: terraform/aws
         run: terraform plan -destroy -input=false -var="container_image_tag=$CONTAINER_IMAGE_TAG" -out="$RUNNER_TEMP/terraform-destroy.tfplan"
 
       - name: Destroy infrastructure
-        working-directory: terraform
+        working-directory: terraform/aws
         run: terraform apply -input=false "$RUNNER_TEMP/terraform-destroy.tfplan"

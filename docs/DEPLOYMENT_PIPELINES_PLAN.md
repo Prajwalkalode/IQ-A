@@ -11,9 +11,9 @@ Terraform Cloud is not required.
 
 - `.github/workflows/validate.yml` already runs lint and tests for all four
   services on pushes and pull requests.
-- `terraform/` provisions the DynamoDB tables, four Lambda functions, and four
-  API Gateway HTTP APIs, plus a private S3 bucket and CloudFront distribution
-  for the static UI. Lambda packages currently start as placeholders.
+- `terraform/aws/` provisions the DynamoDB tables, Lambda functions, common API
+  Gateway, and static UI hosting. `terraform/azure/` provisions the private
+  answer-key Blob container.
 - Lambda API URLs are available as Terraform outputs. They are public HTTP API
   endpoints with no API Gateway authorizer configured.
 - Terraform stores state in the `iq-a-state-bucket` S3 backend with native
