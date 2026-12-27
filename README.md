@@ -632,7 +632,8 @@ candidate boundaries and design gates in
   Azure Blob, and frontend deployment as sequential stages. Live Azure apply
   and delivery verification, plus the separate cross-cloud submission
   evaluation and feedback flow, remain pending; raw submissions and feedback
-  stay AWS-owned. See the roadmap for details.
+  stay AWS-owned. Quiz-service lint and all 29 Quiz tests pass after removing
+  obsolete unused helpers. See the roadmap for details.
 - **1.5+ - Optional learning tracks:** Python/RAG, AI-assisted question review
   and feedback, and bounded ECS/Kubernetes experiments. Bulk account
   provisioning and exceptional post-deadline attempts are deferred.

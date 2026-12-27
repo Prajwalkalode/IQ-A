@@ -48,12 +48,6 @@ async function requestQuestionService(path, options = {}) {
 	}
 }
 
-function organizationScopeQuery(organizationId) {
-	return organizationId
-		? `organizationId=${encodeURIComponent(organizationId)}`
-		: 'scope=global';
-}
-
 async function getQuestionsByIds(ids, organizationId) {
 	const response = await requestQuestionService('/questions/internal/selected', {
 		method: 'POST',

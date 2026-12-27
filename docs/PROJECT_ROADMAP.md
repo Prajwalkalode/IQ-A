@@ -752,6 +752,8 @@ or reuse a key for both encryption and signing.
 - [x] Order deployment as validation -> AWS infrastructure/services -> Azure
   Blob infrastructure -> frontend, with each stage waiting for the previous
   stage to succeed. Validate the Azure Terraform configuration in CI.
+- [x] Remove obsolete unused Quiz question-query helpers and verify Quiz
+  service lint and all 29 Quiz tests pass.
 - [x] Include the encrypted answer-key table in DynamoDB backup/restore and
   destruction workflows. Restore remains compatible with snapshots created
   before the answer-key table was added.

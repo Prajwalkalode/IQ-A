@@ -36,16 +36,6 @@ let assignmentUpdatesBeforeFailure = null;
 let afterAssignmentCreate = null;
 const organizationGroupMembers = new Map();
 
-function matchingQuestions(topic, organizationId) {
-	return bankQuestions.filter(
-		(question) =>
-			(!topic || question.topic === topic) &&
-			(organizationId
-				? question.organizationId === organizationId
-				: !question.organizationId),
-	);
-}
-
 const questionApp = express();
 questionApp.use(express.json());
 questionApp.use((req, res, next) => {
