@@ -746,7 +746,9 @@ or reuse a key for both encryption and signing.
   DynamoDB, and asynchronously deliver each version to Azure Blob with retry
   and dead-letter handling. Azure Terraform provisions a private Blob container,
   and the pipeline creates a create/write-only upload SAS and stores it in AWS
-  SSM. Quiz Lambda decryption is restricted to configured SSM parameters and
+  SSM. The AWS deployment stage also syncs the GitHub Actions signing private
+  key, passphrase, and Azure public encryption key to their SSM SecureStrings.
+  Quiz Lambda decryption is restricted to configured SSM parameters and
   SSM-mediated KMS use. Infrastructure validation passes; live Azure apply and
   delivery verification remain pending.
 - [x] Order deployment as validation -> AWS infrastructure/services -> Azure

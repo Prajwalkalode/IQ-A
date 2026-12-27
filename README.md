@@ -63,6 +63,9 @@ Configure these GitHub Actions secrets:
 
 - `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for the deployment IAM user.
 - `JWT_SECRET` and `INTERNAL_API_KEY` for application authentication.
+- `AWS_ANS_ENCRYPTION_KEY`, `AWS_ANS_SIGNING_KEY`, and
+  `AWS_ANS_SIGNING_KEY_PASSPHRASE` for the answer-key OpenPGP material described
+  below. Add all three as GitHub Actions secrets, not repository variables.
 - `AZURE_CREDENTIALS` as the Azure service-principal JSON accepted by
   `azure/login`, containing `clientId`, `clientSecret`, `subscriptionId`, and
   `tenantId`. Set the optional repository variable `AZURE_LOCATION` to select
@@ -75,13 +78,20 @@ HTTPS-only SAS limited to creating and writing blobs, then stores the URL as a
 SecureString at
 `/quiz-app/dev/integrations/answer-key/azure-blob-container-sas-url` in AWS SSM.
 The SAS expires after one year and is refreshed on each deployment; redeploy
-before it expires if the pipeline has been idle for an extended period.
-Before the first quiz upload, configure these SSM parameters for the signing
-private key, its passphrase, and Azure's public encryption key:
+before it expires if the pipeline has been idle for an extended period. During
+AWS deployment, the pipeline writes the three answer-key Actions secrets to
+SSM as SecureStrings:
 
-- `/quiz-app/dev/integrations/answer-key/signing-private-key`
-- `/quiz-app/dev/integrations/answer-key/signing-passphrase`
-- `/quiz-app/dev/integrations/answer-key/azure-encryption-public-key`
+| GitHub Actions secret | SSM parameter | Expected key material |
+| --- | --- | --- |
+| `AWS_ANS_SIGNING_KEY` | `/quiz-app/dev/integrations/answer-key/signing-private-key` | Passphrase-protected ASCII-armored OpenPGP Ed25519 signing private key |
+| `AWS_ANS_SIGNING_KEY_PASSPHRASE` | `/quiz-app/dev/integrations/answer-key/signing-passphrase` | Passphrase for the signing private key |
+| `AWS_ANS_ENCRYPTION_KEY` | `/quiz-app/dev/integrations/answer-key/azure-encryption-public-key` | ASCII-armored OpenPGP Curve25519 public key belonging to Azure |
+
+The `AWS_ANS_ENCRYPTION_KEY` name means this public key is stored in AWS; it
+must be Azure's public key so AWS can encrypt answer keys for Azure. Keep the
+matching encryption private key in Azure, and share AWS's signing public key
+with Azure for signature verification.
 
 The quiz Lambda reads these and the SAS parameter as SecureStrings. Its IAM
 policy permits KMS decryption only through SSM and only for its configured
@@ -91,7 +101,7 @@ The deployment IAM user also needs CloudFront distribution and origin-access
 control permissions, including `cloudfront:CreateOriginAccessControl`, plus
 invalidation permissions and S3 bucket configuration/object upload/delete
 permissions for the Terraform-managed UI bucket, and `ssm:PutParameter` plus
-KMS encryption permission for the answer-key SAS SecureString. The first
+KMS encryption permission for the answer-key SecureStrings. The first
 deployment also needs permission to create the ECR repositories and their
 policies; thereafter the published ECR push policy can be attached to the
 deployment identity for scoped image publishing. The Azure service principal

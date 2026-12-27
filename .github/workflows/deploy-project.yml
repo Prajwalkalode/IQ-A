@@ -37,6 +37,9 @@ jobs:
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
           INTERNAL_API_KEY: ${{ secrets.INTERNAL_API_KEY }}
           AZURE_CREDENTIALS_JSON: ${{ secrets.AZURE_CREDENTIALS }}
+          AWS_ANS_ENCRYPTION_KEY: ${{ secrets.AWS_ANS_ENCRYPTION_KEY }}
+          AWS_ANS_SIGNING_KEY: ${{ secrets.AWS_ANS_SIGNING_KEY }}
+          AWS_ANS_SIGNING_KEY_PASSPHRASE: ${{ secrets.AWS_ANS_SIGNING_KEY_PASSPHRASE }}
         run: |
           set -euo pipefail
 
@@ -44,6 +47,25 @@ jobs:
           test -n "$AWS_SECRET_ACCESS_KEY" || { echo "::error::Add the AWS_SECRET_ACCESS_KEY Actions secret."; exit 1; }
           test -n "$JWT_SECRET" || { echo "::error::Add the JWT_SECRET Actions secret."; exit 1; }
           test -n "$INTERNAL_API_KEY" || { echo "::error::Add the INTERNAL_API_KEY Actions secret."; exit 1; }
+          test -n "$AWS_ANS_ENCRYPTION_KEY" || { echo "::error::Add the AWS_ANS_ENCRYPTION_KEY Actions secret."; exit 1; }
+          test -n "$AWS_ANS_SIGNING_KEY" || { echo "::error::Add the AWS_ANS_SIGNING_KEY Actions secret."; exit 1; }
+          test -n "$AWS_ANS_SIGNING_KEY_PASSPHRASE" || { echo "::error::Add the AWS_ANS_SIGNING_KEY_PASSPHRASE Actions secret."; exit 1; }
+          grep --quiet --fixed-strings -- '-----BEGIN PGP PUBLIC KEY BLOCK-----' <<< "$AWS_ANS_ENCRYPTION_KEY" || {
+            echo "::error::AWS_ANS_ENCRYPTION_KEY must contain an ASCII-armored OpenPGP public key."
+            exit 1
+          }
+          grep --quiet --fixed-strings -- '-----END PGP PUBLIC KEY BLOCK-----' <<< "$AWS_ANS_ENCRYPTION_KEY" || {
+            echo "::error::AWS_ANS_ENCRYPTION_KEY must contain a complete ASCII-armored OpenPGP public key."
+            exit 1
+          }
+          grep --quiet --fixed-strings -- '-----BEGIN PGP PRIVATE KEY BLOCK-----' <<< "$AWS_ANS_SIGNING_KEY" || {
+            echo "::error::AWS_ANS_SIGNING_KEY must contain an ASCII-armored OpenPGP private key."
+            exit 1
+          }
+          grep --quiet --fixed-strings -- '-----END PGP PRIVATE KEY BLOCK-----' <<< "$AWS_ANS_SIGNING_KEY" || {
+            echo "::error::AWS_ANS_SIGNING_KEY must contain a complete ASCII-armored OpenPGP private key."
+            exit 1
+          }
           jq --exit-status '
             . as $credentials
             | ["clientId", "clientSecret", "subscriptionId", "tenantId"]
@@ -256,6 +278,38 @@ jobs:
               --environment "file://$lambda_env" > /dev/null
             aws lambda wait function-updated --function-name "$function_name"
           done
+
+      - name: Store answer-key cryptographic material in SSM
+        env:
+          AWS_ANS_ENCRYPTION_KEY: ${{ secrets.AWS_ANS_ENCRYPTION_KEY }}
+          AWS_ANS_SIGNING_KEY: ${{ secrets.AWS_ANS_SIGNING_KEY }}
+          AWS_ANS_SIGNING_KEY_PASSPHRASE: ${{ secrets.AWS_ANS_SIGNING_KEY_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+
+          aws ssm put-parameter \
+            --name "/quiz-app/dev/integrations/answer-key/signing-private-key" \
+            --type SecureString \
+            --overwrite \
+            --value "$AWS_ANS_SIGNING_KEY" \
+            --region "$AWS_REGION" \
+            > /dev/null
+          aws ssm put-parameter \
+            --name "/quiz-app/dev/integrations/answer-key/signing-passphrase" \
+            --type SecureString \
+            --overwrite \
+            --value "$AWS_ANS_SIGNING_KEY_PASSPHRASE" \
+            --region "$AWS_REGION" \
+            > /dev/null
+          aws ssm put-parameter \
+            --name "/quiz-app/dev/integrations/answer-key/azure-encryption-public-key" \
+            --type SecureString \
+            --overwrite \
+            --value "$AWS_ANS_ENCRYPTION_KEY" \
+            --region "$AWS_REGION" \
+            > /dev/null
+
+          echo "Answer-key signing and encryption parameters are stored in SSM."
 
       - name: Deploy service container images
         id: deploy_service_images
