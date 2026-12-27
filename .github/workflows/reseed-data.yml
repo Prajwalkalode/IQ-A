@@ -82,7 +82,14 @@ jobs:
           set -euo pipefail
 
           while IFS='=' read -r env_name output_name; do
-            table_name="$(terraform -chdir=terraform output -raw "$output_name")"
+            if ! table_name="$(terraform -chdir=terraform output -raw "$output_name" 2>/dev/null)"; then
+              if [[ "$env_name" == "QUIZ_ANSWER_KEYS_TABLE" ]]; then
+                echo "::notice::The answer-key table is not present in Terraform state."
+                continue
+              fi
+              echo "::error::Could not read Terraform output $output_name."
+              exit 1
+            fi
             if [[ ! "$table_name" =~ ^[A-Za-z0-9_.-]{3,255}$ ]]; then
               echo "::error::Terraform returned an invalid table name for $output_name."
               exit 1
@@ -94,6 +101,7 @@ jobs:
           QUESTIONS_TABLE=question_questions_table_name
           QUIZ_SESSIONS_TABLE=quiz_sessions_table_name
           QUIZ_ASSIGNMENTS_TABLE=quiz_assignments_table_name
+          QUIZ_ANSWER_KEYS_TABLE=quiz_answer_keys_table_name
           SUBMISSIONS_TABLE=submission_table_name
           EOF
 

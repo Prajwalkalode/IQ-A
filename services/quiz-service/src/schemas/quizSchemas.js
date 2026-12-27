@@ -30,15 +30,11 @@ const quizSessionSchema = z.object({
 	questionIds: z
 		.array(z.string().trim().toLowerCase().regex(/^[a-f\d]{24}$/i))
 		.min(1)
-		.max(100)
-		.optional(),
+		.max(100),
 	createdBy: z.string().min(1),
 	createdByName: z.string().trim().min(1).optional(),
 	organizationId: z.string().trim().toLowerCase().min(1).optional(),
 }).superRefine((session, context) => {
-	if (!session.questionIds) {
-		return;
-	}
 	if (session.questionIds.length !== session.questionCount) {
 		context.addIssue({
 			code: 'custom',
@@ -88,6 +84,7 @@ const quizAssignmentSchema = z.object({
 	quizId: z.string().min(1).toLowerCase(),
 	studentEmail: z.string().min(1).toLowerCase(),
 	questionSnapshotVersion: z.number().int().nonnegative().default(0),
+	answerKeyVersion: z.number().int().nonnegative().default(0),
 	organizationId: z.string().trim().toLowerCase().min(1).optional(),
 	assignedByEmail: z.string().min(1).toLowerCase().optional(),
 	assignedByName: z.string().trim().min(1).optional(),

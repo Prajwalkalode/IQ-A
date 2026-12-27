@@ -11,7 +11,7 @@ const { request, startServer } = require('../http-helper');
 
 const questions = [];
 let server;
-let failCount = false;
+let failSelected = false;
 let createManyCalls = 0;
 let nextId = 1;
 
@@ -43,31 +43,6 @@ questionRepository.createMany = async (data) => {
 	return Promise.all(data.map((question) => questionRepository.create(question)));
 };
 
-questionRepository.countByTopic = async (topic, organizationId) => {
-	if (failCount) {
-		throw new Error('Database unavailable');
-	}
-	return questions.filter(
-		(question) =>
-			matchesTopic(question, topic) &&
-			matchesOrganization(question, organizationId),
-	).length;
-};
-questionRepository.findRandomByTopic = async (topic, count, organizationId) => {
-	const availableQuestions = questions.filter(
-		(question) =>
-			matchesTopic(question, topic) &&
-			matchesOrganization(question, organizationId),
-	);
-	return {
-		available: availableQuestions.length,
-		questions: availableQuestions.slice(0, count).map(({ _id, text, options }) => ({
-			_id,
-			text,
-			options,
-		})),
-	};
-};
 questionRepository.findAnswersByIds = async (ids, organizationId) => {
 	const idSet = new Set(ids.map((id) => id.toLowerCase()));
 	return questions
@@ -133,8 +108,12 @@ questionRepository.findById = async (id, organizationId) => {
 		? question
 		: null;
 };
-questionRepository.findByIds = async (ids, organizationId) =>
-	Promise.all(ids.map((id) => questionRepository.findById(id, organizationId)));
+questionRepository.findByIds = async (ids, organizationId) => {
+	if (failSelected) {
+		throw new Error('Database unavailable');
+	}
+	return Promise.all(ids.map((id) => questionRepository.findById(id, organizationId)));
+};
 questionRepository.updateTags = async (id, tags, organizationId, expectedVersion) => {
 	const question = await questionRepository.findById(id, organizationId);
 	if (!question || question.__v !== expectedVersion) {
@@ -192,7 +171,7 @@ describe('question-service HTTP routes', () => {
 	beforeEach(() => {
 		questions.length = 0;
 		nextId = 1;
-		failCount = false;
+		failSelected = false;
 		createManyCalls = 0;
 	});
 
@@ -509,8 +488,8 @@ describe('question-service HTTP routes', () => {
 		assert.equal(unsupportedCharacters.status, 400);
 	});
 
-	it('protects internal APIs and never exposes correct answers in random questions', async () => {
-		await questionRepository.create({
+	it('protects internal selection and answer APIs without exposing answers in question details', async () => {
+		const createdQuestion = await questionRepository.create({
 			text: 'Two plus two?',
 			options: ['Four', 'Five'],
 			correctIndex: 0,
@@ -518,30 +497,27 @@ describe('question-service HTTP routes', () => {
 			createdBy: 'teacher@example.com',
 		});
 
-		assert.equal((await request(server.baseUrl, '/questions/internal/count')).status, 401);
-		assert.equal((await request(server.baseUrl, '/questions/internal/count', {
+		assert.equal((await request(server.baseUrl, '/questions/internal/selected', {
+			method: 'POST',
+		})).status, 401);
+		assert.equal((await request(server.baseUrl, '/questions/internal/selected', {
+			method: 'POST',
 			internalKey: 'wrong',
 		})).status, 401);
-		assert.equal((await request(server.baseUrl, '/questions/internal/random?count=0', {
-			internalKey: process.env.INTERNAL_API_KEY,
-		})).status, 400);
-
-		const random = await request(server.baseUrl, '/questions/internal/random?count=2&topic=%20MATH%20', {
-			internalKey: process.env.INTERNAL_API_KEY,
-		});
-		assert.equal(random.status, 200);
-		assert.equal(random.body.questions.length, 1);
-		assert.equal(random.body.available, 1);
-		assert.ok(!('correctIndex' in random.body.questions[0]));
+		assert.equal(
+			(await fetch(`${server.baseUrl}/questions/internal/random?count=0`)).status,
+			404,
+		);
+		assert.equal((await fetch(`${server.baseUrl}/questions/internal/count`)).status, 404);
 
 		const selected = await request(server.baseUrl, '/questions/internal/selected', {
 			method: 'POST',
 			internalKey: process.env.INTERNAL_API_KEY,
-			body: { ids: [random.body.questions[0]._id] },
+			body: { ids: [createdQuestion._id] },
 		});
 		assert.equal(selected.status, 200);
 		assert.deepEqual(selected.body.questions, [{
-			_id: random.body.questions[0]._id,
+			_id: createdQuestion._id,
 			text: 'Two plus two?',
 			options: ['Four', 'Five'],
 			topic: 'math',
@@ -549,19 +525,15 @@ describe('question-service HTTP routes', () => {
 		assert.ok(!('correctIndex' in selected.body.questions[0]));
 		assert.equal((await request(server.baseUrl, '/questions/internal/selected', {
 			method: 'POST',
-			body: { ids: [random.body.questions[0]._id] },
+			body: { ids: [createdQuestion._id] },
 		})).status, 401);
 
-		assert.equal((await request(server.baseUrl, '/questions/internal/selected', {
+		const invalidSelected = await request(server.baseUrl, '/questions/internal/selected', {
 			method: 'POST',
 			internalKey: process.env.INTERNAL_API_KEY,
 			body: { ids: ['invalid'] },
-		})).status, 400);
-
-		const count = await request(server.baseUrl, '/questions/internal/count?topic=%20MATH%20', {
-			internalKey: process.env.INTERNAL_API_KEY,
 		});
-		assert.deepEqual(count, { status: 200, body: { available: 1 } });
+		assert.equal(invalidSelected.status, 400);
 
 		const invalidAnswers = await request(server.baseUrl, '/questions/internal/answers', {
 			method: 'POST',
@@ -573,23 +545,25 @@ describe('question-service HTTP routes', () => {
 		const answers = await request(server.baseUrl, '/questions/internal/answers', {
 			method: 'POST',
 			internalKey: process.env.INTERNAL_API_KEY,
-			body: { ids: [random.body.questions[0]._id] },
+			body: { ids: [createdQuestion._id] },
 		});
 		assert.deepEqual(answers, {
 			status: 200,
-			body: [{ _id: random.body.questions[0]._id, correctIndex: 0 }],
+			body: [{ _id: createdQuestion._id, correctIndex: 0 }],
 		});
 	});
 
 	it('returns sanitized server errors when database operations fail', async () => {
-		failCount = true;
+		failSelected = true;
 		const errors = [];
 		const originalConsoleError = console.error;
 		console.error = (...args) => errors.push(args);
 		let response;
 		try {
-			response = await request(server.baseUrl, '/questions/internal/count', {
+			response = await request(server.baseUrl, '/questions/internal/selected', {
+				method: 'POST',
 				internalKey: process.env.INTERNAL_API_KEY,
+				body: { ids: ['1'.padStart(24, '0')] },
 			});
 		} finally {
 			console.error = originalConsoleError;

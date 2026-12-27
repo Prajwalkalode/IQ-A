@@ -49,9 +49,11 @@ The root configuration defaults `project_name` to `quiz-app` and
 
 The manually triggered GitHub Actions workflow in
 `.github/workflows/deploy-project.yml` validates the project, builds and scans
-the four Lambda container images, publishes immutable ECR tags, applies
-infrastructure, deploys the services, builds and publishes the UI, and
-smoke-tests the API and hosted frontend. It deploys only image-based Lambdas.
+the four Lambda container images, then runs dependent deployment jobs in order:
+AWS infrastructure and services, Azure Blob infrastructure, and finally the
+frontend. A failed stage prevents the next stage from starting. It publishes
+immutable ECR tags, smoke-tests the API and hosted frontend, and deploys only
+image-based Lambdas.
 If service deployment or API smoke checks fail, it restores the previous images
 when a complete set is available; otherwise it reports that automatic rollback
 is unavailable. Its run summary shows the CloudFront URL. Applying the updated
@@ -61,14 +63,41 @@ Configure these GitHub Actions secrets:
 
 - `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for the deployment IAM user.
 - `JWT_SECRET` and `INTERNAL_API_KEY` for application authentication.
+- `AZURE_CREDENTIALS` as the Azure service-principal JSON accepted by
+  `azure/login`, containing `clientId`, `clientSecret`, `subscriptionId`, and
+  `tenantId`. Set the optional repository variable `AZURE_LOCATION` to select
+  the Azure region (defaults to `centralindia`).
+
+Azure Terraform in `terraform/azure/` creates a dedicated storage account and a
+private `answer-keys` container. Its independent state is stored in the AWS
+state bucket at `iq-a/azure-answer-keys.tfstate`. The Azure stage creates an
+HTTPS-only SAS limited to creating and writing blobs, then stores the URL as a
+SecureString at
+`/quiz-app/dev/integrations/answer-key/azure-blob-container-sas-url` in AWS SSM.
+The SAS expires after one year and is refreshed on each deployment; redeploy
+before it expires if the pipeline has been idle for an extended period.
+Before the first quiz upload, configure these SSM parameters for the signing
+private key, its passphrase, and Azure's public encryption key:
+
+- `/quiz-app/dev/integrations/answer-key/signing-private-key`
+- `/quiz-app/dev/integrations/answer-key/signing-passphrase`
+- `/quiz-app/dev/integrations/answer-key/azure-encryption-public-key`
+
+The quiz Lambda reads these and the SAS parameter as SecureStrings. Its IAM
+policy permits KMS decryption only through SSM and only for its configured
+parameter ARNs.
 
 The deployment IAM user also needs CloudFront distribution and origin-access
 control permissions, including `cloudfront:CreateOriginAccessControl`, plus
 invalidation permissions and S3 bucket configuration/object upload/delete
-permissions for the Terraform-managed UI bucket. The first deployment also
-needs permission to create the ECR repositories and their policies; thereafter
-the published ECR push policy can be attached to the deployment identity for
-scoped image publishing.
+permissions for the Terraform-managed UI bucket, and `ssm:PutParameter` plus
+KMS encryption permission for the answer-key SAS SecureString. The first
+deployment also needs permission to create the ECR repositories and their
+policies; thereafter the published ECR push policy can be attached to the
+deployment identity for scoped image publishing. The Azure service principal
+must be allowed to create the resource group and storage account and list the
+storage account key used to issue the scoped SAS; prefer a dedicated,
+least-privilege deployment identity.
 The UI bucket is a third, Terraform-managed bucket; it is created when the
 manual deployment workflow is run. The state and external backup buckets remain
 separate and survive project destruction.
@@ -107,11 +136,15 @@ checks. Stop the stack with `docker compose --env-file compose.env down`.
 ## DynamoDB backup and restore
 
 The manually triggered `Preserve data` and `Reseed data` workflows save and
-restore the six application-data DynamoDB tables: users, organization groups,
-questions, quiz sessions, quiz assignments, and submissions. Refresh-token
-sessions are ephemeral and are not backed up. Older snapshots created before
-the organization-groups table was added remain restorable; they do not contain
-or change that table. Before using the workflows:
+restore the seven application-data DynamoDB tables: users, organization groups,
+questions, quiz sessions, quiz assignments, encrypted quiz answer keys, and
+submissions. Refresh-token sessions are ephemeral and are not backed up.
+Snapshots made before the answer-key table was added, and older snapshots made
+before the organization-groups table was added, remain restorable; tables absent
+from those snapshots are left unchanged. On older deployments where the
+answer-key table is not yet in Terraform state, the workflows report that it is
+skipped; deploy the updated infrastructure before restoring a snapshot that
+contains answer keys. Before using the workflows:
 
 - Create a separate S3 bucket that is not managed by the project Terraform
   stack, then set the GitHub repository variable `DYNAMODB_BACKUP_BUCKET` to
@@ -119,7 +152,7 @@ or change that table. Before using the workflows:
   the application infrastructure. If it was added as a GitHub Actions secret
   instead, the workflows also accept it there; the bucket name itself is not
   sensitive.
-- Ensure the AWS deployment user can describe and scan all six DynamoDB
+- Ensure the AWS deployment user can describe and scan all seven DynamoDB
   tables, batch-write items to those tables, and get/put objects under
   `snapshots/*` in the backup bucket. Grant `s3:ListBucket` on the bucket
   restricted to the `snapshots/` prefix so the integrated deploy workflow can
@@ -140,7 +173,7 @@ or change that table. Before using the workflows:
   does not restore data. Newly created tables are blank, while existing table
   contents are left untouched.
 - `Destroy project` has an optional **Preserve data** checkbox. When selected,
-  it backs up all six tables before applying the Terraform destroy plan. Pause
+  it backs up all seven tables before applying the Terraform destroy plan. Pause
   application writes and confirm that in the workflow input; a failed backup
   prevents destruction.
 
@@ -153,12 +186,16 @@ retention; S3 storage and requests can incur charges.
 ## Quiz service
 
 The quiz service uses DynamoDB tables provisioned by the Terraform quiz module.
-Configure `AWS_REGION`, `QUIZ_SESSIONS_TABLE`, and `QUIZ_ASSIGNMENTS_TABLE` in
-the service environment. With the default Terraform variables, the table names
-are `quiz-app-dev-quiz-sessions` and `quiz-app-dev-quiz-assignments`.
+Configure `AWS_REGION`, `QUIZ_SESSIONS_TABLE`, `QUIZ_ASSIGNMENTS_TABLE`, and
+`QUIZ_ANSWER_KEYS_TABLE` in the service environment. The answer-key table stores
+signed and encrypted version records and streams them for asynchronous Azure
+Blob delivery. With the default Terraform variables, the table names are
+`quiz-app-dev-quiz-sessions`, `quiz-app-dev-quiz-assignments`, and
+`quiz-app-dev-quiz-answer-keys`.
 
 The AWS SDK uses its default credential provider chain. For local development,
-set `AWS_PROFILE` to the profile that has access to these tables.
+set `AWS_PROFILE` to the profile that has access to these tables and the answer
+key SSM parameters, including `kms:Decrypt` permission for their SecureStrings.
 
 ## Question service
 
@@ -217,11 +254,12 @@ encrypted, immutable ECR repositories, scans images on push, and retains up to
 application secrets directly into Lambda after Terraform applies, without
 storing those values in Terraform state. The functions have CloudWatch Logs
 access and DynamoDB access limited to their service tables. The quiz and
-submission functions also have narrowly scoped SSM access to the service URL
-parameters they need. Failed deployments roll back only when all four previous
-image tags were captured; there is no ZIP-handler fallback. Terraform
-temporarily retains the archive provider to remove the old ZIP placeholder
-package data from state during migration.
+submission functions have narrowly scoped SSM access to the service URL
+parameters they need; the quiz function also has SSM-mediated KMS decryption
+access for its configured answer-key parameters. Failed deployments roll back
+only when all four previous image tags were captured; there is no ZIP-handler
+fallback. Terraform temporarily retains the archive provider to remove the old
+ZIP placeholder package data from state during migration.
 
 Terraform provisions one common API Gateway HTTP API and routes the existing
 `/auth`, `/questions`, `/quiz`, and `/submissions` paths directly to their
@@ -588,9 +626,13 @@ candidate boundaries and design gates in
   organization signup and password reset, with show/hide controls on password
   inputs. Backend route handlers are organized into feature modules within
   the same four services; deployments and API contracts are unchanged.
-  Cross-cloud evaluation and feedback using Azure, Blob, and Kafka remain
-  proposed; raw submissions and feedback stay AWS-owned. See the roadmap for
-  implementation and authorization details.
+  Teacher-created quizzes now produce versioned, PGP-signed and encrypted
+  answer keys; a DynamoDB stream delivers them asynchronously to Azure Blob
+  using SSM-managed configuration. The deployment pipeline now gates AWS,
+  Azure Blob, and frontend deployment as sequential stages. Live Azure apply
+  and delivery verification, plus the separate cross-cloud submission
+  evaluation and feedback flow, remain pending; raw submissions and feedback
+  stay AWS-owned. See the roadmap for details.
 - **1.5+ - Optional learning tracks:** Python/RAG, AI-assisted question review
   and feedback, and bounded ECS/Kubernetes experiments. Bulk account
   provisioning and exceptional post-deadline attempts are deferred.

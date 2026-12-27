@@ -58,6 +58,21 @@ output "quiz_assignments_table_arn" {
   value       = module.quiz.quiz_assignments_table_arn
 }
 
+output "quiz_answer_keys_table_name" {
+  description = "Name of the versioned quiz answer keys table."
+  value       = module.quiz.quiz_answer_keys_table_name
+}
+
+output "quiz_answer_keys_table_arn" {
+  description = "ARN of the versioned quiz answer keys table."
+  value       = module.quiz.quiz_answer_keys_table_arn
+}
+
+output "quiz_answer_key_delivery_dlq_url" {
+  description = "URL of the dead-letter queue for failed Azure answer-key deliveries."
+  value       = aws_sqs_queue.quiz_answer_key_delivery_dlq.url
+}
+
 output "submission_table_name" {
   description = "Name of the submissions table."
   value       = module.submission.submissions_table_name

@@ -1,4 +1,4 @@
-const { randomInt, randomUUID } = require('node:crypto');
+const { randomUUID } = require('node:crypto');
 const {
 	GetCommand,
 	PutCommand,
@@ -124,27 +124,6 @@ async function createMany(inputs) {
 		}),
 	);
 	return questions.map(toQuestion);
-}
-
-async function countByTopic(topic, organizationId) {
-	return (await scanQuestions(topic, organizationId)).length;
-}
-
-async function findRandomByTopic(topic, count, organizationId) {
-	const questions = await scanQuestions(topic, organizationId);
-	const sampleSize = Math.min(count, questions.length);
-	for (let index = 0; index < sampleSize; index += 1) {
-		const swapIndex = index + randomInt(questions.length - index);
-		[questions[index], questions[swapIndex]] = [questions[swapIndex], questions[index]];
-	}
-	return {
-		available: questions.length,
-		questions: questions.slice(0, sampleSize).map(({ _id, text, options }) => ({
-			_id,
-			text,
-			options,
-		})),
-	};
 }
 
 async function findAnswersByIds(ids, organizationId) {
@@ -289,13 +268,11 @@ async function updateTags(id, tags, organizationId, expectedVersion) {
 }
 
 module.exports = {
-	countByTopic,
 	create,
 	createMany,
 	findAnswersByIds,
 	findById,
 	findByIds,
-	findRandomByTopic,
 	list,
 	listTags,
 	listTopics,

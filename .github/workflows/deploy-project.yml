@@ -24,9 +24,50 @@ jobs:
   validate:
     uses: ./.github/workflows/validate.yml
 
-  deploy:
-    name: Apply infrastructure and deploy services
+  preflight:
+    name: Validate deployment credentials
     needs: validate
+    runs-on: ubuntu-latest
+    environment: deploy
+    steps:
+      - name: Verify deployment secrets and Azure credentials format
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          INTERNAL_API_KEY: ${{ secrets.INTERNAL_API_KEY }}
+          AZURE_CREDENTIALS_JSON: ${{ secrets.AZURE_CREDENTIALS }}
+        run: |
+          set -euo pipefail
+
+          test -n "$AWS_ACCESS_KEY_ID" || { echo "::error::Add the AWS_ACCESS_KEY_ID Actions secret."; exit 1; }
+          test -n "$AWS_SECRET_ACCESS_KEY" || { echo "::error::Add the AWS_SECRET_ACCESS_KEY Actions secret."; exit 1; }
+          test -n "$JWT_SECRET" || { echo "::error::Add the JWT_SECRET Actions secret."; exit 1; }
+          test -n "$INTERNAL_API_KEY" || { echo "::error::Add the INTERNAL_API_KEY Actions secret."; exit 1; }
+          jq --exit-status '
+            . as $credentials
+            | ["clientId", "clientSecret", "subscriptionId", "tenantId"]
+            | all(.[]; . as $key | ($credentials[$key] | type == "string" and length > 0))
+          ' <<< "$AZURE_CREDENTIALS_JSON" > /dev/null
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ap-south-1
+
+      - name: Verify AWS identity
+        run: aws sts get-caller-identity > /dev/null
+
+      - name: Verify Azure authentication
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+  deploy_aws:
+    name: Deploy AWS infrastructure and services
+    needs: preflight
     runs-on: ubuntu-latest
     environment: deploy
     env:
@@ -53,14 +94,6 @@ jobs:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ap-south-1
-
-      - name: Verify application secrets
-        env:
-          JWT_SECRET: ${{ secrets.JWT_SECRET }}
-          INTERNAL_API_KEY: ${{ secrets.INTERNAL_API_KEY }}
-        run: |
-          test -n "$JWT_SECRET" || { echo "::error::Add the JWT_SECRET Actions secret."; exit 1; }
-          test -n "$INTERNAL_API_KEY" || { echo "::error::Add the INTERNAL_API_KEY Actions secret."; exit 1; }
 
       - name: Initialize Terraform
         working-directory: terraform
@@ -255,7 +288,7 @@ jobs:
           for service in identity question quiz submission; do
             case "$service" in
               identity) path="/auth/profile" ;;
-              question) path="/questions/internal/count" ;;
+              question) path="/questions" ;;
               quiz) path="/quiz/internal/session?quizId=common-api-smoke" ;;
               submission) path="/submissions/quiz/common-api-smoke/mine" ;;
             esac
@@ -302,13 +335,204 @@ jobs:
             exit 1
           fi
 
+      - name: Require backup bucket configuration
+        if: ${{ inputs.reseed_data }}
+        run: |
+          if [ -z "$DYNAMODB_BACKUP_BUCKET" ]; then
+            echo "::error::Set the DYNAMODB_BACKUP_BUCKET repository variable or secret."
+            exit 1
+          fi
+
+      - name: Set up Python for data restore
+        if: ${{ inputs.reseed_data }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install data-pipeline dependencies
+        if: ${{ inputs.reseed_data }}
+        run: python -m pip install -r .github/scripts/requirements-data-pipelines.txt
+
+      - name: Read DynamoDB table names for restore
+        if: ${{ inputs.reseed_data }}
+        run: |
+          set -euo pipefail
+
+          while IFS='=' read -r env_name output_name; do
+            if ! table_name="$(terraform -chdir=terraform output -raw "$output_name" 2>/dev/null)"; then
+              if [[ "$env_name" == "QUIZ_ANSWER_KEYS_TABLE" ]]; then
+                echo "::notice::The answer-key table is not present in Terraform state."
+                continue
+              fi
+              echo "::error::Could not read Terraform output $output_name."
+              exit 1
+            fi
+            if [[ ! "$table_name" =~ ^[A-Za-z0-9_.-]{3,255}$ ]]; then
+              echo "::error::Terraform returned an invalid table name for $output_name."
+              exit 1
+            fi
+            echo "$env_name=$table_name" >> "$GITHUB_ENV"
+          done <<'EOF'
+          USERS_TABLE=identity_users_table_name
+          ORGANIZATION_GROUPS_TABLE=identity_organization_groups_table_name
+          QUESTIONS_TABLE=question_questions_table_name
+          QUIZ_SESSIONS_TABLE=quiz_sessions_table_name
+          QUIZ_ASSIGNMENTS_TABLE=quiz_assignments_table_name
+          QUIZ_ANSWER_KEYS_TABLE=quiz_answer_keys_table_name
+          SUBMISSIONS_TABLE=submission_table_name
+          EOF
+
+      - name: Restore selected snapshot
+        if: ${{ inputs.reseed_data }}
+        env:
+          SNAPSHOT_ID: ${{ inputs.snapshot_id || 'latest' }}
+        run: python .github/scripts/dynamodb_data.py reseed --snapshot-id "$SNAPSHOT_ID"
+
+  deploy_azure:
+    name: Deploy Azure Blob storage
+    needs: deploy_aws
+    runs-on: ubuntu-latest
+    environment: deploy
+    env:
+      AWS_REGION: ap-south-1
+      TF_VAR_location: ${{ vars.AZURE_LOCATION || 'centralindia' }}
+      AZURE_BLOB_SAS_PARAMETER_NAME: /quiz-app/dev/integrations/answer-key/azure-blob-container-sas-url
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.11.4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ap-south-1
+
+      - name: Authenticate to Azure
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Export Azure credentials for Terraform
+        env:
+          AZURE_CREDENTIALS_JSON: ${{ secrets.AZURE_CREDENTIALS }}
+        run: |
+          set -euo pipefail
+
+          client_id="$(jq -er '.clientId | select(type == "string" and length > 0)' <<< "$AZURE_CREDENTIALS_JSON")"
+          client_secret="$(jq -er '.clientSecret | select(type == "string" and length > 0)' <<< "$AZURE_CREDENTIALS_JSON")"
+          subscription_id="$(jq -er '.subscriptionId | select(type == "string" and length > 0)' <<< "$AZURE_CREDENTIALS_JSON")"
+          tenant_id="$(jq -er '.tenantId | select(type == "string" and length > 0)' <<< "$AZURE_CREDENTIALS_JSON")"
+
+          echo "::add-mask::$client_id"
+          echo "::add-mask::$client_secret"
+          echo "::add-mask::$subscription_id"
+          echo "::add-mask::$tenant_id"
+          {
+            echo "ARM_CLIENT_ID=$client_id"
+            echo "ARM_CLIENT_SECRET=$client_secret"
+            echo "ARM_SUBSCRIPTION_ID=$subscription_id"
+            echo "ARM_TENANT_ID=$tenant_id"
+          } >> "$GITHUB_ENV"
+
+      - name: Initialize Azure Terraform state
+        working-directory: terraform/azure
+        run: terraform init -input=false -lockfile=readonly
+
+      - name: Plan Azure infrastructure
+        working-directory: terraform/azure
+        run: terraform plan -input=false -lock-timeout=5m -out="$RUNNER_TEMP/azure.tfplan"
+
+      - name: Apply Azure infrastructure
+        working-directory: terraform/azure
+        run: terraform apply -input=false "$RUNNER_TEMP/azure.tfplan"
+
+      - name: Generate container-scoped upload SAS and store in AWS SSM
+        run: |
+          set -euo pipefail
+
+          resource_group="$(terraform -chdir=terraform/azure output -raw resource_group_name)"
+          storage_account="$(terraform -chdir=terraform/azure output -raw storage_account_name)"
+          container_name="$(terraform -chdir=terraform/azure output -raw container_name)"
+          container_url="$(terraform -chdir=terraform/azure output -raw container_url)"
+          storage_account_key="$(az storage account keys list \
+            --resource-group "$resource_group" \
+            --account-name "$storage_account" \
+            --query '[0].value' \
+            --output tsv)"
+          sas_start="$(date -u -d '-15 minutes' '+%Y-%m-%dT%H:%MZ')"
+          sas_expiry="$(date -u -d '+365 days' '+%Y-%m-%dT%H:%MZ')"
+          sas_token="$(az storage container generate-sas \
+            --account-name "$storage_account" \
+            --name "$container_name" \
+            --permissions cw \
+            --start "$sas_start" \
+            --expiry "$sas_expiry" \
+            --https-only \
+            --account-key "$storage_account_key" \
+            --output tsv)"
+          sas_url="${container_url}?${sas_token#\?}"
+
+          if [[ "$sas_url" != https://* || "$sas_url" == *"?" ]]; then
+            echo "::error::Azure did not return a valid HTTPS container SAS URL."
+            exit 1
+          fi
+          echo "::add-mask::$storage_account_key"
+          echo "::add-mask::$sas_token"
+          echo "::add-mask::$sas_url"
+          aws ssm put-parameter \
+            --name "$AZURE_BLOB_SAS_PARAMETER_NAME" \
+            --type SecureString \
+            --overwrite \
+            --value "$sas_url" \
+            --region "$AWS_REGION" \
+            > /dev/null
+          unset storage_account_key sas_token sas_url
+          echo "Azure Blob upload access is configured in AWS SSM."
+
+  deploy_frontend:
+    name: Deploy frontend
+    needs: deploy_azure
+    runs-on: ubuntu-latest
+    environment: deploy
+    env:
+      AWS_REGION: ap-south-1
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.11.4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ap-south-1
+
+      - name: Initialize AWS Terraform state
+        working-directory: terraform
+        run: terraform init -input=false -lockfile=readonly
+
       - name: Build frontend
         run: |
           set -euo pipefail
 
           npm ci --prefix ui
           api_endpoint="$(terraform -chdir=terraform output -raw api_endpoint)"
-          # Auth route defaults are centralized in ui/src/config.js.
           VITE_API_BASE_URL="$api_endpoint" npm run build --prefix ui
 
       - name: Wait for CloudFront distribution
@@ -361,48 +585,3 @@ jobs:
             exit 1
           fi
           echo "hosted UI smoke test passed: $UI_URL"
-
-      - name: Require backup bucket configuration
-        if: ${{ inputs.reseed_data }}
-        run: |
-          if [ -z "$DYNAMODB_BACKUP_BUCKET" ]; then
-            echo "::error::Set the DYNAMODB_BACKUP_BUCKET repository variable or secret."
-            exit 1
-          fi
-
-      - name: Set up Python for data restore
-        if: ${{ inputs.reseed_data }}
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install data-pipeline dependencies
-        if: ${{ inputs.reseed_data }}
-        run: python -m pip install -r .github/scripts/requirements-data-pipelines.txt
-
-      - name: Read DynamoDB table names for restore
-        if: ${{ inputs.reseed_data }}
-        run: |
-          set -euo pipefail
-
-          while IFS='=' read -r env_name output_name; do
-            table_name="$(terraform -chdir=terraform output -raw "$output_name")"
-            if [[ ! "$table_name" =~ ^[A-Za-z0-9_.-]{3,255}$ ]]; then
-              echo "::error::Terraform returned an invalid table name for $output_name."
-              exit 1
-            fi
-            echo "$env_name=$table_name" >> "$GITHUB_ENV"
-          done <<'EOF'
-          USERS_TABLE=identity_users_table_name
-          ORGANIZATION_GROUPS_TABLE=identity_organization_groups_table_name
-          QUESTIONS_TABLE=question_questions_table_name
-          QUIZ_SESSIONS_TABLE=quiz_sessions_table_name
-          QUIZ_ASSIGNMENTS_TABLE=quiz_assignments_table_name
-          SUBMISSIONS_TABLE=submission_table_name
-          EOF
-
-      - name: Restore selected snapshot
-        if: ${{ inputs.reseed_data }}
-        env:
-          SNAPSHOT_ID: ${{ inputs.snapshot_id || 'latest' }}
-        run: python .github/scripts/dynamodb_data.py reseed --snapshot-id "$SNAPSHOT_ID"

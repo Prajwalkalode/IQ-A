@@ -655,11 +655,13 @@ assignment remain separate workstreams.
 
 ## 1.4 - Cross-cloud quiz evaluation and feedback
 
-**Status: Frontend improvements complete; cross-cloud architecture and providers remain proposed**
+**Status: Frontend improvements, Azure Blob infrastructure-as-code, and the initial encrypted answer-key delivery path are implemented; live Azure deployment and cross-cloud evaluation/feedback remain pending**
 
 The target flow moves answer evaluation and feedback generation out of the
-AWS Submission service. The existing implementation remains unchanged until
-the contracts, data ownership, security, and migration have been designed.
+AWS Submission service. The Submission service still does not evaluate answers
+or generate feedback. The implemented answer-key delivery path is a separate
+first integration step for teacher-created quizzes; it does not yet send
+submissions to Azure or change the evaluation flow.
 
 ### Decisions captured for planning
 
@@ -683,7 +685,8 @@ These are the current direction, not implemented infrastructure:
   route. The common public API Gateway routes the student's request to this
   service; Azure processing services have no direct public gateway URLs.
 - Require TLS in transit, message signing, and payload encryption with distinct
-  key purposes. OpenPGP is a candidate, not yet the final format.
+  key purposes. The answer-key path uses OpenPGP; cross-language formats and
+  key lifecycle for the future feedback flow remain to be finalized.
 
 The planned flow is AWS submission -> AWS signing/encryption worker -> Kafka ->
 Azure Blob -> Azure decryption service -> Azure validation service -> AI
@@ -738,6 +741,20 @@ or reuse a key for both encryption and signing.
   Identity service tests (39), UI and Identity lint, UI production build, and
   OpenAPI YAML parsing pass; browser Back/Forward was verified between home
   and signup; `git diff --check` is clean.
+- [x] For teacher-created quizzes, generate a versioned answer key, sign and
+  encrypt it with SSM-managed OpenPGP keys, store only the protected payload in
+  DynamoDB, and asynchronously deliver each version to Azure Blob with retry
+  and dead-letter handling. Azure Terraform provisions a private Blob container,
+  and the pipeline creates a create/write-only upload SAS and stores it in AWS
+  SSM. Quiz Lambda decryption is restricted to configured SSM parameters and
+  SSM-mediated KMS use. Infrastructure validation passes; live Azure apply and
+  delivery verification remain pending.
+- [x] Order deployment as validation -> AWS infrastructure/services -> Azure
+  Blob infrastructure -> frontend, with each stage waiting for the previous
+  stage to succeed. Validate the Azure Terraform configuration in CI.
+- [x] Include the encrypted answer-key table in DynamoDB backup/restore and
+  destruction workflows. Restore remains compatible with snapshots created
+  before the answer-key table was added.
 - [ ] Define who owns raw submissions in AWS S3 and their DynamoDB processing
   state, retention, deletion, and retry lifecycle.
 - [ ] Select the managed Kafka-compatible broker/provider and configure

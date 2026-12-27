@@ -3,55 +3,8 @@ module.exports = function registerRoutes(router, context) {
 		questionRepository,
 		internalOnly,
 		isQuestionId,
-		parsePositiveInteger,
 		internalOrganizationId,
 	} = context;
-
-	router.get('/internal/random', internalOnly, async (req, res) => {
-		try {
-			const count = parsePositiveInteger(req.query.count);
-			if (!count) {
-				return res.status(400).json({ error: 'count must be a positive integer' });
-			}
-
-			const topic =
-				typeof req.query.topic === 'string' && req.query.topic.trim()
-					? req.query.topic.trim().toLowerCase()
-					: undefined;
-			const { available, questions } = await questionRepository.findRandomByTopic(
-				topic,
-				count,
-				internalOrganizationId(req.query.organizationId || req.query.scope),
-			);
-
-			const response = { questions };
-			if (available < count) {
-				response.available = available;
-			}
-
-			return res.status(200).json(response);
-		} catch (error) {
-			console.error('Failed to select random questions', error);
-			return res.status(500).json({ error: 'Internal server error' });
-		}
-	});
-
-	router.get('/internal/count', internalOnly, async (req, res) => {
-		try {
-			const topic =
-				typeof req.query.topic === 'string' && req.query.topic.trim()
-					? req.query.topic.trim().toLowerCase()
-					: undefined;
-			const available = await questionRepository.countByTopic(
-				topic,
-				internalOrganizationId(req.query.organizationId || req.query.scope),
-			);
-			return res.status(200).json({ available });
-		} catch (error) {
-			console.error('Failed to count questions', error);
-			return res.status(500).json({ error: 'Internal server error' });
-		}
-	});
 
 	router.post('/internal/selected', internalOnly, async (req, res) => {
 		try {

@@ -24,9 +24,12 @@ TABLE_ENV = {
     "questions": "QUESTIONS_TABLE",
     "quiz_sessions": "QUIZ_SESSIONS_TABLE",
     "quiz_assignments": "QUIZ_ASSIGNMENTS_TABLE",
+    "quiz_answer_keys": "QUIZ_ANSWER_KEYS_TABLE",
     "submissions": "SUBMISSIONS_TABLE",
 }
-LEGACY_TABLES = frozenset(TABLE_ENV) - {"organization_groups"}
+PRE_ANSWER_KEY_TABLES = frozenset(TABLE_ENV) - {"quiz_answer_keys"}
+LEGACY_TABLES = PRE_ANSWER_KEY_TABLES - {"organization_groups"}
+OPTIONAL_TABLES = frozenset({"quiz_answer_keys"})
 SNAPSHOT_ID_PATTERN = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[0-9]+-[0-9]+$")
 SNAPSHOT_PREFIX = "snapshots"
 SNAPSHOT_MANIFEST_KEY_PATTERN = re.compile(
@@ -53,6 +56,8 @@ def table_names_from_env():
     names = {}
     for logical_name, env_name in TABLE_ENV.items():
         table_name = os.environ.get(env_name, "")
+        if logical_name in OPTIONAL_TABLES and not table_name:
+            continue
         if not table_name or len(table_name) > 255:
             raise ValueError(f"Missing or invalid table name in {env_name}.")
         if not re.fullmatch(r"[A-Za-z0-9_.-]+", table_name):
@@ -255,6 +260,7 @@ def _validate_manifest(manifest, snapshot_id):
     tables = manifest.get("tables")
     if not isinstance(tables, dict) or set(tables) not in (
         set(TABLE_ENV),
+        PRE_ANSWER_KEY_TABLES,
         LEGACY_TABLES,
     ):
         raise ValueError("Snapshot manifest does not contain the expected tables.")
@@ -419,7 +425,11 @@ def reseed_data(snapshot_id, bucket, region, table_names):
 
     target_metadata = {}
     for logical_name, saved in manifest_tables.items():
-        table_name = table_names[logical_name]
+        table_name = table_names.get(logical_name)
+        if not table_name:
+            raise ValueError(
+                f"Snapshot contains {logical_name}, but no target table is configured."
+            )
         _wait_for_active_table(dynamodb, table_name)
         metadata = table_metadata(dynamodb, table_name)
         if (

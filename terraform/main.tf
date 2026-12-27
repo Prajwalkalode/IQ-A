@@ -69,6 +69,13 @@ locals {
     quiz     = "arn:${data.aws_partition.current.partition}:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/${var.project_name}/${var.environment}/services/quiz/url"
   }
 
+  answer_key_parameter_arns = {
+    signing_private_key = "arn:${data.aws_partition.current.partition}:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/${var.project_name}/${var.environment}/integrations/answer-key/signing-private-key"
+    signing_passphrase  = "arn:${data.aws_partition.current.partition}:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/${var.project_name}/${var.environment}/integrations/answer-key/signing-passphrase"
+    azure_public_key    = "arn:${data.aws_partition.current.partition}:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/${var.project_name}/${var.environment}/integrations/answer-key/azure-encryption-public-key"
+    azure_blob_sas      = "arn:${data.aws_partition.current.partition}:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/${var.project_name}/${var.environment}/integrations/answer-key/azure-blob-container-sas-url"
+  }
+
   api_cors_allowed_origins = distinct(concat(
     var.cors_allowed_origins,
     ["https://${aws_cloudfront_distribution.ui.domain_name}"],
@@ -191,6 +198,7 @@ module "submission" {
 
 module "identity_lambda" {
   source              = "./modules/lambda"
+  aws_region          = var.aws_region
   function_name       = "${var.project_name}-${var.environment}-identity"
   description         = "IQ-A identity service for registration, authentication, profiles, student rosters, and refresh sessions."
   container_image_uri = "${aws_ecr_repository.services["identity"].repository_url}:${var.container_image_tag}"
@@ -246,6 +254,7 @@ module "identity_lambda" {
 
 module "question_lambda" {
   source              = "./modules/lambda"
+  aws_region          = var.aws_region
   function_name       = "${var.project_name}-${var.environment}-question"
   description         = "IQ-A question service for creating, retrieving, updating, and deleting quiz questions."
   container_image_uri = "${aws_ecr_repository.services["question"].repository_url}:${var.container_image_tag}"
@@ -268,6 +277,7 @@ module "question_lambda" {
 
 module "quiz_lambda" {
   source              = "./modules/lambda"
+  aws_region          = var.aws_region
   function_name       = "${var.project_name}-${var.environment}-quiz"
   description         = "IQ-A quiz service for managing quiz sessions and assignments."
   container_image_uri = "${aws_ecr_repository.services["quiz"].repository_url}:${var.container_image_tag}"
@@ -275,6 +285,7 @@ module "quiz_lambda" {
   dynamodb_table_arns = [
     module.quiz.quiz_sessions_table_arn,
     module.quiz.quiz_assignments_table_arn,
+    module.quiz.quiz_answer_keys_table_arn,
   ]
   dynamodb_actions = [
     "dynamodb:DeleteItem",
@@ -282,22 +293,66 @@ module "quiz_lambda" {
     "dynamodb:PutItem",
     "dynamodb:Query",
     "dynamodb:Scan",
+    "dynamodb:TransactWriteItems",
     "dynamodb:UpdateItem",
   ]
+  dynamodb_stream_arns = [
+    module.quiz.quiz_answer_keys_table_stream_arn,
+  ]
+  sqs_queue_arns = [
+    aws_sqs_queue.quiz_answer_key_delivery_dlq.arn,
+  ]
   environment_variables = {
-    QUIZ_SESSIONS_TABLE            = module.quiz.quiz_sessions_table_name
-    QUIZ_ASSIGNMENTS_TABLE         = module.quiz.quiz_assignments_table_name
-    IDENTITY_SERVICE_URL_PARAMETER = "/${var.project_name}/${var.environment}/services/identity/url"
-    QUESTION_SERVICE_URL_PARAMETER = "/${var.project_name}/${var.environment}/services/question/url"
+    QUIZ_SESSIONS_TABLE                               = module.quiz.quiz_sessions_table_name
+    QUIZ_ASSIGNMENTS_TABLE                            = module.quiz.quiz_assignments_table_name
+    QUIZ_ANSWER_KEYS_TABLE                            = module.quiz.quiz_answer_keys_table_name
+    IDENTITY_SERVICE_URL_PARAMETER                    = "/${var.project_name}/${var.environment}/services/identity/url"
+    QUESTION_SERVICE_URL_PARAMETER                    = "/${var.project_name}/${var.environment}/services/question/url"
+    ANSWER_KEY_SIGNING_PRIVATE_KEY_PARAMETER          = "/${var.project_name}/${var.environment}/integrations/answer-key/signing-private-key"
+    ANSWER_KEY_SIGNING_PASSPHRASE_PARAMETER           = "/${var.project_name}/${var.environment}/integrations/answer-key/signing-passphrase"
+    ANSWER_KEY_AZURE_ENCRYPTION_PUBLIC_KEY_PARAMETER  = "/${var.project_name}/${var.environment}/integrations/answer-key/azure-encryption-public-key"
+    ANSWER_KEY_AZURE_BLOB_CONTAINER_SAS_URL_PARAMETER = "/${var.project_name}/${var.environment}/integrations/answer-key/azure-blob-container-sas-url"
   }
   ssm_parameter_arns = [
     local.service_url_parameter_arns["identity"],
     local.service_url_parameter_arns["question"],
+    local.answer_key_parameter_arns["signing_private_key"],
+    local.answer_key_parameter_arns["signing_passphrase"],
+    local.answer_key_parameter_arns["azure_public_key"],
+    local.answer_key_parameter_arns["azure_blob_sas"],
   ]
+}
+
+resource "aws_sqs_queue" "quiz_answer_key_delivery_dlq" {
+  name                      = "${var.project_name}-${var.environment}-quiz-answer-key-delivery-dlq"
+  message_retention_seconds = 1209600
+  sqs_managed_sse_enabled   = true
+}
+
+resource "aws_lambda_event_source_mapping" "quiz_answer_key_delivery" {
+  event_source_arn              = module.quiz.quiz_answer_keys_table_stream_arn
+  function_name                 = module.quiz_lambda.function_name
+  starting_position             = "LATEST"
+  batch_size                    = 1
+  maximum_record_age_in_seconds = 86400
+  maximum_retry_attempts        = 10000
+
+  filter_criteria {
+    filter {
+      pattern = jsonencode({ eventName = ["INSERT"] })
+    }
+  }
+
+  destination_config {
+    on_failure {
+      destination_arn = aws_sqs_queue.quiz_answer_key_delivery_dlq.arn
+    }
+  }
 }
 
 module "submission_lambda" {
   source              = "./modules/lambda"
+  aws_region          = var.aws_region
   function_name       = "${var.project_name}-${var.environment}-submission"
   description         = "IQ-A submission service for recording and retrieving quiz responses."
   container_image_uri = "${aws_ecr_repository.services["submission"].repository_url}:${var.container_image_tag}"

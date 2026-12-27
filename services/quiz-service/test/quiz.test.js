@@ -10,13 +10,22 @@ process.env.INTERNAL_API_KEY = 'quiz-service-test-internal-key';
 
 const quizAssignmentRepository = require('../src/repositories/quizAssignmentRepository');
 const quizSessionRepository = require('../src/repositories/quizSessionRepository');
+const answerKeyCrypto = require('../src/services/answerKeyCrypto');
 const questionClient = require('../src/clients/questionClient');
+
+const generatedAnswerKeys = [];
+answerKeyCrypto.createEncryptedAnswerKey = async (input) => {
+	generatedAnswerKeys.push(input);
+	return `encrypted:${input.quizId}:v${input.version}`;
+};
+
 const app = require('../src/app');
 const { request, startServer } = require('../http-helper');
 
 const ssmMock = mockClient(SSMClient);
 const sessions = [];
 const assignments = [];
+const answerKeys = [];
 let bankQuestions = [];
 let server;
 let questionServer;
@@ -48,30 +57,6 @@ questionApp.use((req, res, next) => {
 	}
 	return next();
 });
-questionApp.get('/questions/internal/count', (req, res) => {
-	return res.status(200).json({
-		available: matchingQuestions(
-			req.query.topic,
-			req.query.organizationId,
-		).length,
-	});
-});
-questionApp.get('/questions/internal/random', (req, res) => {
-	const count = Number(req.query.count);
-	const available = matchingQuestions(
-		req.query.topic,
-		req.query.organizationId,
-	).length;
-	const response = {
-		questions: matchingQuestions(req.query.topic, req.query.organizationId)
-			.slice(0, count)
-			.map(({ _id, text, options }) => ({ _id, text, options })),
-	};
-	if (available < count) {
-		response.available = available;
-	}
-	return res.status(200).json(response);
-});
 questionApp.post('/questions/internal/selected', (req, res) => {
 	const selected = (req.body.ids || [])
 		.map((id) =>
@@ -86,6 +71,21 @@ questionApp.post('/questions/internal/selected', (req, res) => {
 		.filter(Boolean)
 		.map(({ _id, text, options, topic }) => ({ _id, text, options, topic }));
 	return res.status(200).json({ questions: selected });
+});
+questionApp.post('/questions/internal/answers', (req, res) => {
+	const selected = (req.body.ids || [])
+		.map((id) =>
+			bankQuestions.find(
+				(question) =>
+					question._id === id &&
+					(req.body.organizationId
+						? question.organizationId === req.body.organizationId
+						: !question.organizationId),
+			),
+		)
+		.filter(Boolean)
+		.map(({ _id, correctIndex }) => ({ _id, correctIndex }));
+	return res.status(200).json(selected);
 });
 
 const identityApp = express();
@@ -128,7 +128,7 @@ identityApp.post('/auth/teachers/resolve', (req, res) => {
 
 quizSessionRepository.findByQuizId = async (quizId) =>
 	sessions.find((session) => session.quizId === quizId) || null;
-quizSessionRepository.create = async (session) => {
+quizSessionRepository.createWithAnswerKey = async (session, payload) => {
 	if (sessions.some((item) => item.quizId === session.quizId)) {
 		const error = new Error('Duplicate quiz ID');
 		error.name = 'ConditionalCheckFailedException';
@@ -140,11 +140,18 @@ quizSessionRepository.create = async (session) => {
 		isActive: true,
 		questionSnapshotVersion: 0,
 		questionSnapshotsSyncedVersion: 0,
+		answerKeyVersion: 1,
 		...session,
 		createdAt: new Date().toISOString(),
 		updatedAt: new Date().toISOString(),
 	};
 	sessions.push(created);
+	answerKeys.push({
+		quizId: created.quizId,
+		version: 1,
+		payload,
+		status: 'pending',
+	});
 	return created;
 };
 quizSessionRepository.listAll = async () =>
@@ -155,14 +162,22 @@ quizSessionRepository.listByCreator = async (createdBy) =>
 		.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
 quizSessionRepository.listByOrganization = async (organizationId) =>
 	sessions.filter((session) => session.organizationId === organizationId);
-quizSessionRepository.update = async (quizId, updates, expectedVersion) => {
-	const session = sessions.find((item) => item.quizId === quizId);
-	if (!session || (expectedVersion !== undefined && session.__v !== expectedVersion)) {
+quizSessionRepository.updateWithAnswerKey = async (current, updates, payload) => {
+	const session = sessions.find((item) => item.quizId === current.quizId);
+	if (!session || session.__v !== current.__v) {
 		return null;
 	}
+	const answerKeyVersion = (session.answerKeyVersion || 0) + 1;
 	Object.assign(session, updates, {
+		answerKeyVersion,
 		updatedAt: new Date().toISOString(),
 		__v: session.__v + 1,
+	});
+	answerKeys.push({
+		quizId: session.quizId,
+		version: answerKeyVersion,
+		payload,
+		status: 'pending',
 	});
 	return session;
 };
@@ -232,6 +247,7 @@ quizAssignmentRepository.updateQuestions = async (
 	studentEmail,
 	questions,
 	questionSnapshotVersion,
+	answerKeyVersion,
 ) => {
 	if (assignmentUpdatesBeforeFailure === 0) {
 		assignmentUpdatesBeforeFailure = null;
@@ -251,6 +267,7 @@ quizAssignmentRepository.updateQuestions = async (
 	}
 	assignment.questions = questions;
 	assignment.questionSnapshotVersion = questionSnapshotVersion;
+	assignment.answerKeyVersion = answerKeyVersion;
 	assignment.updatedAt = new Date().toISOString();
 	assignment.__v += 1;
 	return assignment;
@@ -324,13 +341,15 @@ describe('quiz-service HTTP routes', () => {
 	beforeEach(() => {
 		sessions.length = 0;
 		assignments.length = 0;
+		answerKeys.length = 0;
+		generatedAnswerKeys.length = 0;
 		upstreamError = false;
 		assignmentUpdatesBeforeFailure = null;
 		afterAssignmentCreate = null;
 		unregisteredStudentEmails = [];
 		organizationGroupMembers.clear();
 		bankQuestions = Array.from({ length: 10 }, (_, index) => ({
-			_id: `question-${index + 1}`,
+			_id: String(index + 1).padStart(24, '0'),
 			text: `Question ${index + 1}`,
 			options: ['A', 'B'],
 			correctIndex: index % 2,
@@ -341,7 +360,7 @@ describe('quiz-service HTTP routes', () => {
 		process.env.IDENTITY_SERVICE_URL = identityServer.baseUrl;
 	});
 
-	it('creates quiz sessions after checking question availability', async () => {
+	it('creates quiz sessions with selected questions and queues a versioned answer key', async () => {
 		assert.deepEqual(await request(server.baseUrl, '/health'), {
 			status: 200,
 			body: { status: 'quiz-service ok' },
@@ -350,6 +369,13 @@ describe('quiz-service HTTP routes', () => {
 			status: 200,
 			body: { status: 'quiz-service ok' },
 		});
+
+		const missingQuestionSet = await request(server.baseUrl, '/quiz', {
+			method: 'POST',
+			token: teacherToken,
+			body: { quizId: 'empty-quiz', questionCount: 1 },
+		});
+		assert.equal(missingQuestionSet.status, 400);
 
 		assert.equal((await request(server.baseUrl, '/quiz', {
 			method: 'POST',
@@ -377,25 +403,30 @@ describe('quiz-service HTTP routes', () => {
 			body: { error: 'Password change required' },
 		});
 
-		bankQuestions = bankQuestions.slice(0, 1);
-		const insufficient = await request(server.baseUrl, '/quiz', {
+		const unavailable = await request(server.baseUrl, '/quiz', {
 			method: 'POST',
 			token: teacherToken,
-			body: { quizId: 'math-quiz', questionCount: 2 },
+			body: {
+				quizId: 'math-quiz',
+				questionCount: 2,
+				questionIds: ['1'.padStart(24, '0'), 'f'.repeat(24)],
+			},
 		});
-		assert.equal(insufficient.status, 422, JSON.stringify(insufficient.body));
-		assert.equal(insufficient.body.requested, 2);
-		assert.equal(insufficient.body.available, 1);
+		assert.equal(unavailable.status, 422, JSON.stringify(unavailable.body));
 
 		const invalid = await request(server.baseUrl, '/quiz', {
 			method: 'POST',
 			token: teacherToken,
-			body: { quizId: 'internal', questionCount: 2 },
+			body: {
+				quizId: 'internal',
+				questionCount: 2,
+				questionIds: ['1'.padStart(24, '0'), '2'.padStart(24, '0')],
+			},
 		});
 		assert.equal(invalid.status, 400);
 
 		bankQuestions = Array.from({ length: 10 }, (_, index) => ({
-			_id: `question-${index + 1}`,
+			_id: String(index + 1).padStart(24, '0'),
 			text: `Question ${index + 1}`,
 			options: ['A', 'B'],
 			correctIndex: index % 2,
@@ -409,6 +440,7 @@ describe('quiz-service HTTP routes', () => {
 				quizId: ' Math-Quiz ',
 				questionCount: 2,
 				topic: ' Math ',
+				questionIds: ['1'.padStart(24, '0'), '2'.padStart(24, '0')],
 				createdBy: 'attacker@example.com',
 				revealScore: true,
 			},
@@ -418,11 +450,23 @@ describe('quiz-service HTTP routes', () => {
 		assert.equal(created.body.topic, 'math');
 		assert.equal(created.body.createdBy, 'teacher@example.com');
 		assert.equal(created.body.revealScore, true);
+		assert.equal(created.body.answerKeyVersion, 1);
+		assert.equal(answerKeys.length, 1);
+		assert.equal(answerKeys[0].status, 'pending');
+		assert.equal(answerKeys[0].payload, 'encrypted:math-quiz:v1');
+		assert.deepEqual(generatedAnswerKeys[0].answers, [
+			{ _id: '1'.padStart(24, '0'), correctIndex: 0 },
+			{ _id: '2'.padStart(24, '0'), correctIndex: 1 },
+		]);
 
 		const duplicate = await request(server.baseUrl, '/quiz', {
 			method: 'POST',
 			token: teacherToken,
-			body: { quizId: 'math-quiz', questionCount: 1 },
+			body: {
+				quizId: 'math-quiz',
+				questionCount: 1,
+				questionIds: ['1'.padStart(24, '0')],
+			},
 		});
 		assert.equal(duplicate.status, 409);
 
@@ -430,7 +474,11 @@ describe('quiz-service HTTP routes', () => {
 		const upstream = await request(server.baseUrl, '/quiz', {
 			method: 'POST',
 			token: teacherToken,
-			body: { quizId: 'other-quiz', questionCount: 1 },
+			body: {
+				quizId: 'other-quiz',
+				questionCount: 1,
+				questionIds: ['1'.padStart(24, '0')],
+			},
 		});
 		assert.equal(upstream.status, 502);
 		assert.deepEqual(upstream.body, { error: 'Question service unavailable' });
@@ -439,7 +487,7 @@ describe('quiz-service HTTP routes', () => {
 
 	it('keeps quizzes, questions, and assignments inside their organization', async () => {
 		bankQuestions = [{
-			_id: 'nims-question',
+			_id: 'a'.repeat(24),
 			text: 'NIMS question',
 			options: ['A', 'B'],
 			correctIndex: 0,
@@ -449,7 +497,11 @@ describe('quiz-service HTTP routes', () => {
 		const created = await request(server.baseUrl, '/quiz', {
 			method: 'POST',
 			token: orgOneTeacherToken,
-			body: { quizId: 'nims-quiz', questionCount: 1 },
+			body: {
+				quizId: 'nims-quiz',
+				questionCount: 1,
+				questionIds: ['a'.repeat(24)],
+			},
 		});
 		assert.equal(created.status, 201);
 		assert.equal(created.body.organizationId, 'nims');
@@ -751,8 +803,8 @@ describe('quiz-service HTTP routes', () => {
 		const firstId = 'a'.repeat(24);
 		const nextId = 'b'.repeat(24);
 		bankQuestions = [
-			{ _id: firstId, text: 'First question', options: ['A', 'B'], topic: 'math' },
-			{ _id: nextId, text: 'Replacement question', options: ['C', 'D'], topic: 'math' },
+			{ _id: firstId, text: 'First question', options: ['A', 'B'], correctIndex: 0, topic: 'math' },
+			{ _id: nextId, text: 'Replacement question', options: ['C', 'D'], correctIndex: 1, topic: 'math' },
 		];
 		await request(server.baseUrl, '/quiz', {
 			method: 'POST',
@@ -778,9 +830,13 @@ describe('quiz-service HTTP routes', () => {
 		});
 		assert.equal(update.status, 200);
 		assert.deepEqual(update.body.questionIds, [nextId]);
+		assert.equal(update.body.answerKeyVersion, 2);
+		assert.equal(answerKeys.length, 2);
+		assert.equal(answerKeys[1].payload, 'encrypted:editable-quiz:v2');
 		assert.equal('questionSnapshotVersion' in update.body, false);
 		assert.equal(assignments[0].status, 'completed');
 		assert.equal(assignments[0].questionSnapshotVersion, 1);
+		assert.equal(assignments[0].answerKeyVersion, 2);
 		assert.equal(sessions[0].questionSnapshotsSyncedVersion, 1);
 		assert.deepEqual(assignments[0].questions, [{
 			questionId: nextId,
@@ -793,8 +849,8 @@ describe('quiz-service HTTP routes', () => {
 		const firstId = 'c'.repeat(24);
 		const nextId = 'd'.repeat(24);
 		bankQuestions = [
-			{ _id: firstId, text: 'First question', options: ['A', 'B'], topic: 'math' },
-			{ _id: nextId, text: 'Replacement question', options: ['C', 'D'], topic: 'math' },
+			{ _id: firstId, text: 'First question', options: ['A', 'B'], correctIndex: 0, topic: 'math' },
+			{ _id: nextId, text: 'Replacement question', options: ['C', 'D'], correctIndex: 1, topic: 'math' },
 		];
 		await request(server.baseUrl, '/quiz', {
 			method: 'POST',
@@ -849,8 +905,8 @@ describe('quiz-service HTTP routes', () => {
 		const firstId = 'e'.repeat(24);
 		const nextId = 'f'.repeat(24);
 		bankQuestions = [
-			{ _id: firstId, text: 'First question', options: ['A', 'B'], topic: 'math' },
-			{ _id: nextId, text: 'Replacement question', options: ['C', 'D'], topic: 'math' },
+			{ _id: firstId, text: 'First question', options: ['A', 'B'], correctIndex: 0, topic: 'math' },
+			{ _id: nextId, text: 'Replacement question', options: ['C', 'D'], correctIndex: 1, topic: 'math' },
 		];
 		await request(server.baseUrl, '/quiz', {
 			method: 'POST',
@@ -895,8 +951,10 @@ describe('quiz-service HTTP routes', () => {
 		});
 
 		try {
-			assert.equal(await questionClient.countQuestions('math'), 10);
-			assert.equal(await questionClient.countQuestions('math'), 10);
+			const questionId = '1'.padStart(24, '0');
+			const expected = [{ _id: questionId, correctIndex: 0 }];
+			assert.deepEqual(await questionClient.getAnswersByIds([questionId]), expected);
+			assert.deepEqual(await questionClient.getAnswersByIds([questionId]), expected);
 			assert.equal(ssmMock.commandCalls(GetParameterCommand).length, 1);
 		} finally {
 			process.env.QUESTION_SERVICE_URL = previousUrl;
@@ -910,7 +968,11 @@ describe('quiz-service HTTP routes', () => {
 			request(server.baseUrl, '/quiz', {
 				method: 'POST',
 				token,
-				body: { quizId, questionCount: 1 },
+				body: {
+					quizId,
+					questionCount: 1,
+					questionIds: ['1'.padStart(24, '0')],
+				},
 			});
 		await createQuiz('owned-quiz');
 		assert.equal((await request(server.baseUrl, '/quiz', { token: otherTeacherToken })).body.length, 0);
@@ -936,7 +998,12 @@ describe('quiz-service HTTP routes', () => {
 		await request(server.baseUrl, '/quiz', {
 			method: 'POST',
 			token: teacherToken,
-			body: { quizId: 'start-quiz', questionCount: 2, revealScore: true },
+			body: {
+				quizId: 'start-quiz',
+				questionCount: 2,
+				questionIds: ['1'.padStart(24, '0'), '2'.padStart(24, '0')],
+				revealScore: true,
+			},
 		});
 
 		const started = await request(server.baseUrl, '/quiz/START-QUIZ/start', {
@@ -948,7 +1015,7 @@ describe('quiz-service HTTP routes', () => {
 		assert.ok(started.body.questions.every((question) => !('correctIndex' in question)));
 
 		bankQuestions = [{
-			_id: 'different-question',
+			_id: 'd'.repeat(24),
 			text: 'Different',
 			options: ['X', 'Y'],
 			correctIndex: 0,
@@ -993,7 +1060,11 @@ describe('quiz-service HTTP routes', () => {
 		await request(server.baseUrl, '/quiz', {
 			method: 'POST',
 			token: teacherToken,
-			body: { quizId: 'inactive-quiz', questionCount: 1 },
+			body: {
+				quizId: 'inactive-quiz',
+				questionCount: 1,
+				questionIds: ['d'.repeat(24)],
+			},
 		});
 		await request(server.baseUrl, '/quiz/inactive-quiz', {
 			method: 'PATCH',
@@ -1024,7 +1095,11 @@ describe('quiz-service HTTP routes', () => {
 		await request(server.baseUrl, '/quiz', {
 			method: 'POST',
 			token: teacherToken,
-			body: { quizId: 'shrunk-quiz', questionCount: 2 },
+			body: {
+				quizId: 'shrunk-quiz',
+				questionCount: 2,
+				questionIds: ['1'.padStart(24, '0'), '2'.padStart(24, '0')],
+			},
 		});
 		bankQuestions = bankQuestions.slice(0, 1);
 		const unavailable = await request(server.baseUrl, '/quiz/shrunk-quiz/start', {

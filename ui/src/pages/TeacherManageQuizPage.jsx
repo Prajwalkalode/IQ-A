@@ -547,11 +547,12 @@ function TeacherManageQuizPage({
                     <div><dt>Subject</dt><dd>{quiz.topic || 'Any subject'}</dd></div>
                     <div><dt>Questions</dt><dd>{quiz.questionCount}</dd></div>
                     <div><dt>Score visibility</dt><dd>{quiz.revealScore ? 'Shown' : 'Hidden'}</dd></div>
+                    <div><dt>Answer key</dt><dd>v{quiz.answerKeyVersion || 0}</dd></div>
                   </dl>
                   {quiz.questionIds ? (
                     <p className="question-helper">Uses a fixed set of teacher-selected questions.</p>
                   ) : (
-                    <p className="question-helper">Questions are randomly selected when assigned.</p>
+                    <p className="question-helper">Select questions before assigning this quiz.</p>
                   )}
 
                   <div className="quiz-management-actions">

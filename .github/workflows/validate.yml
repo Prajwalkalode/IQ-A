@@ -133,6 +133,30 @@ jobs:
         working-directory: terraform
         run: terraform validate
 
+  terraform-azure:
+    name: Validate Azure Terraform
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.11.4
+
+      - name: Check formatting
+        working-directory: terraform/azure
+        run: terraform fmt -check
+
+      - name: Initialize providers
+        working-directory: terraform/azure
+        run: terraform init -backend=false -input=false -lockfile=readonly
+
+      - name: Validate configuration
+        working-directory: terraform/azure
+        run: terraform validate
+
   data-pipelines:
     name: Test data pipeline scripts
     runs-on: ubuntu-latest
